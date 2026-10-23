@@ -1,0 +1,66 @@
+import { describe, expect, it } from 'vitest';
+import { ChaseCamera, DEFAULT_CHASE, type CameraTarget } from './chase';
+
+function target(over: Partial<CameraTarget> = {}): CameraTarget {
+  return { x: 0, y: 0, z: 0, yaw: 0, vx: 0, vz: 0, speed: 0, accelLat: 0, nitro: false, shake: 0, ...over };
+}
+
+function settle(cam: ChaseCamera, t: CameraTarget, seconds: number, dt = 1 / 120): void {
+  for (let s = 0; s < seconds; s += dt) cam.update(dt, t);
+}
+
+describe('ChaseCamera', () => {
+  it('sits behind and above the car', () => {
+    const cam = new ChaseCamera(DEFAULT_CHASE);
+    cam.snap(target());
+    settle(cam, target(), 2);
+    // yaw 0 → 전방 +Z, 카메라는 -Z 쪽
+    expect(cam.position.z).toBeLessThan(-DEFAULT_CHASE.distance * 0.8);
+    expect(cam.position.y).toBeGreaterThan(DEFAULT_CHASE.height * 0.8);
+    expect(Math.abs(cam.position.x)).toBeLessThan(0.05);
+  });
+
+  it('widens the field of view with speed and nitro, up to a cap', () => {
+    const cam = new ChaseCamera(DEFAULT_CHASE);
+    settle(cam, target({ speed: 0 }), 1);
+    const slow = cam.fov;
+    settle(cam, target({ speed: 60, vz: 60 }), 2);
+    const fast = cam.fov;
+    settle(cam, target({ speed: 200, vz: 200, nitro: true }), 2);
+    expect(fast).toBeGreaterThan(slow + 5);
+    expect(cam.fov).toBeLessThanOrEqual(DEFAULT_CHASE.fovMax + DEFAULT_CHASE.nitroKick + 1e-6);
+  });
+
+  it('follows the same way at different frame rates', () => {
+    const run = (dt: number): number => {
+      const cam = new ChaseCamera(DEFAULT_CHASE);
+      cam.snap(target());
+      let z = 0;
+      for (let t = 0; t < 2; t += dt) {
+        z += 30 * dt;
+        cam.update(dt, target({ z, vz: 30, speed: 30 }));
+      }
+      return cam.position.z - z;
+    };
+    expect(run(1 / 30)).toBeCloseTo(run(1 / 240), 0);
+  });
+
+  it('slides toward the outside of a turn under lateral g', () => {
+    const neutral = new ChaseCamera(DEFAULT_CHASE);
+    const turning = new ChaseCamera(DEFAULT_CHASE);
+    settle(neutral, target({ speed: 30, vz: 30 }), 2);
+    settle(turning, target({ speed: 30, vz: 30, accelLat: 12 }), 2);
+    // 왼쪽 선회(accelLat>0) → 카메라는 오른쪽(-X)으로 밀린다
+    expect(turning.position.x).toBeLessThan(neutral.position.x - 0.1);
+    expect(Math.abs(turning.roll)).toBeGreaterThan(0.005);
+  });
+
+  it('does not shake when shake intensity is zero and the car is slow', () => {
+    const cam = new ChaseCamera(DEFAULT_CHASE);
+    settle(cam, target(), 1);
+    expect(cam.shakeOffset.x).toBe(0);
+    expect(cam.shakeOffset.y).toBe(0);
+    settle(cam, target({ shake: 1 }), 0.5);
+    expect(Math.abs(cam.shakeOffset.x) + Math.abs(cam.shakeOffset.y)).toBeGreaterThan(0);
+  });
+});
