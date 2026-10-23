@@ -174,6 +174,14 @@ export class Vehicle {
     }
   }
 
+  /** 외부에서 속도를 바꾼 뒤(충돌 등) 전방·횡 속도 값을 다시 계산한다. */
+  refreshSpeed(): void {
+    const s = Math.sin(this.yaw);
+    const c = Math.cos(this.yaw);
+    this.speed = this.vx * s + this.vz * c;
+    this.lateralSpeed = this.vx * c - this.vz * s;
+  }
+
   step(dt: number, input: DriverInput, env: VehicleEnv): void {
     const p = this.params;
     const m = p.mass;
