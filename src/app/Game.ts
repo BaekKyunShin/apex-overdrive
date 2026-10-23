@@ -110,7 +110,7 @@ export class Game {
     this.fx = new CarFx(this.scene, this.quality.maxParticles);
     const found = CARS.findIndex((c) => c.id === params.car);
     this.carIndex = found >= 0 ? found : CARS.findIndex((c) => c.id === 'porsche-911-gt3-rs');
-    this.time = params.timeOfDay ?? 'day';
+    this.time = params.timeOfDay ?? 'sunset';
     this.weather = params.weather ?? 'clear';
 
     // 헤드라이트 두 개(광원 수 고정: 낮에는 세기 0).
