@@ -9,3 +9,4 @@ __screenshots__
 e2e/output
 *.log
 .DS_Store
+.playwright-mcp

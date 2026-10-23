@@ -12,7 +12,10 @@ export type Action =
   | 'camera'
   | 'reset'
   | 'pause'
-  | 'lookBack';
+  | 'lookBack'
+  | 'devCarPrev'
+  | 'devCarNext'
+  | 'devAssist';
 
 /** KeyboardEvent.code 기준(자판 배열·한글 입력 상태와 무관). */
 export const DEFAULT_BINDINGS: Readonly<Record<Action, readonly string[]>> = {
@@ -28,6 +31,9 @@ export const DEFAULT_BINDINGS: Readonly<Record<Action, readonly string[]>> = {
   reset: ['KeyR'],
   pause: ['Escape', 'KeyP'],
   lookBack: ['KeyB'],
+  devCarPrev: ['BracketLeft'],
+  devCarNext: ['BracketRight'],
+  devAssist: ['KeyT'],
 };
 
 interface KeyEventLike extends Event {
