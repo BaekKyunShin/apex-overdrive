@@ -37,6 +37,8 @@ import { Vehicle } from '../sim/vehicle/vehicle';
 import { MiniHud } from '../ui/hud/miniHud';
 import { DebugOverlay } from './DebugOverlay';
 import { FixedStepper } from './fixedStep';
+import { openTuningPanel } from './TuningPanel';
+import { DEFAULT_STEERING } from '../input/steeringFilter';
 import type { LaunchParams } from './launchParams';
 
 const STEP = 1 / 120;
@@ -69,7 +71,9 @@ export class Game {
   private readonly renderer: WebGLRenderer;
   private readonly scene = new Scene();
   private readonly camera = new PerspectiveCamera(60, 1, 0.1, 12000);
-  private readonly chase = new ChaseCamera(DEFAULT_CHASE);
+  private readonly chaseConfig = DEFAULT_CHASE;
+  private readonly chase = new ChaseCamera(this.chaseConfig);
+  private closeTuning?: () => void;
   private readonly far = new ChaseCamera({ ...DEFAULT_CHASE, distance: 9.5, height: 3.2, lookHeight: 1.2 });
   private readonly def: TrackDef;
   private readonly track: Track;
@@ -312,6 +316,18 @@ export class Game {
   }
 
   start(): void {
+    if (import.meta.env.DEV) {
+      window.addEventListener('keydown', (e) => {
+        if (e.code !== 'F4') return;
+        e.preventDefault();
+        if (this.closeTuning) {
+          this.closeTuning();
+          this.closeTuning = undefined;
+        } else {
+          void openTuningPanel({ params: () => this.vehicle.params, steering: DEFAULT_STEERING, chase: this.chaseConfig }).then((close) => (this.closeTuning = close));
+        }
+      });
+    }
     const unlock = (): void => this.enableAudio();
     window.addEventListener('keydown', unlock);
     window.addEventListener('pointerdown', unlock);
