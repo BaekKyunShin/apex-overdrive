@@ -1,0 +1,59 @@
+import { approach, clamp, lerp, smoothstep } from '../core/math';
+
+export interface SteeringConfig {
+  /** 저속에서 꺾어 들어가는 속도(초당 입력 단위). */
+  rateIn: number;
+  /** 고속에서 꺾어 들어가는 속도. */
+  rateInFast: number;
+  /** 중앙으로 돌아오는 속도. */
+  rateOut: number;
+  speedLow: number;
+  speedHigh: number;
+  /** 고속에서 쓸 수 있는 최소 조향 비율. */
+  minLockFraction: number;
+}
+
+export const DEFAULT_STEERING: SteeringConfig = {
+  rateIn: 4.5,
+  rateInFast: 2.4,
+  rateOut: 6.5,
+  speedLow: 8,
+  speedHigh: 60,
+  minLockFraction: 0.18,
+};
+
+/** 키보드의 0/1 조향을 사람 손처럼 점진적으로 바꾼다. value: -1(왼쪽)~+1(오른쪽). */
+export class SteeringFilter {
+  value = 0;
+  private readonly cfg: SteeringConfig;
+
+  constructor(cfg: SteeringConfig) {
+    this.cfg = cfg;
+  }
+
+  update(target: number, speed: number, dt: number, analog = false): number {
+    const goal = clamp(target, -1, 1);
+    if (analog) {
+      this.value = goal;
+      return goal;
+    }
+    const cfg = this.cfg;
+    const rateIn = lerp(cfg.rateIn, cfg.rateInFast, smoothstep(cfg.speedLow, cfg.speedHigh, Math.abs(speed)));
+    const v = this.value;
+    let rate = rateIn;
+    if (v !== 0 && goal !== 0 && Math.sign(goal) !== Math.sign(v)) rate = cfg.rateOut + rateIn;
+    else if (Math.abs(goal) < Math.abs(v)) rate = cfg.rateOut;
+    this.value = approach(v, goal, rate * dt);
+    return this.value;
+  }
+
+  reset(): void {
+    this.value = 0;
+  }
+}
+
+/** 속도에 따라 쓸 수 있는 조향각 비율(1 = 최대 조향). */
+export function steerLockFraction(speed: number, cfg: SteeringConfig): number {
+  const v = Math.abs(speed) / 18;
+  return Math.max(cfg.minLockFraction, 1 / (1 + Math.pow(v, 1.5)));
+}

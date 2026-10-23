@@ -1,0 +1,24 @@
+import { clamp } from '../../core/math';
+import type { Track } from '../track/track';
+import type { Vehicle } from '../vehicle/vehicle';
+
+/**
+ * 트랙 중심선에서 lateral만큼 옆으로 옮긴 선 위, lookahead 앞 지점을 향하는 조향 입력.
+ * 반환값은 steerMode 'direct'용(+1 = 오른쪽 최대 조향).
+ */
+export function purePursuitSteer(v: Vehicle, track: Track, lookahead: number, lateral: number): number {
+  const base = v.q.index >= 0 ? v.q.index : 0;
+  const i = (base + Math.round(lookahead / track.spacing)) % track.count;
+  const tx = track.tx[i]!;
+  const tz = track.tz[i]!;
+  const h = Math.hypot(tx, tz) || 1;
+  const dx = track.px[i]! + (tz / h) * lateral - v.x;
+  const dz = track.pz[i]! + (-tx / h) * lateral - v.z;
+  const sinY = Math.sin(v.yaw);
+  const cosY = Math.cos(v.yaw);
+  const ahead = dx * sinY + dz * cosY;
+  const side = dx * cosY - dz * sinY;
+  const curvature = (2 * side) / Math.max(ahead * ahead + side * side, 1);
+  const delta = Math.atan((v.params.cgToFront + v.params.cgToRear) * curvature);
+  return clamp(-delta / v.params.maxSteer, -1, 1);
+}
