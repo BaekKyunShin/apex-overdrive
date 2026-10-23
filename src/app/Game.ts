@@ -394,6 +394,12 @@ export class Game {
     this.hud.update(st, this.markers, dt);
     this.debug.setExtra(`s ${v.q.s.toFixed(0)}m  lat ${v.q.lateral.toFixed(1)}  slip ${(v.bodySlipAngle * 57.3).toFixed(0)}°  ${this.time}/${this.weather}`);
     this.debug.update(dt, this.renderer);
+    const info = this.renderer.info.render;
+    const g = window as unknown as { __apex?: { calls: number; triangles: number; frames: number } };
+    g.__apex ??= { calls: 0, triangles: 0, frames: 0 };
+    g.__apex.calls = info.calls;
+    g.__apex.triangles = info.triangles;
+    g.__apex.frames++;
   }
 
   private applyCamera(target: ReturnType<Game['cameraTarget']>): void {
