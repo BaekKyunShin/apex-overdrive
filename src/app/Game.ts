@@ -23,7 +23,9 @@ import { buildTrack, type Track } from '../sim/track/track';
 import { calibrate } from '../sim/vehicle/calibrate';
 import { FULL_ASSISTS, NO_ASSISTS, emptyInput, type Assists, type CarSpec } from '../sim/vehicle/types';
 import { Vehicle } from '../sim/vehicle/vehicle';
-import { MiniHud } from '../ui/hud/miniHud';
+import { formatLapTime } from '../ui/hud/format';
+import { Hud, type HudState, type MinimapMarker } from '../ui/hud/Hud';
+import { LapTimer } from '../sim/race/lapTimer';
 import { DebugOverlay } from './DebugOverlay';
 import { FixedStepper } from './fixedStep';
 import type { LaunchParams } from './launchParams';
@@ -69,11 +71,17 @@ export class Game {
   private readonly stepper = new FixedStepper(STEP, 8);
   private readonly input = emptyInput();
   private readonly prev: Pose = { x: 0, y: 0, z: 0, yaw: 0 };
-  private readonly hud: MiniHud;
+  private readonly hud: Hud;
+  private readonly laps: LapTimer;
+  private readonly hudState: HudState = {
+    speedKmh: 0, gear: 1, rpm: 0, idleRpm: 800, redlineRpm: 7000, electric: false, limiter: false, nitro: 1, nitroActive: false,
+    gLong: 0, gLat: 0, drifting: false, driftAngleDeg: 0, lap: 1, totalLaps: 3, lapTimeMs: 0,
+  };
+  private readonly markers: MinimapMarker[] = [{ x: 0, z: 0, yaw: 0, kind: 'player' }];
+  private helpEl?: HTMLDivElement;
   private readonly debug: DebugOverlay;
   private readonly timer = new Timer();
   private readonly contact = createContact();
-  private readonly toast: HTMLDivElement;
   private readonly headRig = new Group();
   private readonly headLights: SpotLight[] = [];
   private readonly focus = new Vector3();
@@ -86,7 +94,6 @@ export class Game {
   private assistLevel = 0;
   private cameraMode: CameraMode = 'chase';
   private shake = 0;
-  private toastTimer = 0;
 
   constructor(canvas: HTMLCanvasElement, uiRoot: HTMLElement, params: LaunchParams) {
     this.quality = qualitySettings(new URLSearchParams(location.search).get('quality') ?? undefined);
@@ -118,14 +125,12 @@ export class Game {
       this.headLights.push(l);
     }
 
-    this.hud = new MiniHud(uiRoot);
+    this.hud = new Hud(uiRoot);
+    this.hud.setTrack({ xs: this.track.px, zs: this.track.pz }, Math.round(this.def.startS / this.track.spacing) % this.track.count);
+    this.laps = new LapTimer(this.track.length, this.def.startS);
+    this.laps.reset(this.def.startS);
+    this.hudState.totalLaps = this.def.laps;
     this.debug = new DebugOverlay(uiRoot, params.debug);
-    this.toast = document.createElement('div');
-    this.toast.style.cssText =
-      'position:absolute;left:50%;top:22%;transform:translateX(-50%);font-family:var(--font-display);font-size:26px;' +
-      'font-weight:700;font-style:italic;letter-spacing:.06em;color:#fff;text-shadow:0 2px 16px rgba(0,0,0,.7);' +
-      'opacity:0;transition:opacity .25s;pointer-events:none;text-align:center';
-    uiRoot.appendChild(this.toast);
     this.addHelp(uiRoot);
 
     this.applyConditions(false);
@@ -181,20 +186,21 @@ export class Game {
   private addHelp(uiRoot: HTMLElement): void {
     const help = document.createElement('div');
     help.style.cssText =
-      'position:absolute;left:24px;bottom:22px;font-size:12px;line-height:1.7;color:rgba(255,255,255,.75);' +
-      'background:rgba(5,7,11,.45);padding:10px 14px;border-left:3px solid var(--accent);pointer-events:none;backdrop-filter:blur(6px)';
+      'position:absolute;left:50%;top:14px;transform:translateX(-50%);font-size:12px;line-height:1.65;color:rgba(255,255,255,.8);' +
+      'background:rgba(5,7,11,.5);padding:8px 16px;border-bottom:2px solid var(--accent);pointer-events:none;backdrop-filter:blur(6px);' +
+      'text-align:center;white-space:nowrap;border-radius:2px';
     help.innerHTML =
-      'W/↑ 가속 · S/↓ 브레이크·후진 · A D/← → 조향<br>' +
-      'Space 핸드브레이크 · Shift 니트로 · R 트랙 복귀<br>' +
-      'C 카메라 · [ ] 차량 변경 · T 주행 보조 전환<br>' +
-      '1 낮 · 2 노을 · 3 밤 &nbsp;|&nbsp; 4 맑음 · 5 비 · 6 안개 · 7 눈';
+      'W/↑ 가속 · S/↓ 브레이크·후진 · A D/← → 조향 · Space 핸드브레이크 · Shift 니트로 · R 트랙 복귀<br>' +
+      'C 카메라 · [ ] 차량 변경 · T 주행 보조 · 1 낮 2 노을 3 밤 · 4 맑음 5 비 6 안개 7 눈 · H 안내 숨기기';
     uiRoot.appendChild(help);
+    this.helpEl = help;
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'KeyH' && this.helpEl) this.helpEl.hidden = !this.helpEl.hidden;
+    });
   }
 
   private flash(text: string): void {
-    this.toast.textContent = text;
-    this.toast.style.opacity = '1';
-    this.toastTimer = 1.8;
+    this.hud?.notify(text, 'info');
   }
 
   private resize(): void {
@@ -224,6 +230,7 @@ export class Game {
       vz: v.vz,
       speed: v.speed,
       accelLat: v.accelLat,
+      accelLong: v.accelLong,
       nitro: v.nitroActive,
       shake: this.shake,
     };
@@ -358,13 +365,35 @@ export class Game {
     this.pipeline.finish.setFlash(this.env.flash * 0.35, this.env.flash * 0.38, this.env.flash * 0.45);
 
     this.pipeline.render(dt);
-    this.hud.update(v);
+    this.laps.update(v.q.s, dt);
+    if (this.laps.lapDone) this.hud.notify(`LAP ${this.laps.lap - 1}  ${formatLapTime(this.laps.lastLapMs)}`, 'info');
+    if (this.laps.newBest && this.laps.lap > 2) this.hud.notify('NEW BEST LAP', 'record');
+    const e = v.params.engine;
+    const st = this.hudState;
+    st.speedKmh = Math.abs(v.speed) * 3.6;
+    st.gear = v.gearbox.gear;
+    st.rpm = v.rpm;
+    st.idleRpm = e.idleRpm;
+    st.redlineRpm = e.redlineRpm;
+    st.electric = e.electric;
+    st.limiter = v.limiter;
+    st.nitro = v.nitro;
+    st.nitroActive = v.nitroActive;
+    st.gLong = v.accelLong / 9.81;
+    st.gLat = v.accelLat / 9.81;
+    st.drifting = v.drifting;
+    st.driftAngleDeg = Math.abs(v.bodySlipAngle) * 57.3;
+    st.lap = Math.min(this.laps.lap, this.def.laps);
+    st.lapTimeMs = this.laps.lapTimeMs;
+    st.bestLapMs = this.laps.bestLapMs;
+    st.lastLapMs = this.laps.lastLapMs;
+    const mk = this.markers[0]!;
+    mk.x = root.position.x;
+    mk.z = root.position.z;
+    mk.yaw = v.yaw;
+    this.hud.update(st, this.markers, dt);
     this.debug.setExtra(`s ${v.q.s.toFixed(0)}m  lat ${v.q.lateral.toFixed(1)}  slip ${(v.bodySlipAngle * 57.3).toFixed(0)}°  ${this.time}/${this.weather}`);
     this.debug.update(dt, this.renderer);
-    if (this.toastTimer > 0) {
-      this.toastTimer -= dt;
-      if (this.toastTimer <= 0) this.toast.style.opacity = '0';
-    }
   }
 
   private applyCamera(target: ReturnType<Game['cameraTarget']>): void {

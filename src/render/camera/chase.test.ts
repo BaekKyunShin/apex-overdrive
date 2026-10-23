@@ -64,3 +64,35 @@ describe('ChaseCamera', () => {
     expect(Math.abs(cam.shakeOffset.x) + Math.abs(cam.shakeOffset.y)).toBeGreaterThan(0);
   });
 });
+
+describe('ChaseCamera 거리 유지', () => {
+  it('일정 속도로 달리면 속도와 상관없이 정해진 거리 뒤에 머문다(지연이 쌓이지 않음)', () => {
+    for (const v of [20, 60, 90]) {
+      const cam = new ChaseCamera(DEFAULT_CHASE);
+      let z = 0;
+      cam.snap(target({ vz: v, speed: v }));
+      for (let t = 0; t < 3; t += 1 / 120) {
+        z += v / 120;
+        cam.update(1 / 120, target({ z, vz: v, speed: v }));
+      }
+      const want = DEFAULT_CHASE.distance + DEFAULT_CHASE.distancePerSpeed * v;
+      expect(Math.abs(z - cam.position.z - want), `v=${v}`).toBeLessThan(0.3);
+    }
+  });
+
+  it('세게 가속하면 조금(최대 1.2m) 뒤로 밀린다', () => {
+    const cam = new ChaseCamera(DEFAULT_CHASE);
+    let z = 0;
+    let v = 30;
+    cam.snap(target({ vz: v, speed: v }));
+    for (let t = 0; t < 2; t += 1 / 120) {
+      v += 12 / 120;
+      z += v / 120;
+      cam.update(1 / 120, target({ z, vz: v, speed: v, accelLong: 12 }));
+    }
+    const base = DEFAULT_CHASE.distance + DEFAULT_CHASE.distancePerSpeed * v;
+    const extra = z - cam.position.z - base;
+    expect(extra).toBeGreaterThan(0.4);
+    expect(extra).toBeLessThan(1.3);
+  });
+});

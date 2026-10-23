@@ -22,6 +22,8 @@ export interface ChaseConfig {
   /** 횡G 1g당 기울어지는 각(rad). */
   rollPerG: number;
   shakeAmount: number;
+  /** 종가속 1m/s²당 뒤로 밀리는 거리(m, 최대 ±1.2). */
+  accelPull: number;
 }
 
 export const DEFAULT_CHASE: ChaseConfig = {
@@ -31,9 +33,9 @@ export const DEFAULT_CHASE: ChaseConfig = {
   lookAhead: 5,
   distancePerSpeed: 0.018,
   fovBase: 58,
-  fovMax: 78,
+  fovMax: 74,
   fovSpeed: 85,
-  nitroKick: 8,
+  nitroKick: 6,
   posLambda: 10,
   heightLambda: 6,
   yawLambda: 7,
@@ -41,6 +43,7 @@ export const DEFAULT_CHASE: ChaseConfig = {
   lateralShift: 0.45,
   rollPerG: 0.02,
   shakeAmount: 0.06,
+  accelPull: 0.1,
 };
 
 export interface CameraTarget {
@@ -53,6 +56,8 @@ export interface CameraTarget {
   speed: number;
   /** 차 기준 횡가속도(m/s², 왼쪽 +). */
   accelLat: number;
+  /** 차 기준 종가속도(m/s², 가속 +). 없으면 0. */
+  accelLong?: number;
   nitro: boolean;
   /** 추가 흔들림 세기(연석·충돌·착지, 0~1.5). */
   shake: number;
@@ -73,6 +78,9 @@ export class ChaseCamera {
   private camYaw = 0;
   private nitroBlend = 0;
   private latG = 0;
+  private pull = 0;
+  /** 차 기준 카메라 오프셋(감쇠 대상). 절대 위치를 감쇠하면 속도만큼 지연이 쌓인다. */
+  private readonly offset = { x: 0, z: 0 };
   private time = 0;
   private ready = false;
 
@@ -93,10 +101,13 @@ export class ChaseCamera {
     this.camYaw = this.goalYaw(t);
     this.latG = 0;
     this.roll = 0;
+    this.pull = 0;
     const d = this.cfg.distance + this.cfg.distancePerSpeed * Math.abs(t.speed);
-    this.position.x = t.x - Math.sin(this.camYaw) * d;
+    this.offset.x = -Math.sin(this.camYaw) * d;
+    this.offset.z = -Math.cos(this.camYaw) * d;
+    this.position.x = t.x + this.offset.x;
     this.position.y = t.y + this.cfg.height;
-    this.position.z = t.z - Math.cos(this.camYaw) * d;
+    this.position.z = t.z + this.offset.z;
     this.ready = true;
     this.update(0, t);
   }
@@ -113,11 +124,14 @@ export class ChaseCamera {
     const lz = -Math.sin(this.camYaw);
     this.latG = damp(this.latG, t.accelLat / 9.81, 5, dt);
 
-    const dist = cfg.distance + cfg.distancePerSpeed * sp;
+    this.pull = damp(this.pull, clamp((t.accelLong ?? 0) * cfg.accelPull, -1.2, 1.2), 3, dt);
+    const dist = cfg.distance + cfg.distancePerSpeed * sp + this.pull;
     const side = -this.latG * cfg.lateralShift;
-    this.position.x = damp(this.position.x, t.x - fx * dist + lx * side, cfg.posLambda, dt);
+    this.offset.x = damp(this.offset.x, -fx * dist + lx * side, cfg.posLambda, dt);
+    this.offset.z = damp(this.offset.z, -fz * dist + lz * side, cfg.posLambda, dt);
+    this.position.x = t.x + this.offset.x;
     this.position.y = damp(this.position.y, t.y + cfg.height, cfg.heightLambda, dt);
-    this.position.z = damp(this.position.z, t.z - fz * dist + lz * side, cfg.posLambda, dt);
+    this.position.z = t.z + this.offset.z;
     this.look.x = t.x + fx * cfg.lookAhead;
     this.look.y = t.y + cfg.lookHeight;
     this.look.z = t.z + fz * cfg.lookAhead;

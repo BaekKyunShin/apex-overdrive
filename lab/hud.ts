@@ -1,0 +1,383 @@
+import '../src/ui/styles/fonts';
+import '../src/ui/styles/global.css';
+import { TAU, clamp, wrapAngle } from '../src/core/math';
+import { Hud, type HudState, type MinimapMarker, type NotifyKind } from '../src/ui/hud/Hud';
+
+// HUD 확인용: 가짜 경기(속도·기어·랩·순위)를 돌려 HUD를 움직인다.
+// 주소 옵션: ?t=초(그 시점까지 빨리 감기) &pause(멈춤) &ev(전기차) &track=proving(실제 트랙)
+// 키: Space 멈춤, 1 정보 알림, 2 신기록, 3 경고, E 전기차 전환
+// 콘솔: lab.override = { limiter: true, rpm: 8000 } 처럼 상태를 덮어쓸 수 있다.
+
+const params = new URLSearchParams(location.search);
+const G = 9.81;
+const VMAX = 288 / 3.6;
+const IDLE = 900;
+const REDLINE = 8000;
+const GEAR_TOP_KMH = [70, 108, 146, 186, 230, 290];
+
+interface Loop {
+  xs: Float64Array;
+  zs: Float64Array;
+  ds: number;
+  startIndex: number;
+}
+
+/** 별 모양 극좌표 곡선(자기 교차 없음)을 1m 간격으로 다시 뽑은 가짜 서킷. */
+function fakeTrack(): Loop {
+  const px: number[] = [];
+  const pz: number[] = [];
+  const N = 20000;
+  for (let i = 0; i <= N; i++) {
+    const a = (i / N) * TAU;
+    const r = 430 * (1 + 0.26 * Math.cos(2 * a) + 0.12 * Math.sin(3 * a + 0.6) + 0.06 * Math.cos(5 * a));
+    px.push(Math.cos(a) * r);
+    pz.push(Math.sin(a) * r * 0.8);
+  }
+  const cum = [0];
+  for (let i = 1; i <= N; i++) cum.push(cum[i - 1]! + Math.hypot(px[i]! - px[i - 1]!, pz[i]! - pz[i - 1]!));
+  const count = Math.floor(cum[N]!);
+  const xs = new Float64Array(count);
+  const zs = new Float64Array(count);
+  for (let k = 0, j = 0; k < count; k++) {
+    while (cum[j + 1]! < k) j++;
+    const t = (k - cum[j]!) / (cum[j + 1]! - cum[j]!);
+    xs[k] = px[j]! + (px[j + 1]! - px[j]!) * t;
+    zs[k] = pz[j]! + (pz[j + 1]! - pz[j]!) * t;
+  }
+  return { xs, zs, ds: 1, startIndex: 0 };
+}
+
+async function loadTrack(): Promise<Loop> {
+  if (params.get('track') !== 'proving') return fakeTrack();
+  const [{ TRACKS }, { buildTrack }] = await Promise.all([import('../src/data/tracks'), import('../src/sim/track/track')]);
+  const def = TRACKS[0]!;
+  const t = buildTrack(def.layout);
+  return {
+    xs: t.px.subarray(0, t.count),
+    zs: t.pz.subarray(0, t.count),
+    ds: t.spacing,
+    startIndex: Math.round(def.startS / t.spacing) % t.count,
+  };
+}
+
+/** 곡률로 코너 속도를 정하고 앞뒤로 제동·가속 한계를 걸어 랩 속도 곡선을 만든다. */
+function speedProfile(loop: Loop): { v: Float64Array; yaw: Float64Array; kappa: Float64Array } {
+  const { xs, zs, ds } = loop;
+  const n = xs.length;
+  const yaw = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    const a = (i - 1 + n) % n;
+    const b = (i + 1) % n;
+    yaw[i] = Math.atan2(xs[b]! - xs[a]!, zs[b]! - zs[a]!);
+  }
+  const kappa = new Float64Array(n);
+  const w = Math.max(1, Math.round(12 / ds));
+  for (let i = 0; i < n; i++) kappa[i] = wrapAngle(yaw[(i + w) % n]! - yaw[(i - w + n) % n]!) / (2 * w * ds);
+  const v = new Float64Array(n);
+  for (let i = 0; i < n; i++) v[i] = Math.min(VMAX, Math.sqrt((1.3 * G) / Math.max(Math.abs(kappa[i]!), 1e-6)));
+  for (let pass = 0; pass < 2; pass++) {
+    for (let k = 2 * n - 1; k >= 0; k--) {
+      const i = k % n;
+      v[i] = Math.min(v[i]!, Math.sqrt(v[(i + 1) % n]! ** 2 + 2 * 1.15 * G * ds));
+    }
+    for (let k = 0; k < 2 * n; k++) {
+      const i = k % n;
+      const acc = 0.62 * G * (1 - v[i]! / VMAX) + 0.6;
+      v[(i + 1) % n] = Math.min(v[(i + 1) % n]!, Math.sqrt(v[i]! ** 2 + 2 * acc * ds));
+    }
+  }
+  return { v, yaw, kappa };
+}
+
+interface Rival {
+  dist: number;
+  pace: number;
+  v: number;
+}
+
+/** 결정적인 가짜 경기. 같은 t면 같은 화면이 나온다. */
+class FakeRace {
+  readonly totalLaps = 3;
+  electric = params.has('ev');
+  t = 0;
+  s = 0;
+  v = 0;
+  lap = 1;
+  lapStart = 0;
+  gear = 1;
+  rpm = IDLE;
+  limiter = false;
+  nitro = 1;
+  nitroActive = false;
+  drifting = false;
+  driftAngle = 0;
+  gLong = 0;
+  gLat = 0;
+  bestLapMs: number | undefined;
+  lastLapMs: number | undefined;
+  private limiterTime = 0;
+  private bestTrace: Float64Array | null = null;
+  private readonly trace: Float64Array;
+  private traceAt = 0;
+  private readonly rivals: Rival[];
+  private readonly length: number;
+  private readonly prof: ReturnType<typeof speedProfile>;
+  private readonly loop: Loop;
+
+  constructor(loop: Loop) {
+    this.loop = loop;
+    this.prof = speedProfile(loop);
+    this.length = loop.xs.length * loop.ds;
+    this.trace = new Float64Array(loop.xs.length).fill(Number.NaN);
+    const grid = [48, 36, 24, 12, -12, -24, -36];
+    const pace = [0.955, 0.972, 0.985, 0.997, 1.002, 0.99, 0.978];
+    this.rivals = grid.map((d, i) => ({ dist: d, pace: pace[i]!, v: 0 }));
+  }
+
+  private index(s: number): number {
+    const n = this.loop.xs.length;
+    return ((Math.floor(s / this.loop.ds) % n) + n) % n;
+  }
+
+  step(dt: number, notify: ((text: string, kind: NotifyKind) => void) | null): void {
+    this.t += dt;
+    const i = this.index(this.s);
+    const kappa = this.prof.kappa[i]!;
+    const pace = 1 + 0.02 * Math.sin(this.s / 190 + this.lap * 1.7) - (this.lap === 1 ? 0.008 : 0);
+    const target = this.prof.v[i]! * pace;
+    const kmh = this.v * 3.6;
+
+    // 니트로: 긴 직선에서 쓰고 코너·드리프트에서 채운다.
+    const straight = Math.abs(kappa) < 0.0025;
+    if (this.nitroActive) this.nitroActive = straight && this.nitro > 0.03 && kmh > 120;
+    else this.nitroActive = straight && this.nitro > 0.35 && kmh > 150;
+    this.drifting = Math.abs(kappa) > 1 / 80 && kmh > 70;
+    this.driftAngle = this.drifting ? Math.sign(kappa) * (16 + 18 * (0.5 + 0.5 * Math.sin(this.t * 1.7))) : 0;
+    this.nitro = clamp(this.nitro + (this.nitroActive ? -0.2 : this.drifting ? 0.15 : 0.035) * dt, 0, 1);
+
+    const accMax = (0.62 * G * (1 - this.v / VMAX) + 0.8) * (this.nitroActive ? 1.35 : 1);
+    const prev = this.v;
+    this.v = target > this.v ? Math.min(target, this.v + accMax * dt) : Math.max(target, this.v - 1.2 * G * dt);
+
+    // 기어: 2→3단은 일부러 잠깐 리미터에 붙인다(시프트 램프 깜박임 확인용).
+    this.limiter = false;
+    if (this.electric) {
+      this.gear = 1;
+      this.rpm = (this.v * 3.6 * 16000) / 300;
+    } else {
+      const top = GEAR_TOP_KMH[this.gear - 1]!;
+      if (this.gear < GEAR_TOP_KMH.length && this.v * 3.6 >= top * 0.99) {
+        if (this.gear === 2 && this.limiterTime < 0.4) {
+          this.limiterTime += dt;
+          this.v = Math.min(this.v, (top * 0.995) / 3.6);
+          this.limiter = true;
+        } else {
+          this.gear++;
+          this.limiterTime = 0;
+        }
+      } else if (this.gear > 1 && this.v * 3.6 < GEAR_TOP_KMH[this.gear - 2]! * 0.7) {
+        this.gear--;
+      }
+      this.rpm = this.limiter ? REDLINE : Math.max(IDLE, ((this.v * 3.6) / GEAR_TOP_KMH[this.gear - 1]!) * REDLINE);
+    }
+    this.gLong = dt > 0 ? (this.v - prev) / dt / G : 0;
+    this.gLat = (this.v * this.v * kappa) / G;
+
+    this.s += this.v * dt;
+    const lapMs = (this.t - this.lapStart) * 1000;
+    const now = this.index(this.s);
+    while (this.traceAt !== now) {
+      this.traceAt = (this.traceAt + 1) % this.trace.length;
+      this.trace[this.traceAt] = lapMs;
+    }
+    if (this.s >= this.length) this.finishLap(lapMs, notify);
+
+    // 상대 차도 같은 가속 한계로 출발해 순위가 자연스럽게 바뀐다.
+    for (const r of this.rivals) {
+      const goal = this.prof.v[this.index(r.dist)]! * r.pace * (1 + 0.015 * Math.sin(r.dist / 150 + r.pace * 40));
+      const acc = 0.62 * G * (1 - r.v / VMAX) + 0.8;
+      r.v = goal > r.v ? Math.min(goal, r.v + acc * dt) : Math.max(goal, r.v - 1.2 * G * dt);
+      r.dist += r.v * dt;
+    }
+  }
+
+  private finishLap(lapMs: number, notify: ((text: string, kind: NotifyKind) => void) | null): void {
+    this.s -= this.length;
+    this.lapStart = this.t - (this.s / Math.max(this.v, 1));
+    const improved = this.bestLapMs !== undefined && lapMs < this.bestLapMs;
+    if (this.bestLapMs === undefined || improved) {
+      this.bestLapMs = lapMs;
+      this.bestTrace = this.trace.slice();
+    }
+    this.lastLapMs = lapMs;
+    if (improved) notify?.('NEW BEST LAP', 'record');
+    this.lap++;
+    if (this.lap > this.totalLaps) {
+      // 데모는 끝없이 돈다: 결승 후 순위를 다시 세운다.
+      notify?.('FINISH', 'info');
+      this.lap = 1;
+      const base = this.progress();
+      this.rivals.forEach((r, k) => (r.dist = base + [48, 36, 24, 12, -12, -24, -36][k]!));
+    } else {
+      notify?.(this.lap === this.totalLaps ? 'FINAL LAP' : `LAP ${this.lap}/${this.totalLaps}`, 'info');
+    }
+  }
+
+  private progress(): number {
+    return (this.lap - 1) * this.length + this.s;
+  }
+
+  state(): HudState {
+    const lapTimeMs = (this.t - this.lapStart) * 1000;
+    const best = this.bestTrace?.[this.index(this.s)];
+    const me = this.progress();
+    return {
+      speedKmh: this.v * 3.6,
+      gear: this.gear,
+      rpm: this.rpm,
+      idleRpm: this.electric ? 0 : IDLE,
+      redlineRpm: this.electric ? 16000 : REDLINE,
+      electric: this.electric,
+      limiter: this.limiter,
+      nitro: this.nitro,
+      nitroActive: this.nitroActive,
+      gLong: this.gLong,
+      gLat: this.gLat,
+      drifting: this.drifting,
+      driftAngleDeg: this.driftAngle,
+      lap: this.lap,
+      totalLaps: this.totalLaps,
+      lapTimeMs,
+      bestLapMs: this.bestLapMs,
+      lastLapMs: this.lastLapMs,
+      deltaMs: best !== undefined && Number.isFinite(best) ? lapTimeMs - best : undefined,
+      position: 1 + this.rivals.filter((r) => r.dist > me).length,
+      totalCars: this.rivals.length + 1,
+    };
+  }
+
+  markers(): MinimapMarker[] {
+    const at = (dist: number, kind: MinimapMarker['kind']): MinimapMarker => {
+      const i = this.index(dist);
+      return { x: this.loop.xs[i]!, z: this.loop.zs[i]!, yaw: this.prof.yaw[i]!, kind };
+    };
+    return [...this.rivals.map((r) => at(r.dist, 'rival')), at(this.s, 'player')];
+  }
+
+  curvature(): number {
+    return this.prof.kappa[this.index(this.s + 60)]!;
+  }
+}
+
+// ── 배경: 해 질 녘 도로를 대충 그린 가짜 게임 화면(유리 패널 흐림·대비 확인용) ──
+function drawScene(g: CanvasRenderingContext2D, W: number, H: number, travel: number, bend: number): void {
+  const hy = H * 0.46;
+  const sky = g.createLinearGradient(0, 0, 0, hy);
+  sky.addColorStop(0, '#060a14');
+  sky.addColorStop(0.5, '#18203a');
+  sky.addColorStop(0.82, '#55304a');
+  sky.addColorStop(1, '#e07a55');
+  g.fillStyle = sky;
+  g.fillRect(0, 0, W, hy);
+  const sun = g.createRadialGradient(W * 0.64, hy, 0, W * 0.64, hy, H * 0.55);
+  sun.addColorStop(0, 'rgba(255, 176, 112, 0.6)');
+  sun.addColorStop(1, 'rgba(255, 120, 80, 0)');
+  g.fillStyle = sun;
+  g.fillRect(0, 0, W, hy);
+  // 도시 실루엣과 창문 불빛(고정 시드)
+  let seed = 7;
+  const rnd = (): number => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let x = -20; x < W; ) {
+    const w = (30 + rnd() * 70) * (W / 1920);
+    const h = (20 + rnd() * rnd() * 190) * (H / 1080);
+    g.fillStyle = '#0b0f19';
+    g.fillRect(x, hy - h, w + 1, h);
+    g.fillStyle = 'rgba(255, 214, 140, 0.55)';
+    for (let k = 0; k < h / 9; k++) if (rnd() > 0.82) g.fillRect(x + rnd() * w, hy - rnd() * h, 2, 2);
+    x += w;
+  }
+  const ground = g.createLinearGradient(0, hy, 0, H);
+  ground.addColorStop(0, '#1b1d24');
+  ground.addColorStop(1, '#060709');
+  g.fillStyle = ground;
+  g.fillRect(0, hy, W, H - hy);
+  // 원근 도로: 아래로 갈수록 넓게, 먼 쪽은 bend만큼 휜다.
+  for (let y = hy + 1; y < H; y += 2) {
+    const p = (y - hy) / (H - hy);
+    const depth = 1 / p;
+    const cx = W / 2 + bend * W * 0.32 * (1 - p) ** 2;
+    const half = p * W * 0.62;
+    const band = Math.floor(depth * 1.6 + travel) % 2 === 0;
+    g.fillStyle = band ? '#24262d' : '#202228';
+    g.fillRect(cx - half, y, half * 2, 2);
+    g.fillStyle = band ? '#c8202f' : '#e9e9ee';
+    g.fillRect(cx - half - half * 0.06, y, half * 0.06, 2);
+    g.fillRect(cx + half, y, half * 0.06, 2);
+    if (Math.floor(depth * 0.9 + travel * 0.6) % 2 === 0) {
+      g.fillStyle = 'rgba(240, 240, 245, 0.75)';
+      g.fillRect(cx - half * 0.012, y, half * 0.024, 2);
+    }
+  }
+  // 플레이어 차 뒷모습
+  const cw = W * 0.2;
+  const ch = cw * 0.36;
+  const carX = W / 2 - cw / 2;
+  const carY = H * 0.83 - ch;
+  g.fillStyle = '#0d0f14';
+  g.beginPath();
+  g.roundRect(carX, carY, cw, ch, ch * 0.25);
+  g.fill();
+  g.fillRect(carX - cw * 0.03, carY - ch * 0.18, cw * 1.06, ch * 0.12);
+  g.shadowColor = 'rgba(255, 30, 50, 0.9)';
+  g.shadowBlur = 24;
+  g.fillStyle = '#ff2a3c';
+  g.fillRect(carX + cw * 0.04, carY + ch * 0.28, cw * 0.3, ch * 0.1);
+  g.fillRect(carX + cw * 0.66, carY + ch * 0.28, cw * 0.3, ch * 0.1);
+  g.shadowBlur = 0;
+  g.fillStyle = 'rgba(0, 0, 0, 0.55)';
+  g.fillRect(carX + cw * 0.08, carY + ch, cw * 0.84, ch * 0.18);
+}
+
+async function main(): Promise<void> {
+  const loop = await loadTrack();
+  const canvas = document.querySelector<HTMLCanvasElement>('#game-canvas')!;
+  const ctx = canvas.getContext('2d')!;
+  const resize = (): void => {
+    canvas.width = Math.round(innerWidth * devicePixelRatio);
+    canvas.height = Math.round(innerHeight * devicePixelRatio);
+  };
+  resize();
+  addEventListener('resize', resize);
+
+  const hud = new Hud(document.querySelector<HTMLElement>('#ui-root')!);
+  hud.setTrack({ xs: loop.xs, zs: loop.zs }, loop.startIndex);
+  const race = new FakeRace(loop);
+  const ff = Number(params.get('t') ?? 0);
+  for (let t = 0; t < ff; t += 1 / 60) race.step(1 / 60, null);
+
+  const lab = { hud, race, paused: params.has('pause'), override: {} as Partial<HudState> };
+  (window as unknown as { lab: typeof lab }).lab = lab;
+  addEventListener('keydown', (e) => {
+    if (e.code === 'Space') lab.paused = !lab.paused;
+    else if (e.key === '1') hud.notify('FINAL LAP');
+    else if (e.key === '2') hud.notify('NEW BEST LAP', 'record');
+    else if (e.key === '3') hud.notify('WRONG WAY', 'warning');
+    else if (e.key === 'e') race.electric = !race.electric;
+  });
+
+  let travel = 0;
+  let last = performance.now();
+  const frame = (now: number): void => {
+    const dt = lab.paused ? 0 : Math.min(0.05, (now - last) / 1000);
+    last = now;
+    if (dt > 0) race.step(dt, (text, kind) => hud.notify(text, kind));
+    travel += race.v * dt * 0.08;
+    drawScene(ctx, canvas.width, canvas.height, travel, clamp(race.curvature() * 60, -1, 1));
+    // 멈춘 동안에도 HUD 보간(G미터 등)은 마저 진행되게 한 프레임 시간을 넘긴다.
+    hud.update({ ...race.state(), ...lab.override }, race.markers(), dt || 1 / 60);
+    requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+}
+
+void main();

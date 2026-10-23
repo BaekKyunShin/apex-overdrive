@@ -1,0 +1,728 @@
+/* 레이스 HUD. 크기 단위 --u = 1920×1080에서 1px, 화면 크기에 비례(최소 0.75px ~ 4K 2px). */
+.hud {
+  --u: clamp(0.75px, min(0.0521vw, 0.0926vh), 2px);
+  --hud-slant: -12deg;
+  --hud-glass: linear-gradient(165deg, rgba(30, 37, 52, 0.66), rgba(8, 11, 17, 0.74));
+  --hud-line: rgba(255, 255, 255, 0.13);
+  --hud-blur: blur(14px) saturate(150%);
+  --hud-shadow: 0 12px 32px rgba(0, 0, 0, 0.32);
+  --hud-ink: #070a10;
+  --hud-ahead: var(--sector-green);
+  position: absolute;
+  inset: 0;
+  /* global.css의 `#ui-root > * { pointer-events: auto }`보다 우선해야 캔버스 입력을 가리지 않는다. */
+  pointer-events: none !important;
+  overflow: hidden;
+  contain: strict;
+  font-family: var(--font-display);
+  color: var(--text);
+  line-height: 1;
+  user-select: none;
+  transition:
+    opacity 0.3s,
+    visibility 0.3s;
+}
+
+.hud.is-hidden {
+  opacity: 0;
+  visibility: hidden;
+}
+
+.hud [hidden] {
+  display: none !important;
+}
+
+.hud-num {
+  font-style: italic;
+  font-weight: 700;
+  font-stretch: 75%;
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-k {
+  font-size: max(9px, calc(12 * var(--u)));
+  font-weight: 600;
+  font-stretch: 105%;
+  letter-spacing: 0.2em;
+  color: var(--text-dim);
+}
+
+/* 둥근 유리 판(미니맵·계기·G미터) */
+.hud-glass {
+  background: var(--hud-glass);
+  border: 1px solid var(--hud-line);
+  box-shadow:
+    var(--hud-shadow),
+    inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  backdrop-filter: var(--hud-blur);
+}
+
+/* 기울어진 유리 판: 배경만 기울이고 글자는 곧게 둔다. */
+.hud-slab {
+  position: relative;
+  isolation: isolate;
+}
+
+.hud-slab::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--hud-glass);
+  border: 1px solid var(--hud-line);
+  box-shadow: var(--hud-shadow);
+  backdrop-filter: var(--hud-blur);
+  transform: skewX(var(--hud-slant));
+}
+
+/* ── 왼쪽 위: 랩 ── */
+.hud-lap {
+  position: absolute;
+  top: calc(34 * var(--u));
+  left: calc(46 * var(--u));
+  padding: calc(14 * var(--u)) calc(34 * var(--u)) calc(15 * var(--u)) calc(26 * var(--u));
+}
+
+.hud-lap::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: calc(4 * var(--u));
+  background: var(--accent);
+  box-shadow: 0 0 calc(14 * var(--u)) rgba(255, 42, 60, 0.55);
+  transform: skewX(var(--hud-slant));
+}
+
+/* 판이 기운 만큼 윗줄을 더 들여 써서 왼쪽 여백을 고르게 맞춘다. */
+.hud-lap__head {
+  display: flex;
+  align-items: baseline;
+  gap: calc(8 * var(--u));
+  padding-left: calc(18 * var(--u));
+}
+
+.hud-lap__count {
+  font-size: calc(30 * var(--u));
+}
+
+.hud-lap__total {
+  margin-left: calc(-4 * var(--u));
+  font-size: calc(17 * var(--u));
+  color: var(--text-dim);
+}
+
+.hud-lap__main {
+  display: flex;
+  align-items: center;
+  gap: calc(16 * var(--u));
+  margin-top: calc(4 * var(--u));
+  padding-left: calc(9 * var(--u));
+}
+
+.hud-lap__time {
+  font-size: calc(50 * var(--u));
+  letter-spacing: -0.01em;
+  text-shadow: 0 2px 18px rgba(0, 0, 0, 0.35);
+}
+
+.hud-delta {
+  position: relative;
+  isolation: isolate;
+  min-width: calc(66 * var(--u));
+  padding: calc(4 * var(--u)) calc(10 * var(--u));
+  font-size: calc(19 * var(--u));
+  text-align: center;
+  color: var(--text);
+}
+
+.hud-delta::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  transform: skewX(var(--hud-slant));
+}
+
+.hud-delta.is-ahead {
+  color: var(--hud-ahead);
+}
+
+.hud-delta.is-ahead::before {
+  background: rgba(47, 224, 122, 0.14);
+  border-color: rgba(47, 224, 122, 0.55);
+}
+
+.hud-delta.is-behind {
+  color: #ff5a68;
+}
+
+.hud-delta.is-behind::before {
+  background: rgba(255, 42, 60, 0.14);
+  border-color: rgba(255, 42, 60, 0.55);
+}
+
+.hud-lap__splits {
+  display: flex;
+  gap: calc(24 * var(--u));
+  margin-top: calc(11 * var(--u));
+  padding-top: calc(10 * var(--u));
+  border-top: 1px solid var(--hud-line);
+}
+
+.hud-lap__split {
+  display: flex;
+  align-items: baseline;
+  gap: calc(9 * var(--u));
+}
+
+.hud-lap__split .hud-num {
+  font-size: calc(19 * var(--u));
+  font-weight: 600;
+}
+
+.hud-lap__split.is-best .hud-k {
+  color: var(--gold);
+}
+
+.hud-lap__split .hud-num.is-empty {
+  color: rgba(242, 244, 248, 0.32);
+}
+
+/* ── 오른쪽 위: 순위 ── */
+.hud-pos {
+  position: absolute;
+  top: calc(34 * var(--u));
+  right: calc(52 * var(--u));
+  display: flex;
+  align-items: baseline;
+  padding: calc(6 * var(--u)) calc(30 * var(--u)) calc(9 * var(--u)) calc(24 * var(--u));
+}
+
+.hud-pos__p {
+  margin-right: calc(4 * var(--u));
+  font-size: calc(26 * var(--u));
+  font-style: italic;
+  font-weight: 800;
+  font-stretch: 80%;
+  color: var(--accent);
+}
+
+.hud-pos__value {
+  font-size: calc(64 * var(--u));
+  font-weight: 800;
+}
+
+.hud-pos__total {
+  margin-left: calc(6 * var(--u));
+  font-size: calc(24 * var(--u));
+  color: var(--text-dim);
+}
+
+/* ── 왼쪽 아래: 미니맵 ── */
+.hud-map {
+  position: absolute;
+  left: calc(46 * var(--u));
+  bottom: calc(36 * var(--u));
+  width: calc(236 * var(--u));
+  height: calc(236 * var(--u));
+  border-radius: 50%;
+}
+
+.hud-map__svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.hud-map__bezel {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.07);
+  stroke-width: 1;
+}
+
+.hud-map__notch {
+  fill: var(--data);
+}
+
+.hud-map__outline,
+.hud-map__track {
+  fill: none;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.hud-map__outline {
+  stroke: rgba(0, 0, 0, 0.5);
+  stroke-width: 9;
+}
+
+.hud-map__track {
+  stroke: rgba(236, 241, 248, 0.88);
+  stroke-width: 4;
+}
+
+.hud-map__start-base,
+.hud-map__start {
+  fill: none;
+  stroke-width: 3.2;
+}
+
+.hud-map__start-base {
+  stroke: var(--hud-ink);
+}
+
+.hud-map__start {
+  stroke: #fff;
+  stroke-dasharray: 2.2 2.2;
+}
+
+.hud-map__marker.is-rival circle {
+  fill: var(--accent);
+  stroke: var(--hud-ink);
+  stroke-width: 1.8;
+}
+
+.hud-map__marker.is-player path {
+  fill: var(--data);
+  stroke: #fff;
+  stroke-width: 1.4;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 0 3px rgba(52, 224, 255, 0.9));
+}
+
+/* ── 오른쪽 아래: 계기 ── */
+.hud-cluster {
+  position: absolute;
+  right: calc(46 * var(--u));
+  bottom: calc(30 * var(--u));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+/* 시프트 램프: 초록 → 노랑 → 빨강, 리미터에서 전부 깜박인다. */
+.hud-leds {
+  display: flex;
+  gap: calc(5 * var(--u));
+  margin-bottom: calc(12 * var(--u));
+}
+
+.hud-leds i {
+  width: calc(19 * var(--u));
+  height: calc(7 * var(--u));
+  background: rgba(255, 255, 255, 0.09);
+  border-radius: 1px;
+  transform: skewX(-20deg);
+}
+
+/* :where()로 순서 규칙의 우선순위를 낮춰 리미터 규칙이 이기게 한다. */
+.hud-leds i.is-on:where(:nth-child(-n + 4)) {
+  background: var(--sector-green);
+  box-shadow: 0 0 calc(10 * var(--u)) rgba(47, 224, 122, 0.85);
+}
+
+.hud-leds i.is-on:where(:nth-child(n + 5):nth-child(-n + 7)) {
+  background: var(--gold);
+  box-shadow: 0 0 calc(10 * var(--u)) rgba(255, 197, 66, 0.85);
+}
+
+.hud-leds i.is-on:where(:nth-child(n + 8)) {
+  background: var(--accent);
+  box-shadow: 0 0 calc(10 * var(--u)) rgba(255, 42, 60, 0.9);
+}
+
+.hud-leds.is-limiter i {
+  background: var(--accent);
+  box-shadow: 0 0 calc(12 * var(--u)) rgba(255, 42, 60, 0.95);
+  animation: hud-blink 0.12s steps(1) infinite;
+}
+
+@keyframes hud-blink {
+  50% {
+    opacity: 0.12;
+  }
+}
+
+/* 원형 계기판: 위쪽 rpm 아크, 아래쪽 니트로 아크 */
+.hud-tach {
+  position: relative;
+  width: calc(296 * var(--u));
+  height: calc(296 * var(--u));
+  border-radius: 50%;
+  transition: box-shadow 0.15s;
+}
+
+.hud-tach.is-hot {
+  box-shadow:
+    var(--hud-shadow),
+    0 0 calc(36 * var(--u)) rgba(255, 42, 60, 0.35),
+    inset 0 0 calc(30 * var(--u)) rgba(255, 42, 60, 0.18);
+}
+
+.hud-tach__svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.hud-tach__track,
+.hud-tach__redzone,
+.hud-tach__fill {
+  fill: none;
+  stroke-width: 10;
+}
+
+.hud-tach__track {
+  stroke: rgba(255, 255, 255, 0.07);
+}
+
+.hud-tach__redzone {
+  stroke: rgba(255, 42, 60, 0.3);
+}
+
+.hud-tach__fill {
+  filter: drop-shadow(0 0 3px rgba(255, 255, 255, 0.3));
+}
+
+.hud-tach.is-hot .hud-tach__fill {
+  filter: drop-shadow(0 0 5px rgba(255, 42, 60, 0.9));
+}
+
+.hud-tach__tick {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.32);
+  stroke-width: 1.2;
+}
+
+.hud-tach__tick.is-major {
+  stroke: rgba(255, 255, 255, 0.78);
+  stroke-width: 2.2;
+}
+
+.hud-tach__tick.is-red {
+  stroke: var(--accent);
+}
+
+.hud-tach__label {
+  fill: rgba(242, 244, 248, 0.7);
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-style: italic;
+  font-weight: 600;
+  font-stretch: 85%;
+  text-anchor: middle;
+  dominant-baseline: central;
+}
+
+.hud-tach__label.is-red {
+  fill: var(--accent);
+}
+
+.hud-tach__tip line {
+  stroke: #fff;
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+
+.hud-tach__tip {
+  filter: drop-shadow(0 0 3px rgba(255, 255, 255, 0.9));
+}
+
+.hud-nitro__track,
+.hud-nitro__fill,
+.hud-nitro__cells {
+  fill: none;
+  stroke-width: 6;
+}
+
+.hud-nitro__track {
+  stroke: rgba(52, 224, 255, 0.13);
+}
+
+.hud-nitro__cells {
+  stroke: rgba(6, 9, 14, 0.95);
+  stroke-width: 8;
+}
+
+.hud-nitro.is-active .hud-nitro__fill {
+  filter: drop-shadow(0 0 4px rgba(52, 224, 255, 0.95));
+  animation: hud-pulse 0.45s ease-in-out infinite alternate;
+}
+
+.hud-nitro.is-empty .hud-nitro__track {
+  stroke: rgba(255, 42, 60, 0.28);
+}
+
+@keyframes hud-pulse {
+  to {
+    opacity: 0.7;
+  }
+}
+
+.hud-speed {
+  position: absolute;
+  top: 22%;
+  left: 0;
+  right: 0;
+  text-align: center;
+  font-size: calc(94 * var(--u));
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  text-shadow: 0 2px 22px rgba(0, 0, 0, 0.4);
+}
+
+.hud-speed__lead {
+  color: rgba(242, 244, 248, 0.14);
+}
+
+.hud-speed__unit {
+  position: absolute;
+  top: 55%;
+  left: 0;
+  right: 0;
+  text-align: center;
+}
+
+.hud-gear {
+  position: absolute;
+  top: 65%;
+  left: 50%;
+  isolation: isolate;
+  display: grid;
+  place-items: center;
+  width: calc(54 * var(--u));
+  height: calc(48 * var(--u));
+  margin-left: calc(-27 * var(--u));
+  font-size: calc(38 * var(--u));
+  font-weight: 800;
+}
+
+.hud-gear::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: rgba(5, 7, 11, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  transform: skewX(var(--hud-slant));
+  transition:
+    background 0.08s,
+    box-shadow 0.08s;
+}
+
+.hud-gear.is-shift::before {
+  background: var(--accent);
+  border-color: rgba(255, 255, 255, 0.6);
+  box-shadow: 0 0 calc(22 * var(--u)) rgba(255, 42, 60, 0.75);
+}
+
+/* 드리프트 태그: 계기 왼쪽, 속도와 같은 높이 */
+.hud-drift {
+  position: absolute;
+  top: 38%;
+  right: calc(100% + 18 * var(--u));
+  isolation: isolate;
+  display: flex;
+  align-items: baseline;
+  gap: calc(9 * var(--u));
+  padding: calc(5 * var(--u)) calc(16 * var(--u)) calc(6 * var(--u));
+  white-space: nowrap;
+  color: var(--hud-ink);
+  opacity: 0;
+  transform: translateX(calc(14 * var(--u)));
+  transition:
+    opacity 0.18s,
+    transform 0.22s cubic-bezier(0.2, 0.9, 0.25, 1);
+}
+
+.hud-drift::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--text);
+  box-shadow: 0 0 calc(22 * var(--u)) rgba(255, 255, 255, 0.28);
+  transform: skewX(var(--hud-slant));
+}
+
+.hud-drift.is-on {
+  opacity: 1;
+  transform: none;
+}
+
+.hud-drift__label {
+  font-size: max(9px, calc(13 * var(--u)));
+  font-style: italic;
+  font-weight: 800;
+  letter-spacing: 0.2em;
+}
+
+.hud-drift__angle {
+  font-size: calc(24 * var(--u));
+  font-weight: 800;
+}
+
+/* G미터: 계기 왼쪽 아래에 붙은 작은 위성 다이얼 */
+.hud-g {
+  position: absolute;
+  left: calc(-54 * var(--u));
+  bottom: calc(-10 * var(--u));
+  width: calc(84 * var(--u));
+  height: calc(84 * var(--u));
+  border-radius: 50%;
+}
+
+.hud-g__svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.hud-g__ring {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.2);
+  stroke-width: 1.2;
+}
+
+.hud-g__ring.is-inner {
+  stroke: rgba(255, 255, 255, 0.1);
+  stroke-dasharray: 2 3;
+}
+
+.hud-g__cross {
+  stroke: rgba(255, 255, 255, 0.1);
+  stroke-width: 1;
+}
+
+.hud-g__dot {
+  fill: var(--data);
+  stroke: #fff;
+  stroke-width: 1.5;
+  filter: drop-shadow(0 0 4px rgba(52, 224, 255, 0.9));
+}
+
+.hud-g__value {
+  position: absolute;
+  top: 50%;
+  right: calc(100% + 10 * var(--u));
+  display: flex;
+  align-items: baseline;
+  gap: calc(4 * var(--u));
+  margin-top: calc(-11 * var(--u));
+  white-space: nowrap;
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.6);
+}
+
+.hud-g__value .hud-num {
+  font-size: calc(22 * var(--u));
+}
+
+/* ── 가운데: 알림 띠 ── */
+.hud-banner {
+  position: absolute;
+  top: 24%;
+  left: 0;
+  right: 0;
+  display: flex;
+  justify-content: center;
+  --banner: var(--accent);
+  --banner-text: #fff;
+}
+
+.hud-banner.is-record {
+  --banner: var(--gold);
+  --banner-text: #1d1400;
+}
+
+.hud-banner__bar {
+  position: relative;
+  isolation: isolate;
+  padding: calc(12 * var(--u)) calc(52 * var(--u)) calc(13 * var(--u));
+}
+
+/* 양옆으로 뻗는 가는 선 */
+.hud-banner__bar::before,
+.hud-banner__bar::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  width: calc(160 * var(--u));
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--banner));
+  opacity: 0.8;
+}
+
+.hud-banner__bar::before {
+  right: calc(100% + 18 * var(--u));
+}
+
+.hud-banner__bar::after {
+  left: calc(100% + 18 * var(--u));
+  transform: scaleX(-1);
+}
+
+.hud-banner__bg {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  background: var(--banner);
+  box-shadow: 0 calc(10 * var(--u)) calc(44 * var(--u)) color-mix(in srgb, var(--banner) 40%, transparent);
+  transform: skewX(-14deg);
+  transform-origin: 0 50%;
+}
+
+.hud-banner.is-record .hud-banner__bg {
+  background: linear-gradient(100deg, #f5a623, var(--gold) 35%, #ffe39a 60%, var(--gold) 80%);
+}
+
+.hud-banner.is-warning .hud-banner__bg {
+  background:
+    repeating-linear-gradient(-55deg, rgba(0, 0, 0, 0.16) 0 10px, transparent 10px 20px),
+    var(--accent);
+}
+
+.hud-banner__shine {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 18%;
+  display: none;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.75), transparent);
+  transform: translateX(-160%);
+}
+
+.hud-banner.is-record .hud-banner__shine {
+  display: block;
+}
+
+.hud-banner__text {
+  display: block;
+  font-size: calc(44 * var(--u));
+  font-style: italic;
+  font-weight: 800;
+  font-stretch: 85%;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--banner-text);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hud-leds.is-limiter i,
+  .hud-nitro.is-active .hud-nitro__fill {
+    animation: none;
+  }
+
+  .hud-drift {
+    transition: none;
+  }
+}
