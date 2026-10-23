@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>City Lab</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0d12; }
+      canvas { display: block; width: 100%; height: 100%; }
+      #info { position: fixed; left: 12px; top: 10px; color: #cfd6e2; font: 12px/1.5 ui-monospace, monospace; background: #0008; padding: 6px 10px; border-radius: 4px; pointer-events: none; white-space: pre; }
+    </style>
+  </head>
+  <body>
+    <canvas id="c"></canvas>
+    <div id="info"></div>
+    <script type="module" src="./city.ts"></script>
+  </body>
+</html>

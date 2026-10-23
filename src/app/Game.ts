@@ -1,33 +1,20 @@
-import {
-  ACESFilmicToneMapping,
-  Color,
-  DirectionalLight,
-  Fog,
-  HemisphereLight,
-  Mesh,
-  MeshStandardMaterial,
-  PCFShadowMap,
-  PerspectiveCamera,
-  PlaneGeometry,
-  PMREMGenerator,
-  Scene,
-  SRGBColorSpace,
-  Timer,
-  Vector3,
-  WebGLRenderer,
-} from 'three';
-import { Sky } from 'three/addons/objects/Sky.js';
+import { Group, Object3D, PerspectiveCamera, Scene, SpotLight, Timer, Vector3, type WebGLRenderer } from 'three';
 import { AudioEngine, EngineVoice, RoadVoice } from '../audio/AudioEngine';
-import { damp } from '../core/math';
+import { damp, smoothstep } from '../core/math';
 import { CARS } from '../data/cars';
+import { resolveConditions, type Conditions, type TimeOfDay, type Weather } from '../data/conditions';
 import { trackById, TRACKS } from '../data/tracks';
 import type { TrackDef } from '../data/tracks/types';
 import { KeyboardInput } from '../input/keyboard';
+import { DEFAULT_STEERING } from '../input/steeringFilter';
 import { ChaseCamera, DEFAULT_CHASE } from '../render/camera/chase';
-import { CarView, type Pose } from '../render/car/carView';
 import { buildCar } from '../render/car/buildCar';
-import { buildCurbGeometry, buildEmbankmentGeometry, buildRoadGeometry, buildRunoffGeometry, buildWallGeometry } from '../render/track/roadMesh';
-import { makeAsphaltTexture } from '../render/track/textures';
+import { CarView, type Pose } from '../render/car/carView';
+import { RenderPipeline } from '../render/core/pipeline';
+import { qualitySettings, type QualitySettings } from '../render/core/quality';
+import { Environment } from '../render/env/environment';
+import { LampLights } from '../render/track/lampLights';
+import { buildTrackScene, type TrackScene } from '../render/track/trackScene';
 import { createContact, resolveWalls } from '../sim/collision/collision';
 import { SURFACES } from '../sim/track/surfaces';
 import { buildTrack, type Track } from '../sim/track/track';
@@ -37,9 +24,8 @@ import { Vehicle } from '../sim/vehicle/vehicle';
 import { MiniHud } from '../ui/hud/miniHud';
 import { DebugOverlay } from './DebugOverlay';
 import { FixedStepper } from './fixedStep';
-import { openTuningPanel } from './TuningPanel';
-import { DEFAULT_STEERING } from '../input/steeringFilter';
 import type { LaunchParams } from './launchParams';
+import { openTuningPanel } from './TuningPanel';
 
 const STEP = 1 / 120;
 
@@ -49,19 +35,29 @@ const ASSIST_LEVELS: { label: string; assists: Assists }[] = [
   { label: '주행 보조: 없음', assists: NO_ASSISTS },
 ];
 
+const TIME_KEYS: Record<string, TimeOfDay> = { Digit1: 'day', Digit2: 'sunset', Digit3: 'night' };
+const WEATHER_KEYS: Record<string, Weather> = { Digit4: 'clear', Digit5: 'rain', Digit6: 'fog', Digit7: 'snow' };
+const TIME_LABEL: Record<TimeOfDay, string> = { day: '낮', sunset: '노을', night: '밤' };
+const WEATHER_LABEL: Record<Weather, string> = { clear: '맑음', rain: '비', fog: '안개', snow: '눈' };
+
 type CameraMode = 'chase' | 'far' | 'hood';
 
-/** M1 시험 주행 장면: 트랙 하나, 차 한 대, 추적 카메라. */
+/** 주행 장면: 트랙 하나(도심 서킷 기본), 차 한 대, 추적 카메라, 시간대·날씨. */
 export class Game {
-  private readonly renderer: WebGLRenderer;
   private readonly scene = new Scene();
-  private readonly camera = new PerspectiveCamera(60, 1, 0.1, 12000);
+  private readonly camera = new PerspectiveCamera(60, 1, 0.2, 9000);
+  private readonly quality: QualitySettings;
+  private readonly pipeline: RenderPipeline;
+  private readonly renderer: WebGLRenderer;
+  private readonly env: Environment;
   private readonly chaseConfig = DEFAULT_CHASE;
   private readonly chase = new ChaseCamera(this.chaseConfig);
-  private closeTuning?: () => void;
   private readonly far = new ChaseCamera({ ...DEFAULT_CHASE, distance: 9.5, height: 3.2, lookHeight: 1.2 });
+  private closeTuning?: () => void;
   private readonly def: TrackDef;
   private readonly track: Track;
+  private readonly trackScene: TrackScene;
+  private readonly lampLights: LampLights;
   private vehicle!: Vehicle;
   private carView!: CarView;
   private carIndex: number;
@@ -69,13 +65,17 @@ export class Game {
   private readonly stepper = new FixedStepper(STEP, 8);
   private readonly input = emptyInput();
   private readonly prev: Pose = { x: 0, y: 0, z: 0, yaw: 0 };
-  private readonly sun = new DirectionalLight(0xfff1dd, 3.2);
-  private readonly sunDir = new Vector3();
   private readonly hud: MiniHud;
   private readonly debug: DebugOverlay;
   private readonly timer = new Timer();
   private readonly contact = createContact();
   private readonly toast: HTMLDivElement;
+  private readonly headRig = new Group();
+  private readonly headLights: SpotLight[] = [];
+  private readonly focus = new Vector3();
+  private time: TimeOfDay;
+  private weather: Weather;
+  private conditions!: Conditions;
   private audio?: AudioEngine;
   private engineVoice?: EngineVoice;
   private roadVoice?: RoadVoice;
@@ -85,18 +85,32 @@ export class Game {
   private toastTimer = 0;
 
   constructor(canvas: HTMLCanvasElement, uiRoot: HTMLElement, params: LaunchParams) {
-    this.renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
-    this.renderer.toneMapping = ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 0.6;
-    this.renderer.outputColorSpace = SRGBColorSpace;
-    this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = PCFShadowMap;
+    this.quality = qualitySettings(new URLSearchParams(location.search).get('quality') ?? undefined);
+    this.pipeline = new RenderPipeline(canvas, this.scene, this.camera, this.quality);
+    this.renderer = this.pipeline.renderer;
+    this.env = new Environment(this.scene, this.renderer, this.quality);
 
     this.def = (params.track && trackById(params.track)) || TRACKS[0]!;
     this.track = buildTrack(this.def.layout);
+    this.trackScene = buildTrackScene(this.track, this.def, this.quality, params.seed ?? 7);
+    this.scene.add(this.trackScene.group);
+    this.lampLights = new LampLights(this.scene, this.trackScene.lamps, this.quality.level === 'high' ? 4 : this.quality.level === 'medium' ? 3 : 2);
     const found = CARS.findIndex((c) => c.id === params.car);
     this.carIndex = found >= 0 ? found : CARS.findIndex((c) => c.id === 'porsche-911-gt3-rs');
+    this.time = params.timeOfDay ?? 'day';
+    this.weather = params.weather ?? 'clear';
+
+    // 헤드라이트 두 개(광원 수 고정: 낮에는 세기 0).
+    this.scene.add(this.headRig);
+    for (const side of [0.62, -0.62]) {
+      const l = new SpotLight(0xf2f6ff, 0, 140, 0.42, 0.5, 1.6);
+      l.position.set(side, 0.72, 2.0);
+      const target = new Object3D();
+      target.position.set(side * 1.6, 0, 30);
+      this.headRig.add(l, target);
+      l.target = target;
+      this.headLights.push(l);
+    }
 
     this.hud = new MiniHud(uiRoot);
     this.debug = new DebugOverlay(uiRoot, params.debug);
@@ -108,8 +122,7 @@ export class Game {
     uiRoot.appendChild(this.toast);
     this.addHelp(uiRoot);
 
-    this.buildEnvironment();
-    this.buildTrackMeshes();
+    this.applyConditions(false);
     this.spawnCar(CARS[this.carIndex]!);
 
     this.timer.connect(document);
@@ -117,70 +130,12 @@ export class Game {
     this.resize();
   }
 
-  private buildEnvironment(): void {
-    const sky = new Sky();
-    sky.scale.setScalar(10000);
-    const u = sky.material.uniforms;
-    u['turbidity']!.value = 5;
-    u['rayleigh']!.value = 1.1;
-    u['mieCoefficient']!.value = 0.004;
-    u['mieDirectionalG']!.value = 0.86;
-    const elevation = 38 * (Math.PI / 180);
-    const azimuth = 145 * (Math.PI / 180);
-    this.sunDir.set(Math.cos(elevation) * Math.sin(azimuth), Math.sin(elevation), Math.cos(elevation) * Math.cos(azimuth));
-    u['sunPosition']!.value.copy(this.sunDir);
-    this.scene.add(sky);
-
-    const pmrem = new PMREMGenerator(this.renderer);
-    const envScene = new Scene();
-    const envSky = new Sky();
-    envSky.scale.setScalar(1000);
-    for (const key of ['turbidity', 'rayleigh', 'mieCoefficient', 'mieDirectionalG']) envSky.material.uniforms[key]!.value = u[key]!.value;
-    envSky.material.uniforms['sunPosition']!.value.copy(this.sunDir);
-    envScene.add(envSky);
-    this.scene.environment = pmrem.fromScene(envScene, 0, 1, 2000).texture;
-    this.scene.environmentIntensity = 0.35;
-    pmrem.dispose();
-
-    this.scene.fog = new Fog(new Color(0xb9c9da), 400, 3200);
-    this.scene.add(new HemisphereLight(0xbfd8ff, 0x3b3a2e, 0.5));
-    this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(2048, 2048);
-    const cam = this.sun.shadow.camera;
-    cam.left = -70;
-    cam.right = 70;
-    cam.top = 70;
-    cam.bottom = -70;
-    cam.near = 1;
-    cam.far = 400;
-    this.sun.shadow.bias = -0.0004;
-    this.sun.shadow.normalBias = 0.03;
-    this.sun.shadow.radius = 3;
-    this.scene.add(this.sun, this.sun.target);
-  }
-
-  private buildTrackMeshes(): void {
-    const t = this.track;
-    let minY = Infinity;
-    for (let i = 0; i < t.count; i++) minY = Math.min(minY, t.py[i]!);
-    const groundY = minY - 0.6;
-
-    const road = new Mesh(buildRoadGeometry(t), new MeshStandardMaterial({ map: makeAsphaltTexture(), roughness: 0.82, metalness: 0 }));
-    road.receiveShadow = true;
-    const runoff = new Mesh(buildRunoffGeometry(t), new MeshStandardMaterial({ vertexColors: true, roughness: 1 }));
-    runoff.receiveShadow = true;
-    const curbs = new Mesh(buildCurbGeometry(t), new MeshStandardMaterial({ vertexColors: true, roughness: 0.6 }));
-    curbs.receiveShadow = true;
-    const walls = new Mesh(buildWallGeometry(t), new MeshStandardMaterial({ color: 0x9aa1a9, roughness: 0.75 }));
-    walls.castShadow = true;
-    walls.receiveShadow = true;
-    const bank = new Mesh(buildEmbankmentGeometry(t, groundY), new MeshStandardMaterial({ vertexColors: true, roughness: 1 }));
-    bank.receiveShadow = true;
-    const ground = new Mesh(new PlaneGeometry(9000, 9000), new MeshStandardMaterial({ color: 0x2c4720, roughness: 1 }));
-    ground.rotation.x = -Math.PI / 2;
-    ground.position.y = groundY;
-    ground.receiveShadow = true;
-    this.scene.add(road, runoff, curbs, walls, bank, ground);
+  /** 시간대·날씨 적용: 조명·하늘·안개·후처리·반사맵·장식 불빛·그립. */
+  private applyConditions(announce: boolean): void {
+    this.conditions = resolveConditions(this.time, this.weather);
+    this.trackScene.applyConditions(this.conditions);
+    this.env.apply(this.conditions, this.pipeline, { bakeProps: this.trackScene.bakeProps });
+    if (announce) this.flash(`${TIME_LABEL[this.time]} · ${WEATHER_LABEL[this.weather]}`);
   }
 
   private spawnCar(spec: CarSpec): void {
@@ -223,7 +178,8 @@ export class Game {
     help.innerHTML =
       'W/↑ 가속 · S/↓ 브레이크·후진 · A D/← → 조향<br>' +
       'Space 핸드브레이크 · Shift 니트로 · R 트랙 복귀<br>' +
-      'C 카메라 · [ ] 차량 변경 · T 주행 보조 전환';
+      'C 카메라 · [ ] 차량 변경 · T 주행 보조 전환<br>' +
+      '1 낮 · 2 노을 · 3 밤 &nbsp;|&nbsp; 4 맑음 · 5 비 · 6 안개 · 7 눈';
     uiRoot.appendChild(help);
   }
 
@@ -236,7 +192,7 @@ export class Game {
   private resize(): void {
     const w = window.innerWidth;
     const h = window.innerHeight;
-    this.renderer.setSize(w, h, false);
+    this.pipeline.setSize(w, h);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
   }
@@ -289,6 +245,15 @@ export class Game {
     }
   }
 
+  private onConditionKey(code: string): void {
+    const t = TIME_KEYS[code];
+    const w = WEATHER_KEYS[code];
+    if (!t && !w) return;
+    if (t) this.time = t;
+    if (w) this.weather = w;
+    this.applyConditions(true);
+  }
+
   /** 브라우저 정책상 소리는 첫 키 입력·클릭 뒤에만 켤 수 있다. */
   private enableAudio(): void {
     if (this.audio) {
@@ -313,6 +278,7 @@ export class Game {
         }
       });
     }
+    window.addEventListener('keydown', (e) => this.onConditionKey(e.code));
     const unlock = (): void => this.enableAudio();
     window.addEventListener('keydown', unlock);
     window.addEventListener('pointerdown', unlock);
@@ -327,7 +293,7 @@ export class Game {
     this.handleKeys();
 
     const v = this.vehicle;
-    const env = { track: this.track, gripScale: 1, assists: ASSIST_LEVELS[this.assistLevel]!.assists };
+    const env = { track: this.track, gripScale: this.conditions.grip, assists: ASSIST_LEVELS[this.assistLevel]!.assists };
     const { steps, alpha } = this.stepper.advance(dt);
     for (let i = 0; i < steps; i++) {
       this.savePrev();
@@ -342,6 +308,7 @@ export class Game {
       this.input.shiftDown = false;
     }
     this.keyboard.endFrame();
+    this.carView.headlights = this.conditions.headlights ? 1 : 0;
     this.carView.update(v, this.prev, alpha);
 
     let rumble = 0;
@@ -359,13 +326,28 @@ export class Game {
     this.far.update(dt, target);
     this.applyCamera(target);
 
-    const p = this.carView.model.root.position;
-    this.sun.position.set(p.x + this.sunDir.x * 200, p.y + this.sunDir.y * 200, p.z + this.sunDir.z * 200);
-    this.sun.target.position.copy(p);
+    const root = this.carView.model.root;
+    this.focus.copy(root.position);
+    this.env.update(dt, this.focus, this.camera);
+    this.lampLights.update(root.position.x, root.position.z, this.conditions.streetLights);
+    this.headRig.position.copy(root.position);
+    this.headRig.quaternion.copy(root.quaternion);
+    for (const l of this.headLights) l.intensity = this.conditions.headlights ? 320 : 0;
 
-    this.renderer.render(this.scene, this.camera);
+    // 속도감: 방사형 블러·색수차·속도선(니트로 때 더 강하게).
+    const speed = Math.abs(v.speed);
+    const nitro = v.nitroActive ? 1 : 0;
+    const fx = this.pipeline.speed;
+    if (fx) {
+      fx.strength = smoothstep(28, 90, speed) * 0.5 + nitro * 0.35;
+      fx.aberration = smoothstep(40, 95, speed) * 0.45 + nitro * 0.45;
+      fx.lines = smoothstep(55, 100, speed) * 0.45 + nitro * 0.6;
+    }
+    this.pipeline.finish.setFlash(this.env.flash * 0.35, this.env.flash * 0.38, this.env.flash * 0.45);
+
+    this.pipeline.render(dt);
     this.hud.update(v);
-    this.debug.setExtra(`s ${v.q.s.toFixed(0)}m  lat ${v.q.lateral.toFixed(1)}  slip ${(v.bodySlipAngle * 57.3).toFixed(0)}°`);
+    this.debug.setExtra(`s ${v.q.s.toFixed(0)}m  lat ${v.q.lateral.toFixed(1)}  slip ${(v.bodySlipAngle * 57.3).toFixed(0)}°  ${this.time}/${this.weather}`);
     this.debug.update(dt, this.renderer);
     if (this.toastTimer > 0) {
       this.toastTimer -= dt;
@@ -391,5 +373,6 @@ export class Game {
       cam.fov = ch.fov;
     }
     cam.updateProjectionMatrix();
+    cam.updateMatrixWorld();
   }
 }

@@ -52,3 +52,33 @@ describe('roadside geometry', () => {
     expect(buildCurbGeometry(track).getAttribute('color')).toBeDefined();
   });
 });
+
+/** 삼각형 감김으로 계산한 면 방향이 정점 법선과 같은 쪽인 비율(뒷면 제거로 사라지는 면 검출). */
+function windingAgreement(geo: BufferGeometry): number {
+  const p = geo.getAttribute('position');
+  const n = geo.getAttribute('normal');
+  const idx = geo.index!;
+  let ok = 0;
+  let total = 0;
+  for (let t = 0; t < idx.count; t += 3) {
+    const a = idx.getX(t);
+    const b = idx.getX(t + 1);
+    const c = idx.getX(t + 2);
+    const e1 = [p.getX(b) - p.getX(a), p.getY(b) - p.getY(a), p.getZ(b) - p.getZ(a)];
+    const e2 = [p.getX(c) - p.getX(a), p.getY(c) - p.getY(a), p.getZ(c) - p.getZ(a)];
+    const fn = [e1[1]! * e2[2]! - e1[2]! * e2[1]!, e1[2]! * e2[0]! - e1[0]! * e2[2]!, e1[0]! * e2[1]! - e1[1]! * e2[0]!];
+    const len = Math.hypot(fn[0]!, fn[1]!, fn[2]!);
+    if (len < 1e-9) continue;
+    total++;
+    if (fn[0]! * n.getX(a) + fn[1]! * n.getY(a) + fn[2]! * n.getZ(a) > 0) ok++;
+  }
+  return ok / total;
+}
+
+describe('면 방향(뒷면 제거)', () => {
+  it('도로·런오프·벽의 삼각형 앞면이 법선 쪽(보이는 쪽)을 향한다', () => {
+    expect(windingAgreement(buildRoadGeometry(track))).toBeGreaterThan(0.99);
+    expect(windingAgreement(buildRunoffGeometry(track))).toBeGreaterThan(0.99);
+    expect(windingAgreement(buildWallGeometry(track))).toBeGreaterThan(0.99);
+  });
+});

@@ -12,6 +12,10 @@ export const GLOBAL_UNIFORMS = {
   uFogSunDirView: { value: new Vector3(0, 1, 0) },
   uWetness: { value: 0 },
   uSnow: { value: 0 },
+  /** 0~1: 건물 창문 불빛(밤 1). */
+  uWindowLights: { value: 0 },
+  /** 0~1: 가로등 세기(밤 1). */
+  uStreetLights: { value: 0 },
 };
 
 const FOG_FRAGMENT = /* glsl */ `
@@ -81,7 +85,7 @@ export function patchMaterial<M extends Material>(material: M, opts: PatchOption
   material.defines = { ...(material.defines ?? {}), ...(lit ? { APEX_FOG_SUN: '' } : {}) };
   material.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms) => {
     Object.assign(shader.uniforms, GLOBAL_UNIFORMS, opts.uniforms ?? {});
-    const globals = 'uniform float uTime;\nuniform float uWetness;\nuniform float uSnow;\n';
+    const globals = 'uniform float uTime;\nuniform float uWetness;\nuniform float uSnow;\nuniform float uWindowLights;\nuniform float uStreetLights;\n';
     shader.vertexShader = globals + (opts.vertexHeader ?? '') + '\n' + shader.vertexShader;
     shader.fragmentShader = globals + (opts.fragmentHeader ?? '') + '\n' + shader.fragmentShader;
     for (const [find, code] of opts.vertexAfter ?? []) {

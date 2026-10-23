@@ -92,7 +92,7 @@ const TIMES: Record<TimeOfDay, TimePreset> = {
     temperature: 0,
     stars: 0,
     streetLights: 0,
-    windowLights: 0.04,
+    windowLights: 0,
     headlights: false,
   },
   sunset: {
@@ -147,7 +147,7 @@ const TIMES: Record<TimeOfDay, TimePreset> = {
 };
 
 const WEATHER: Record<Weather, WeatherPreset> = {
-  clear: { cloudCover: 0.15, fogMul: 1, sunMul: 1, overcast: 0, overcastLevel: 1, wetness: 0, precipitation: 'none', precipitationRate: 0, grip: 1, snowCover: 0, headlights: false },
+  clear: { cloudCover: 0.32, fogMul: 1, sunMul: 1, overcast: 0, overcastLevel: 1, wetness: 0, precipitation: 'none', precipitationRate: 0, grip: 1, snowCover: 0, headlights: false },
   rain: { cloudCover: 0.92, fogMul: 2.2, sunMul: 0.25, overcast: 0.8, overcastLevel: 0.55, wetness: 1, precipitation: 'rain', precipitationRate: 0.85, grip: 0.82, snowCover: 0, headlights: true },
   fog: { cloudCover: 0.7, fogMul: 6, sunMul: 0.45, overcast: 0.7, overcastLevel: 0.8, wetness: 0.25, precipitation: 'none', precipitationRate: 0, grip: 1, snowCover: 0, headlights: true },
   snow: { cloudCover: 0.85, fogMul: 2.8, sunMul: 0.35, overcast: 0.75, overcastLevel: 0.9, wetness: 0.3, precipitation: 'snow', precipitationRate: 0.7, grip: 0.68, snowCover: 0.85, headlights: true },

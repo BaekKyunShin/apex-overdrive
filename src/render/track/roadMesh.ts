@@ -84,6 +84,7 @@ export function buildRoadGeometry(track: Track): BufferGeometry {
   const pos = new Float32Array(rings * 9);
   const nor = new Float32Array(rings * 9);
   const uv = new Float32Array(rings * 6);
+  const road = new Float32Array(rings * 9);
   const g = {} as Ring;
   for (let r = 0; r < rings; r++) {
     ring(track, r, g);
@@ -99,12 +100,17 @@ export function buildRoadGeometry(track: Track): BufferGeometry {
       nor[v * 3 + 2] = track.nz[g.i]!;
       uv[v * 2] = (d + g.hw) / (2 * g.hw);
       uv[v * 2 + 1] = g.s / 8;
+      road[v * 3] = g.s;
+      road[v * 3 + 1] = d;
+      road[v * 3 + 2] = g.hw;
     }
   }
   const geo = new BufferGeometry();
   geo.setAttribute('position', new Float32BufferAttribute(pos, 3));
   geo.setAttribute('normal', new Float32BufferAttribute(nor, 3));
   geo.setAttribute('uv', new Float32BufferAttribute(uv, 2));
+  /** 셰이더용 (진행거리 s, 횡오프셋, 반폭) m. */
+  geo.setAttribute('aRoad', new Float32BufferAttribute(road, 3));
   geo.setIndex(stripIndices(rings, 3));
   geo.computeBoundingSphere();
   return geo;
@@ -196,6 +202,7 @@ export function buildWallGeometry(track: Track, height = 0.95, thickness = 0.35)
   const rings = track.count + 1;
   const pos: number[] = [];
   const nor: number[] = [];
+  const uv: number[] = [];
   const index: number[] = [];
   const g = {} as Ring;
   let base = 0;
@@ -204,6 +211,8 @@ export function buildWallGeometry(track: Track, height = 0.95, thickness = 0.35)
       ring(track, r, g);
       const wall = side > 0 ? track.wallLeft[g.i]! : track.wallRight[g.i]!;
       const y = surfaceY(g, wall * side);
+      const u = (g.s / 12) * side;
+      uv.push(u, 0, u, 1, u, -1, u, -1);
       const inner = wall * side;
       const outer = (wall + thickness) * side;
       const nx = -g.lhx * side;
@@ -221,11 +230,12 @@ export function buildWallGeometry(track: Track, height = 0.95, thickness = 0.35)
     for (let r = 0; r < rings - 1; r++) {
       const a = base + r * 4;
       const c = a + 4;
+      // 안쪽 면은 도로 쪽, 윗면은 위쪽이 앞면이 되도록 감는다.
       if (side > 0) {
-        index.push(a, a + 1, c, a + 1, c + 1, c);
+        index.push(a, c, a + 1, a + 1, c, c + 1);
         index.push(a + 2, c + 2, a + 3, a + 3, c + 2, c + 3);
       } else {
-        index.push(a, c, a + 1, a + 1, c, c + 1);
+        index.push(a, a + 1, c, a + 1, c + 1, c);
         index.push(a + 2, a + 3, c + 2, a + 3, c + 3, c + 2);
       }
     }
@@ -234,6 +244,43 @@ export function buildWallGeometry(track: Track, height = 0.95, thickness = 0.35)
   const geo = new BufferGeometry();
   geo.setAttribute('position', new Float32BufferAttribute(pos, 3));
   geo.setAttribute('normal', new Float32BufferAttribute(nor, 3));
+  /** u = 진행거리/12m(광고판 한 장), v = 안쪽 면 높이 0~1, 윗면은 −1. */
+  geo.setAttribute('uv', new Float32BufferAttribute(uv, 2));
+  geo.setIndex(index);
+  geo.computeBoundingSphere();
+  return geo;
+}
+
+/** 벽 위 철망 펜스 띠(벽 위 → 높이 h). u = 진행거리/4m, v = 0~1. */
+export function buildFenceGeometry(track: Track, wallHeight = 0.95, height = 2.6): BufferGeometry {
+  const rings = track.count + 1;
+  const pos: number[] = [];
+  const nor: number[] = [];
+  const uv: number[] = [];
+  const index: number[] = [];
+  const g = {} as Ring;
+  let base = 0;
+  for (const side of [1, -1]) {
+    for (let r = 0; r < rings; r++) {
+      ring(track, r, g);
+      const wall = (side > 0 ? track.wallLeft[g.i]! : track.wallRight[g.i]!) + 0.15;
+      const y = surfaceY(g, wall * side) + wallHeight;
+      const x = g.cx + g.lhx * wall * side;
+      const z = g.cz + g.lhz * wall * side;
+      pos.push(x, y, z, x, y + height, z);
+      nor.push(-g.lhx * side, 0, -g.lhz * side, -g.lhx * side, 0, -g.lhz * side);
+      uv.push(g.s / 4, 0, g.s / 4, 1);
+    }
+    for (let r = 0; r < rings - 1; r++) {
+      const a = base + r * 2;
+      index.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
+    }
+    base += rings * 2;
+  }
+  const geo = new BufferGeometry();
+  geo.setAttribute('position', new Float32BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new Float32BufferAttribute(nor, 3));
+  geo.setAttribute('uv', new Float32BufferAttribute(uv, 2));
   geo.setIndex(index);
   geo.computeBoundingSphere();
   return geo;

@@ -107,6 +107,8 @@ export class Environment {
     GLOBAL_UNIFORMS.uFogSunColor.value.copy(sunFog).multiplyScalar(night ? 1 : 1.15);
     GLOBAL_UNIFORMS.uWetness.value = c.wetness;
     GLOBAL_UNIFORMS.uSnow.value = c.snowCover;
+    GLOBAL_UNIFORMS.uWindowLights.value = c.windowLights;
+    GLOBAL_UNIFORMS.uStreetLights.value = c.streetLights;
 
     const clear = 1 - c.cloudCover;
     const horizon = rgb(c.skyHorizon);
