@@ -387,7 +387,7 @@ export function buildCityScenery(track: Track, def: TrackDef, quality: QualitySe
     applyConditions(c: Conditions) {
       lampHead.emissiveIntensity = c.streetLights * 9;
       ledMat.emissiveIntensity = 0.9 + c.streetLights * 1.2;
-      bakeWin.emissiveIntensity = c.windowLights * 0.35;
+      bakeWin.emissiveIntensity = c.windowLights * 0.16;
       bakeWin.color.set(c.time === 'night' ? 0x15181d : 0x4a5160);
     },
     dispose() {

@@ -34,7 +34,7 @@ export class LampLights {
     this.lights.forEach((light, k) => {
       const l = this.lamps[this.order[k] ?? 0]!;
       light.position.set(l.headX, l.headY - 0.3, l.headZ);
-      light.intensity = streetLights * 140;
+      light.intensity = streetLights * 650;
     });
   }
 

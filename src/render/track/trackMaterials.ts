@@ -123,25 +123,29 @@ float puddleN = rNoise(rw * 0.13) * 0.65 + rNoise(rw * 0.41) * 0.35;
 float rPuddle = smoothstep(0.6, 0.7, puddleN) * uWetness;
 diffuseColor.rgb *= mix(1.0, 0.48, uWetness) * mix(1.0, 0.65, rPuddle);
 // 눈: 가장자리부터, 가운데는 바퀴 자국만 남는다
-float rSnow = uSnow * (smoothstep(rhw - 3.2, rhw - 0.2, abs(rl)) * (0.6 + 0.4 * rNoise(rw * 0.7)) + 0.22 * smoothstep(0.35, 0.65, rNoise(rw * 0.9)) * step(0.9, abs(fract(rl / 3.5) - 0.5) * 4.0));
+// 가운데 눈은 진행 방향으로 길게 늘어진 줄(바퀴가 지나간 자리는 비고 사이에만 남는다).
+float rRut = smoothstep(0.42, 0.72, rNoise(vec2(rl * 1.4, rs * 0.06))) * (0.5 + 0.5 * rNoise(vec2(rl * 0.3, rs * 0.02)));
+float rSnow = uSnow * (smoothstep(rhw - 3.2, rhw - 0.2, abs(rl)) * (0.6 + 0.4 * rNoise(rw * 0.7)) + 0.35 * rRut);
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.82, 0.85, 0.9), clamp(rSnow, 0.0, 1.0));
 `,
       ],
       [
         '#include <roughnessmap_fragment>',
-        'roughnessFactor = mix(roughnessFactor, 0.3, uWetness); roughnessFactor = mix(roughnessFactor, 0.035, rPuddle); roughnessFactor = mix(roughnessFactor, 0.9, clamp(rSnow, 0.0, 1.0));',
+        'roughnessFactor = mix(roughnessFactor, 0.17, uWetness); roughnessFactor = mix(roughnessFactor, 0.035, rPuddle); roughnessFactor = mix(roughnessFactor, 0.9, clamp(rSnow, 0.0, 1.0));',
       ],
       [
         '#include <normal_fragment_maps>',
         /* glsl */ `
-if (rPuddle > 0.01) {
-  vec2 rg = rippleGrad(rw, uTime) * rPuddle;
+// 파문은 가까운 곳에서만(멀면 점 무늬로 깨진다).
+float rNear = 1.0 - smoothstep(6.0, 22.0, length(vViewPosition));
+if (rPuddle * rNear > 0.01) {
+  vec2 rg = rippleGrad(rw, uTime) * rPuddle * rNear;
   vec3 nW = normalize(vec3(-rg.x, 1.0, -rg.y));
-  normal = normalize(mix(normal, normalize((viewMatrix * vec4(nW, 0.0)).xyz), rPuddle));
+  normal = normalize(mix(normal, normalize((viewMatrix * vec4(nW, 0.0)).xyz), rPuddle * rNear));
 }
 `,
       ],
-      ['#include <emissivemap_fragment>', 'totalEmissiveRadiance += diffuseColor.rgb * uLampColor * lampPool(rs, rl, rhw) * uStreetLights * 140.0;'],
+      ['#include <emissivemap_fragment>', 'totalEmissiveRadiance += diffuseColor.rgb * uLampColor * lampPool(rs, rl, rhw) * uStreetLights * 520.0;'],
     ],
   });
 }

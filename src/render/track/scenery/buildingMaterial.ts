@@ -79,10 +79,17 @@ bCol *= 1.0 - uWetness * 0.25 * (1.0 - bWin);
 diffuseColor.rgb = bCol;
 
 float bH = bHash(bCell + vec2(bSeed * 173.0, (sideX ? 3.0 : 7.0) + sign(bN.x + bN.z) * 11.0));
-float bLit = step(bH, uWindowLights * (bStyle == 3.0 ? 0.25 : 0.6)) * bWin * (1.0 - bGround);
-bLit = mix(bLit, bWin * uWindowLights * 0.32, bFar);
-vec3 bWarm = mix(vec3(1.0, 0.7, 0.4), vec3(0.72, 0.85, 1.0), step(0.68, fract(bH * 7.31)));
-vec3 bLight = (bWarm * (bLit * (0.5 + 1.5 * fract(bH * 13.7)) * 2.6) + vec3(1.0, 0.85, 0.65) * bShop * 3.2) * uWindowLights;
+// 건물마다 켜진 비율이 다르다(사무동은 밤에 대부분 꺼짐). 켜진 창은 블라인드로 일부 가린다.
+float bOcc = (0.15 + 0.85 * fract(bSeed * 7.13)) * (bStyle == 3.0 ? 0.3 : bStyle == 1.0 ? 0.6 : 1.0);
+float bLit = step(bH, uWindowLights * 0.42 * bOcc) * bWin * (1.0 - bGround);
+float bBlind = fract(bH * 5.31) * 0.7;
+float bWinV = clamp((bQ.y - bM.y) / max(1.0 - 2.0 * bM.y, 0.01), 0.0, 1.0);
+bLit *= mix(step(bWinV, 1.0 - bBlind) * (0.75 + 0.25 * (1.0 - bWinV)), 1.0, bFar);
+bLit = mix(bLit, bWin * uWindowLights * 0.16 * bOcc, bFar);
+vec3 bWarm = mix(vec3(1.0, 0.68, 0.38), vec3(0.7, 0.84, 1.0), step(0.72, fract(bH * 7.31)));
+float bShopOn = step(0.35, bHash(vec2(floor((bF.x + bFaceW * 0.5) / 5.0), bSeed * 91.0)));
+vec3 bShopCol = mix(vec3(1.0, 0.8, 0.55), mix(vec3(0.3, 0.85, 1.0), vec3(1.0, 0.3, 0.55), step(0.5, fract(bSeed * 3.7 + bH))), step(0.8, fract(bSeed * 13.1 + floor(bF.x / 5.0) * 0.37)));
+vec3 bLight = (bWarm * bLit * (0.45 + 1.1 * fract(bH * 13.7)) * 1.7 + bShopCol * bShop * bShopOn * 1.25) * uWindowLights;
 `;
 
 const ROUGHNESS = /* glsl */ `

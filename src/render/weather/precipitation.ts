@@ -1,0 +1,226 @@
+import {
+  AdditiveBlending,
+  Color,
+  InstancedBufferAttribute,
+  InstancedBufferGeometry,
+  Mesh,
+  NormalBlending,
+  PlaneGeometry,
+  ShaderMaterial,
+  Vector3,
+  type Camera,
+  type Scene,
+} from 'three';
+import type { Conditions } from '../../data/conditions';
+
+/**
+ * 비·눈: 카메라를 감싼 상자 안의 입자를 GPU에서 순환 배치한다(CPU 갱신 없음).
+ * 빗줄기는 (낙하 속도 − 카메라 속도) 방향으로 늘여 고속에서 비스듬히 날아든다.
+ */
+const VERT = /* glsl */ `
+attribute vec4 aSeed;
+uniform vec3 uCam;
+uniform vec3 uBox;
+uniform vec3 uFall;
+uniform vec3 uRel;
+uniform float uTime;
+uniform float uLength;
+uniform float uWidth;
+uniform float uSnow;
+varying float vFade;
+varying vec2 vUv;
+void main() {
+  vec3 base = aSeed.xyz * uBox;
+  float speed = 0.75 + aSeed.w * 0.5;
+  vec3 p = base + uFall * speed * uTime;
+  if (uSnow > 0.5) p.xz += vec2(sin(uTime * 1.3 + aSeed.w * 40.0), cos(uTime * 1.1 + aSeed.x * 30.0)) * 0.6;
+  // 카메라를 중심으로 상자 안에서 순환
+  vec3 rel = mod(p - uCam + uBox * 0.5, uBox) - uBox * 0.5;
+  vec3 center = uCam + rel;
+  vec3 dir = normalize(uRel * speed);
+  vec3 toCam = normalize(cameraPosition - center);
+  vec3 side = normalize(cross(dir, toCam));
+  float len = uLength * (0.7 + 0.6 * aSeed.w);
+  vec3 world = center + side * position.x * uWidth + dir * position.y * len;
+  vFade = (1.0 - smoothstep(uBox.x * 0.25, uBox.x * 0.5, length(rel.xz))) * smoothstep(0.8, 3.0, length(rel));
+  vUv = uv;
+  gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);
+}
+`;
+
+const FRAG = /* glsl */ `
+uniform vec3 uColor;
+uniform float uOpacity;
+uniform float uSnow;
+varying float vFade;
+varying vec2 vUv;
+void main() {
+  float a;
+  if (uSnow > 0.5) {
+    a = 1.0 - smoothstep(0.15, 0.5, length(vUv - 0.5));
+  } else {
+    a = (1.0 - abs(vUv.x - 0.5) * 2.0) * smoothstep(0.0, 0.35, vUv.y) * (1.0 - smoothstep(0.65, 1.0, vUv.y));
+  }
+  a *= vFade * uOpacity;
+  if (a < 0.01) discard;
+  gl_FragColor = vec4(uColor, a);
+}
+`;
+
+/** 노면 물 튀김: 차 주변 바닥에 퍼지는 고리(위상마다 커지며 사라짐). */
+const SPLASH_VERT = /* glsl */ `
+attribute vec3 aSeed;
+uniform vec3 uCenter;
+uniform float uTime;
+uniform float uRadius;
+varying vec2 vUv;
+varying float vLife;
+void main() {
+  float t = fract(uTime * (1.6 + aSeed.z) + aSeed.z * 13.0);
+  float cycle = floor(uTime * (1.6 + aSeed.z) + aSeed.z * 13.0);
+  vec2 jitter = fract(vec2(sin(cycle * 12.9 + aSeed.x * 78.2), sin(cycle * 39.3 + aSeed.y * 11.7)) * 43758.5453);
+  vec2 at = (fract(aSeed.xy + jitter) - 0.5) * uRadius * 2.0;
+  float size = 0.05 + t * 0.32;
+  vec3 world = uCenter + vec3(at.x + position.x * size, 0.03, at.y + position.y * size);
+  vUv = uv;
+  vLife = 1.0 - t;
+  gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);
+}
+`;
+
+const SPLASH_FRAG = /* glsl */ `
+uniform vec3 uColor;
+uniform float uOpacity;
+varying vec2 vUv;
+varying float vLife;
+void main() {
+  float d = length(vUv - 0.5) * 2.0;
+  float ring = smoothstep(0.55, 0.85, d) * (1.0 - smoothstep(0.85, 1.0, d));
+  float a = ring * vLife * uOpacity;
+  if (a < 0.01) discard;
+  gl_FragColor = vec4(uColor, a);
+}
+`;
+
+const cam = new Vector3();
+const lastCam = new Vector3();
+
+export class Precipitation {
+  private readonly mesh: Mesh<InstancedBufferGeometry, ShaderMaterial>;
+  private readonly splash: Mesh<InstancedBufferGeometry, ShaderMaterial>;
+  private readonly camVel = new Vector3();
+  private kind: 'none' | 'rain' | 'snow' = 'none';
+  private time = 0;
+
+  constructor(scene: Scene, maxParticles: number) {
+    const quad = new PlaneGeometry(1, 1).translate(0, 0.5, 0);
+    const geo = new InstancedBufferGeometry();
+    geo.index = quad.index;
+    geo.setAttribute('position', quad.getAttribute('position'));
+    geo.setAttribute('uv', quad.getAttribute('uv'));
+    const seeds = new Float32Array(maxParticles * 4);
+    for (let i = 0; i < seeds.length; i++) seeds[i] = Math.random();
+    geo.setAttribute('aSeed', new InstancedBufferAttribute(seeds, 4));
+    geo.instanceCount = maxParticles;
+    const mat = new ShaderMaterial({
+      vertexShader: VERT,
+      fragmentShader: FRAG,
+      transparent: true,
+      depthWrite: false,
+      blending: NormalBlending,
+      uniforms: {
+        uCam: { value: new Vector3() },
+        uBox: { value: new Vector3(56, 26, 56) },
+        uFall: { value: new Vector3(0, -9, 0) },
+        uRel: { value: new Vector3(0, -9, 0) },
+        uTime: { value: 0 },
+        uLength: { value: 0.75 },
+        uWidth: { value: 0.012 },
+        uSnow: { value: 0 },
+        uColor: { value: new Color(0.75, 0.8, 0.88) },
+        uOpacity: { value: 0.35 },
+      },
+    });
+    this.mesh = new Mesh(geo, mat);
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = 10;
+    this.mesh.visible = false;
+    scene.add(this.mesh);
+
+    const sq = new PlaneGeometry(1, 1);
+    const sgeo = new InstancedBufferGeometry();
+    sgeo.index = sq.index;
+    sgeo.setAttribute('position', sq.getAttribute('position'));
+    sgeo.setAttribute('uv', sq.getAttribute('uv'));
+    const count = Math.round(maxParticles / 12);
+    const ss = new Float32Array(count * 3);
+    for (let i = 0; i < ss.length; i++) ss[i] = Math.random();
+    sgeo.setAttribute('aSeed', new InstancedBufferAttribute(ss, 3));
+    sgeo.instanceCount = count;
+    this.splash = new Mesh(
+      sgeo,
+      new ShaderMaterial({
+        vertexShader: SPLASH_VERT,
+        fragmentShader: SPLASH_FRAG,
+        transparent: true,
+        depthWrite: false,
+        blending: AdditiveBlending,
+        uniforms: {
+          uCenter: { value: new Vector3() },
+          uTime: { value: 0 },
+          uRadius: { value: 16 },
+          uColor: { value: new Color(0.6, 0.65, 0.72) },
+          uOpacity: { value: 0.5 },
+        },
+      }),
+    );
+    this.splash.frustumCulled = false;
+    this.splash.renderOrder = 9;
+    this.splash.visible = false;
+    scene.add(this.splash);
+  }
+
+  apply(c: Conditions): void {
+    this.kind = c.precipitation;
+    const u = this.mesh.material.uniforms;
+    const night = c.time === 'night';
+    this.mesh.visible = this.kind !== 'none';
+    this.splash.visible = this.kind === 'rain';
+    if (this.kind === 'rain') {
+      u['uSnow']!.value = 0;
+      (u['uFall']!.value as Vector3).set(1.2, -11, 0.6);
+      u['uLength']!.value = 0.8;
+      u['uWidth']!.value = 0.011;
+      (u['uColor']!.value as Color).setRGB(0.72, 0.78, 0.86).multiplyScalar(night ? 0.55 : 1);
+      u['uOpacity']!.value = 0.32 * c.precipitationRate + 0.08;
+      this.mesh.geometry.instanceCount = Math.round(this.mesh.geometry.getAttribute('aSeed').count * c.precipitationRate);
+    } else if (this.kind === 'snow') {
+      u['uSnow']!.value = 1;
+      (u['uFall']!.value as Vector3).set(0.4, -1.5, 0.2);
+      u['uLength']!.value = 0.06;
+      u['uWidth']!.value = 0.06;
+      (u['uColor']!.value as Color).setRGB(0.95, 0.96, 1).multiplyScalar(night ? 0.6 : 1);
+      u['uOpacity']!.value = 0.85;
+      this.mesh.geometry.instanceCount = Math.round(this.mesh.geometry.getAttribute('aSeed').count * c.precipitationRate);
+    }
+    (this.splash.material.uniforms['uColor']!.value as Color).setRGB(0.55, 0.6, 0.68).multiplyScalar(night ? 0.6 : 1);
+  }
+
+  update(dt: number, camera: Camera, groundY: number, focusX: number, focusZ: number): void {
+    if (this.kind === 'none') return;
+    this.time += dt;
+    camera.getWorldPosition(cam);
+    if (dt > 0) this.camVel.subVectors(cam, lastCam).divideScalar(dt).clampLength(0, 120);
+    lastCam.copy(cam);
+    const u = this.mesh.material.uniforms;
+    (u['uCam']!.value as Vector3).copy(cam);
+    u['uTime']!.value = this.time;
+    const fall = u['uFall']!.value as Vector3;
+    // 빗줄기 방향: 낙하 − 카메라 속도(고속에서 앞에서 날아드는 느낌).
+    (u['uRel']!.value as Vector3).copy(fall).addScaledVector(this.camVel, this.kind === 'rain' ? -0.55 : -0.25);
+    if (this.kind === 'snow') u['uLength']!.value = 0.06 + Math.min(1.2, this.camVel.length() * 0.012);
+    const su = this.splash.material.uniforms;
+    (su['uCenter']!.value as Vector3).set(focusX, groundY, focusZ);
+    su['uTime']!.value = this.time;
+  }
+}

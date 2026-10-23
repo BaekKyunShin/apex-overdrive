@@ -14,6 +14,8 @@ import { RenderPipeline } from '../render/core/pipeline';
 import { qualitySettings, type QualitySettings } from '../render/core/quality';
 import { Environment } from '../render/env/environment';
 import { LampLights } from '../render/track/lampLights';
+import { Precipitation } from '../render/weather/precipitation';
+import { CarFx } from '../render/fx/carFx';
 import { buildTrackScene, type TrackScene } from '../render/track/trackScene';
 import { createContact, resolveWalls } from '../sim/collision/collision';
 import { SURFACES } from '../sim/track/surfaces';
@@ -58,6 +60,8 @@ export class Game {
   private readonly track: Track;
   private readonly trackScene: TrackScene;
   private readonly lampLights: LampLights;
+  private readonly precipitation: Precipitation;
+  private readonly fx: CarFx;
   private vehicle!: Vehicle;
   private carView!: CarView;
   private carIndex: number;
@@ -95,6 +99,8 @@ export class Game {
     this.trackScene = buildTrackScene(this.track, this.def, this.quality, params.seed ?? 7);
     this.scene.add(this.trackScene.group);
     this.lampLights = new LampLights(this.scene, this.trackScene.lamps, this.quality.level === 'high' ? 4 : this.quality.level === 'medium' ? 3 : 2);
+    this.precipitation = new Precipitation(this.scene, this.quality.maxParticles * 3);
+    this.fx = new CarFx(this.scene, this.quality.maxParticles);
     const found = CARS.findIndex((c) => c.id === params.car);
     this.carIndex = found >= 0 ? found : CARS.findIndex((c) => c.id === 'porsche-911-gt3-rs');
     this.time = params.timeOfDay ?? 'day';
@@ -135,6 +141,8 @@ export class Game {
     this.conditions = resolveConditions(this.time, this.weather);
     this.trackScene.applyConditions(this.conditions);
     this.env.apply(this.conditions, this.pipeline, { bakeProps: this.trackScene.bakeProps });
+    this.precipitation.apply(this.conditions);
+    this.fx.apply(this.conditions);
     if (announce) this.flash(`${TIME_LABEL[this.time]} · ${WEATHER_LABEL[this.weather]}`);
   }
 
@@ -295,10 +303,12 @@ export class Game {
     const v = this.vehicle;
     const env = { track: this.track, gripScale: this.conditions.grip, assists: ASSIST_LEVELS[this.assistLevel]!.assists };
     const { steps, alpha } = this.stepper.advance(dt);
+    let hit: { impulse: number; slide: number; x: number; z: number; nx: number; nz: number } | null = null;
     for (let i = 0; i < steps; i++) {
       this.savePrev();
       v.step(STEP, this.input, env);
       const j = resolveWalls(v, this.track, this.contact);
+      if (this.contact.impulse > 0 && (!hit || this.contact.impulse > hit.impulse)) hit = { ...this.contact };
       if (j > 0) {
         this.shake = Math.max(this.shake, Math.min(1.3, j / (v.params.mass * 5)));
         this.audio?.impact(j / (v.params.mass * 7));
@@ -310,6 +320,7 @@ export class Game {
     this.keyboard.endFrame();
     this.carView.headlights = this.conditions.headlights ? 1 : 0;
     this.carView.update(v, this.prev, alpha);
+    this.fx.update(dt, v, this.carView.model, hit, v.q.height);
 
     let rumble = 0;
     let skid = 0;
@@ -330,6 +341,7 @@ export class Game {
     this.focus.copy(root.position);
     this.env.update(dt, this.focus, this.camera);
     this.lampLights.update(root.position.x, root.position.z, this.conditions.streetLights);
+    this.precipitation.update(dt, this.camera, root.position.y, root.position.x, root.position.z);
     this.headRig.position.copy(root.position);
     this.headRig.quaternion.copy(root.quaternion);
     for (const l of this.headLights) l.intensity = this.conditions.headlights ? 320 : 0;

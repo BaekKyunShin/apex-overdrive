@@ -27,6 +27,8 @@ export interface CarModel {
   body: Group;
   spec: BodySpec;
   wheels: readonly WheelPlacement[];
+  /** 배기구 끝(모델 좌표). */
+  exhausts: readonly Vector3[];
   /** FL, FR, RL, RR 순서: 회전각(rad, 전진 +), 조향각(rad, 왼쪽 +), 상하 오프셋(m). */
   updateWheels(spin: readonly number[], steer: readonly number[], drop: readonly number[]): void;
   setLights(l: BodyLights): void;
@@ -123,11 +125,17 @@ export function buildCar(car: CarSpec, paintOverride?: number): CarModel {
     mats.push(shadowMat);
   }
 
+  const exhausts: Vector3[] = [];
+  for (const e of spec.parts.exhausts) {
+    for (const side of e.x === 0 ? [0] : [1, -1]) exhausts.push(new Vector3(side * e.x, e.y, sampler.frame.zRear - 0.04));
+  }
+
   const model: CarModel = {
     root,
     body,
     spec,
     wheels,
+    exhausts,
     updateWheels(spin, steer, drop) {
       for (let i = 0; i < 4; i++) {
         const w = wheels[i]!;

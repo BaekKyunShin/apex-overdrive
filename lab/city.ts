@@ -9,6 +9,7 @@ import { RenderPipeline } from '../src/render/core/pipeline';
 import { qualitySettings } from '../src/render/core/quality';
 import { Environment } from '../src/render/env/environment';
 import { LampLights } from '../src/render/track/lampLights';
+import { Precipitation } from '../src/render/weather/precipitation';
 import { buildTrackScene } from '../src/render/track/trackScene';
 import { buildTrack } from '../src/sim/track/track';
 
@@ -34,6 +35,8 @@ const weather = (params.get('weather') as Weather) ?? 'clear';
 const c = resolveConditions(tod, weather);
 ts.applyConditions(c);
 env.apply(c, pipeline, { bakeProps: ts.bakeProps });
+const precip = new Precipitation(scene, quality.maxParticles * 3);
+precip.apply(c);
 
 const s = Number(params.get('s') ?? def.startS);
 const i = Math.round(s / track.spacing) % track.count;
@@ -80,6 +83,7 @@ pipeline.renderer.setAnimationLoop((t) => {
   controls.update();
   env.update(dt, controls.target, camera);
   lamps.update(controls.target.x, controls.target.z, c.streetLights);
+  precip.update(dt, camera, track.py[i]!, controls.target.x, controls.target.z);
   pipeline.render(dt);
   const r = pipeline.renderer.info.render;
   info.textContent = `${def.name.en}  ${tod}/${weather}  draw ${r.calls}  tris ${(r.triangles / 1000).toFixed(0)}k`;
