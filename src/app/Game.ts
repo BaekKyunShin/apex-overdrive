@@ -17,6 +17,7 @@ import {
   WebGLRenderer,
 } from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
+import { AudioEngine, EngineVoice, RoadVoice } from '../audio/AudioEngine';
 import { damp } from '../core/math';
 import { CARS } from '../data/cars';
 import { trackById, TRACKS } from '../data/tracks';
@@ -86,6 +87,9 @@ export class Game {
   private readonly timer = new Timer();
   private readonly contact = createContact();
   private readonly toast: HTMLDivElement;
+  private audio?: AudioEngine;
+  private engineVoice?: EngineVoice;
+  private roadVoice?: RoadVoice;
   private assistLevel = 0;
   private cameraMode: CameraMode = 'chase';
   private shake = 0;
@@ -209,6 +213,10 @@ export class Game {
       this.vehicle.setSpeed(speed);
       this.vehicle.yawRate = yawRate;
     }
+    if (this.audio) {
+      this.engineVoice?.dispose();
+      this.engineVoice = new EngineVoice(this.audio, spec);
+    }
     const model = buildPlaceholderCar(spec, PAINT[spec.id] ?? '#cccccc');
     this.scene.add(model.root);
     this.carView = new CarView(model);
@@ -292,7 +300,21 @@ export class Game {
     }
   }
 
+  /** 브라우저 정책상 소리는 첫 키 입력·클릭 뒤에만 켤 수 있다. */
+  private enableAudio(): void {
+    if (this.audio) {
+      this.audio.resume();
+      return;
+    }
+    this.audio = new AudioEngine();
+    this.roadVoice = new RoadVoice(this.audio);
+    this.engineVoice = new EngineVoice(this.audio, CARS[this.carIndex]!);
+  }
+
   start(): void {
+    const unlock = (): void => this.enableAudio();
+    window.addEventListener('keydown', unlock);
+    window.addEventListener('pointerdown', unlock);
     this.renderer.setAnimationLoop((time) => this.frame(time));
     document.documentElement.dataset.ready = '1';
   }
@@ -310,7 +332,10 @@ export class Game {
       this.savePrev();
       v.step(STEP, this.input, env);
       const j = resolveWalls(v, this.track, this.contact);
-      if (j > 0) this.shake = Math.max(this.shake, Math.min(1.3, j / (v.params.mass * 5)));
+      if (j > 0) {
+        this.shake = Math.max(this.shake, Math.min(1.3, j / (v.params.mass * 5)));
+        this.audio?.impact(j / (v.params.mass * 7));
+      }
       if (v.landingImpact > 1) this.shake = Math.max(this.shake, Math.min(1, v.landingImpact / 5));
       this.input.shiftUp = false;
       this.input.shiftDown = false;
@@ -319,7 +344,13 @@ export class Game {
     this.carView.update(v, this.prev, alpha);
 
     let rumble = 0;
-    for (const w of v.wheels) rumble = Math.max(rumble, SURFACES[w.surface].rumble);
+    let skid = 0;
+    for (const w of v.wheels) {
+      rumble = Math.max(rumble, SURFACES[w.surface].rumble);
+      skid = Math.max(skid, w.skid);
+    }
+    this.engineVoice?.update(v.rpm, v.throttle, v.limiter, v.gearbox.shifting, dt);
+    this.roadVoice?.update(v.airborne ? 0 : skid, v.airborne ? 0 : rumble, v.speed);
     this.shake = damp(this.shake, 0, 3.5, dt);
     const target = this.cameraTarget();
     target.shake = this.shake + rumble * Math.min(1, Math.abs(v.speed) / 25) * 0.6;

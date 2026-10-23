@@ -36,6 +36,10 @@ export interface WheelState {
   compression: number;
 }
 
+function fxMaxDrive(fxMaxBrake: number, driveGrip: number): number {
+  return fxMaxBrake * driveGrip;
+}
+
 function peakSlipAngle(B: number, C: number, E: number): number {
   let best = 0;
   let at = 0;
@@ -86,7 +90,10 @@ export class Vehicle {
   steerAngle = 0;
   nitro = 1;
   nitroActive = false;
+  /** 차체가 크게 미끄러지는 중(10° 이상). */
   drifting = false;
+  /** 의도한 드리프트(핸드브레이크로 시작) 중이라 드리프트 보조가 개입하는 상태. */
+  driftMode = false;
   bodyPitch = 0;
   bodyRoll = 0;
   rearSlipAngle = 0;
@@ -105,10 +112,25 @@ export class Vehicle {
   private limiterTimer = 0;
   private reverseTimer = 0;
   private brakeRamp = 0;
+  private driftIntent = 0;
+  private prevBeta = 0;
   private prevGround = 0;
   private hasPrevGround = false;
   private readonly slipPeak: number;
   private readonly force: CombinedForce = { fx: 0, fy: 0, usage: 0 };
+  private readonly scratch = {
+    cs: new Float64Array(4),
+    sn: new Float64Array(4),
+    vLong: new Float64Array(4),
+    vLat: new Float64Array(4),
+    fyMax: new Float64Array(4),
+    fxBrake: new Float64Array(4),
+    fxDrive: new Float64Array(4),
+    fyRaw: new Float64Array(4),
+    margin: new Float64Array(4),
+    fx: new Float64Array(4),
+    spinning: new Uint8Array(4),
+  };
 
   constructor(params: VehicleParams) {
     this.params = params;
@@ -286,8 +308,16 @@ export class Vehicle {
     const betaFront = Math.atan2(frontLatVel, Math.max(absU, 0.5));
     this.bodySlipAngle = Math.atan2(w, Math.max(absU, 1));
     this.drifting = onGround && absU > 8 && Math.abs(this.bodySlipAngle) > 0.17;
+    // 드리프트는 핸드브레이크로 시작했을 때만 '의도'로 본다. 그 밖의 미끄러짐은 안정성 보조가 잡는다.
+    if (input.handbrake && absU > 8) this.driftIntent = 1.2;
+    else if (this.drifting && this.driftIntent > 0) this.driftIntent = Math.max(this.driftIntent, 0.5);
+    else if (!assists.traction && this.drifting && throttle > 0.7) this.driftIntent = 0.5;
+    else this.driftIntent = Math.max(0, this.driftIntent - dt);
+    const holdAngle = this.driftMode ? 0.07 : 0.1;
+    this.driftMode = assists.drift && onGround && absU > 8 && this.driftIntent > 0 && Math.abs(this.bodySlipAngle) > holdAngle;
+    if (this.driftMode) this.driftIntent = Math.max(this.driftIntent, 0.5);
     if (u > 4) {
-      if (assists.drift && this.drifting) {
+      if (this.driftMode) {
         // 자동 카운터스티어: 앞바퀴를 진행 방향 쪽으로 끌어 준다.
         const pull = Math.abs(steerInput) > 0.1 ? 0.35 : 0.7;
         delta = lerp(delta, betaFront, pull);
@@ -337,7 +367,7 @@ export class Vehicle {
       if (drive > 0) drive *= 1 + p.nitroBoost;
     }
     // ESC: 과도한 오버스티어면 출력을 줄인다.
-    if (assists.stability && !assists.drift && Math.abs(this.bodySlipAngle) > 0.2 && drive > 0) drive *= 0.5;
+    if (assists.stability && !this.driftMode && Math.abs(this.bodySlipAngle) > 0.2 && drive > 0) drive *= 0.5;
 
     let frontShare = 0;
     if (p.drivetrain === 'AWD') frontShare = p.awdFrontShare;
@@ -361,6 +391,8 @@ export class Vehicle {
     let frontSlip = 0;
     let rearSlip = 0;
 
+    // 1차: 바퀴별 미끄럼·노면·그립 한계
+    const sc = this.scratch;
     for (let i = 0; i < 4; i++) {
       const wheel = wh[i]!;
       const isFront = i < 2;
@@ -376,10 +408,53 @@ export class Vehicle {
       wheel.slipAngle = slip;
       if (isFront) frontSlip += slip / 2;
       else rearSlip += slip / 2;
-
       const lat = q.lateral + fwdDotLeft * wheel.x + leftDotLeft * wheel.y;
       wheel.surface = surfaceAt(track, q.index, lat);
-      const surf = SURFACES[wheel.surface];
+      const sens = clamp(1 - p.loadSensitivity * (wheel.load / nominal - 1), 0.75, 1.15);
+      const grip = SURFACES[wheel.surface].grip * env.gripScale * sens;
+      const fyMax = p.muLat * (isFront ? 1 : p.rearGrip) * grip * wheel.load;
+      const fxMaxBrake = p.muLong * grip * wheel.load;
+      const fyRaw = fyMax * lateralCurve(slip, p.tire);
+      sc.cs[i] = cs;
+      sc.sn[i] = sn;
+      sc.vLong[i] = vLong;
+      sc.vLat[i] = vLat;
+      sc.fyMax[i] = fyMax;
+      sc.fxBrake[i] = fxMaxBrake;
+      sc.fxDrive[i] = fxMaxDrive(fxMaxBrake, p.driveGrip);
+      sc.fyRaw[i] = fyRaw;
+      // 횡력을 지키고 남는 종방향 여유(마찰 타원)
+      sc.margin[i] = Math.sqrt(Math.max(0, 1 - (fyRaw / Math.max(fyMax, 1)) ** 2));
+    }
+
+    // 2차: 구동력 배분. 트랙션 컨트롤은 앞바퀴에서 넘치는 몫을 뒤로 보낸다.
+    const fx = sc.fx;
+    let spillToRear = 0;
+    for (let i = 0; i < 4; i++) {
+      fx[i] = driveWheel[i]!;
+      sc.spinning[i] = 0;
+      if (fx[i]! <= 0) continue;
+      if (assists.traction) {
+        const floor = i < 2 ? 0 : this.driftMode ? 0.65 : 0.25;
+        const cap = Math.max(sc.margin[i]!, floor) * sc.fxDrive[i]! * 0.98;
+        if (fx[i]! > cap) {
+          if (i < 2) spillToRear += fx[i]! - cap;
+          fx[i] = cap;
+        }
+      }
+    }
+    if (spillToRear > 0) {
+      for (const i of [2, 3]) {
+        const cap = Math.max(sc.margin[i]!, 0.25) * sc.fxDrive[i]! * 0.98;
+        fx[i] = Math.min(cap, fx[i]! + spillToRear / 2);
+      }
+    }
+    for (let i = 0; i < 4; i++) if (fx[i]! > sc.fxDrive[i]! * 1.02) sc.spinning[i] = 1;
+
+    // 3차: 제동·핸드브레이크 → 마찰 타원으로 합성 → 차체 힘
+    for (let i = 0; i < 4; i++) {
+      const wheel = wh[i]!;
+      const isFront = i < 2;
       if (!onGround) {
         wheel.usage = 0;
         wheel.skid = 0;
@@ -389,23 +464,10 @@ export class Vehicle {
         wheel.spin += wheel.spinRate * dt;
         continue;
       }
-      const sens = clamp(1 - p.loadSensitivity * (wheel.load / nominal - 1), 0.75, 1.15);
-      const grip = surf.grip * env.gripScale * sens;
-      const fyMax = p.muLat * (isFront ? 1 : p.rearGrip) * grip * wheel.load;
-      const fxMaxBrake = p.muLong * grip * wheel.load;
-      const fxMaxDrive = fxMaxBrake * p.driveGrip;
-      let fyRaw = fyMax * lateralCurve(slip, p.tire);
-
-      // 구동
-      let fx = driveWheel[i]!;
-      let spinning = false;
-      if (fx > 0) {
-        const avail = fxMaxDrive * Math.sqrt(Math.max(0, 1 - (fyRaw / Math.max(fyMax, 1)) ** 2));
-        if (assists.traction) fx = Math.min(fx, Math.max(avail, fxMaxDrive * 0.25) * 0.98);
-        spinning = fx > fxMaxDrive * 1.02;
-      }
-
-      // 제동(진행 방향 반대). 거의 멈췄으면 정지 마찰로 붙잡는다.
+      const vLong = sc.vLong[i]!;
+      const fxMaxBrake = sc.fxBrake[i]!;
+      let fyRaw = sc.fyRaw[i]!;
+      let f = fx[i]!;
       let brakeF = brakeTotal * (isFront ? p.brakeBias : 1 - p.brakeBias) * 0.5;
       let locked = false;
       const handbrake = !isFront && input.handbrake;
@@ -413,40 +475,44 @@ export class Vehicle {
       if (brakeF > 0) {
         if (Math.abs(vLong) < 0.25) {
           const hold = Math.min(brakeF, (Math.abs(vLong) / dt) * (m / 4));
-          fx -= Math.sign(vLong) * hold;
+          f -= Math.sign(vLong) * hold;
         } else {
           let applied = brakeF;
           if (handbrake) {
             locked = true;
-            applied = fxMaxBrake * 0.75;
-            fyRaw *= 0.4;
+            applied = fxMaxBrake * 0.65;
+            fyRaw *= 0.28;
           } else if (assists.abs) {
-            applied = Math.min(applied, fxMaxBrake * 0.97);
+            // ABS는 조향용 횡력 여유를 남기고, 뒤는 조금 덜 잡아(EBD) 브레이킹 중 꽁무니가 돌지 않게 한다.
+            const cap = fxMaxBrake * Math.max(0.3, sc.margin[i]!) * (isFront ? 0.98 : 0.86);
+            applied = Math.min(applied, cap);
           } else if (applied > fxMaxBrake) {
             locked = true;
             applied = fxMaxBrake * 0.8;
             fyRaw *= 0.25;
           }
-          fx -= Math.sign(vLong) * applied;
+          f -= Math.sign(vLong) * applied;
         }
       }
 
-      combineEllipse(fx, fyRaw, fx > 0 ? fxMaxDrive : fxMaxBrake, fyMax, this.force);
+      combineEllipse(f, fyRaw, f > 0 ? sc.fxDrive[i]! : fxMaxBrake, sc.fyMax[i]!, this.force);
       let fxOut = this.force.fx;
       const fyOut = this.force.fy;
-      // 구름저항
-      if (Math.abs(vLong) > 0.1) fxOut -= Math.sign(vLong) * surf.rolling * wheel.load;
+      if (Math.abs(vLong) > 0.1) fxOut -= Math.sign(vLong) * SURFACES[wheel.surface].rolling * wheel.load;
 
+      const cs = sc.cs[i]!;
+      const sn = sc.sn[i]!;
       const fcx = fxOut * cs - fyOut * sn;
       const fcy = fxOut * sn + fyOut * cs;
       sumFx += fcx;
       sumFy += fcy;
       moment += wheel.x * fcy - wheel.y * fcx;
 
+      const spinning = sc.spinning[i] === 1;
       wheel.usage = this.force.usage;
       wheel.locked = locked;
       wheel.spinning = spinning;
-      const slideSpeed = Math.abs(vLat) + (locked ? Math.abs(vLong) : 0) + (spinning ? 6 : 0);
+      const slideSpeed = Math.abs(sc.vLat[i]!) + (locked ? Math.abs(vLong) : 0) + (spinning ? 6 : 0);
       wheel.skid = clamp((this.force.usage - 0.8) / 0.2, 0, 1) * clamp(slideSpeed / 4, 0, 1);
       const roll = locked ? 0 : vLong / p.wheelRadius + (spinning ? 25 : 0);
       wheel.spinRate = roll;
@@ -467,15 +533,25 @@ export class Vehicle {
     // ── 안정성·드리프트 보조(요 모멘트) ──
     if (onGround && absU > 5) {
       const beta = this.bodySlipAngle;
-      if (assists.stability && !input.handbrake && !(assists.drift && this.drifting)) {
-        const rMax = (p.muLat * GRAVITY * 1.15) / absU;
-        if (Math.abs(this.yawRate) > rMax) moment -= (this.yawRate - Math.sign(this.yawRate) * rMax) * p.inertiaYaw * 10;
-        if (Math.abs(beta) > 0.1) moment += (beta - Math.sign(beta) * 0.1) * p.inertiaYaw * 30;
+      // 드리프트 보조: 핸드브레이크 + 조향이면 꽁무니를 돌려 주는 초기 회전을 더한다(키보드용).
+      if (assists.drift && input.handbrake && absU > 8 && Math.abs(delta) > 0.05) moment += Math.sign(delta) * p.inertiaYaw * 1.8;
+      if (assists.stability && !input.handbrake && !this.driftMode) {
+        // ESC: 조향각·속도로 기대되는 요레이트보다 더 돌면(오버스티어) 그만큼 되돌린다.
+        const wheelbase = p.cgToFront + p.cgToRear;
+        const limit = (p.muLat * GRAVITY * 1.05) / absU;
+        const target = clamp((u * delta) / (wheelbase + 0.0015 * u * u), -limit, limit);
+        const over = Math.abs(this.yawRate) > Math.abs(target) + 0.04 || this.yawRate * target < -0.0016;
+        if (over) moment -= (this.yawRate - target) * p.inertiaYaw * 6;
+        // 큰 미끄럼(11° 이상)은 추가로 되돌린다.
+        if (Math.abs(beta) > 0.2 && beta * this.yawRate < 0) moment += (beta - Math.sign(beta) * 0.2) * p.inertiaYaw * 22;
       }
-      if (assists.drift && this.drifting) {
-        const lim = 0.75;
-        if (Math.abs(beta) > lim) moment += (beta - Math.sign(beta) * lim) * p.inertiaYaw * 40;
-        if (throttle > 0.3) sumFx += m * 1.5 * Math.abs(Math.sin(beta));
+      if (this.driftMode) {
+        // 드리프트 각을 30~40° 근처로 붙잡는다: 커지는 속도를 줄이고, 한계를 넘으면 되돌린다.
+        const betaRate = (beta - this.prevBeta) / dt;
+        if (Math.abs(beta) > 0.4 && Math.sign(betaRate) === Math.sign(beta)) moment += betaRate * p.inertiaYaw * 0.9;
+        const lim = 0.62;
+        if (Math.abs(beta) > lim) moment += (beta - Math.sign(beta) * lim) * p.inertiaYaw * 70;
+        sumFx += m * 2.6 * Math.abs(Math.sin(beta)) * throttle;
       }
     }
 
@@ -527,5 +603,6 @@ export class Vehicle {
     this.bodyPitch += this.pitchVel * dt;
     this.rollVel += (omega * omega * (rollTarget - this.bodyRoll) - 2 * 0.35 * omega * this.rollVel) * dt;
     this.bodyRoll += this.rollVel * dt;
+    this.prevBeta = this.bodySlipAngle;
   }
 }

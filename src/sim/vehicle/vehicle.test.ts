@@ -171,3 +171,35 @@ describe('Vehicle on a banked corner', () => {
     expect(averageSideForce(neutral * 0.7)).toBeLessThan(-0.1);
   });
 });
+
+describe('drift intent', () => {
+  const track = flatTrack();
+  const rx7 = CARS.find((c) => c.id === 'mazda-rx7')!;
+
+  function rx7Car(): Vehicle {
+    const v = new Vehicle(deriveParams(rx7));
+    v.placeAt(track, 0);
+    v.setSpeed(18);
+    return v;
+  }
+
+  it('catches unintended power oversteer when assists are on', () => {
+    const v = rx7Car();
+    let peak = 0;
+    run(v, track, 1.0, { steer: -0.7, throttle: 0.3 });
+    run(v, track, 2.5, { steer: -0.7, throttle: 1 }, FULL_ASSISTS, () => (peak = Math.max(peak, Math.abs(v.bodySlipAngle))));
+    expect(peak).toBeLessThan(15 * DEG);
+  });
+
+  it('lets the player hold a drift started with the handbrake', () => {
+    const v = rx7Car();
+    v.setSpeed(22);
+    run(v, track, 0.35, { steer: -1, handbrake: true });
+    let sliding = 0;
+    run(v, track, 1.5, { steer: -0.4, throttle: 1 }, FULL_ASSISTS, () => {
+      if (Math.abs(v.bodySlipAngle) > 12 * DEG) sliding += DT;
+    });
+    expect(v.driftMode || sliding > 0.5).toBe(true);
+    expect(sliding).toBeGreaterThan(0.5);
+  });
+});
