@@ -1,0 +1,164 @@
+import {
+  BufferGeometry,
+  CanvasTexture,
+  Group,
+  InstancedMesh,
+  Matrix4,
+  Mesh,
+  MeshBasicMaterial,
+  PlaneGeometry,
+  Quaternion,
+  Vector3,
+  type Material,
+} from 'three';
+import type { CarSpec } from '../../sim/vehicle/types';
+import { bodySampler, buildBodyGeometry, wheelPlacements, type WheelPlacement } from './bodyGeometry';
+import { createBodyMaterial, type BodyLights } from './bodyMaterial';
+import type { BodySpec } from './bodySpec';
+import { buildBodyParts } from './parts';
+import { createPartsMaterial } from './partsMaterial';
+import { bodySpecFor } from './specs';
+import { buildWheel } from './wheel';
+
+/** 차 모델. +Z 전방, +X 왼쪽, 원점은 무게중심 아래 바닥. */
+export interface CarModel {
+  root: Group;
+  /** 서스펜션 위 차체(피치·롤 적용). */
+  body: Group;
+  spec: BodySpec;
+  wheels: readonly WheelPlacement[];
+  /** FL, FR, RL, RR 순서: 회전각(rad, 전진 +), 조향각(rad, 왼쪽 +), 상하 오프셋(m). */
+  updateWheels(spin: readonly number[], steer: readonly number[], drop: readonly number[]): void;
+  setLights(l: BodyLights): void;
+  dispose(): void;
+}
+
+let shadowTexture: CanvasTexture | undefined;
+
+/** 차 밑 접지 그림자(부드러운 사각 그라데이션). */
+function contactShadowTexture(): CanvasTexture | undefined {
+  if (typeof document === 'undefined') return undefined;
+  if (shadowTexture) return shadowTexture;
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  const img = ctx.createImageData(c.width, c.height);
+  for (let y = 0; y < c.height; y++) {
+    for (let x = 0; x < c.width; x++) {
+      const u = Math.abs((x + 0.5) / c.width - 0.5) * 2;
+      const v = Math.abs((y + 0.5) / c.height - 0.5) * 2;
+      const d = Math.pow(Math.pow(u, 4) + Math.pow(v, 4), 0.25);
+      const a = Math.max(0, 1 - Math.pow(d, 2.2)) ** 1.6;
+      const i = (y * c.width + x) * 4;
+      img.data[i] = 0;
+      img.data[i + 1] = 0;
+      img.data[i + 2] = 0;
+      img.data[i + 3] = Math.round(a * 255);
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  shadowTexture = new CanvasTexture(c);
+  return shadowTexture;
+}
+
+const m4 = new Matrix4();
+const qSteer = new Quaternion();
+const qSpin = new Quaternion();
+const qFlip = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), Math.PI);
+const AX = new Vector3(1, 0, 0);
+const AY = new Vector3(0, 1, 0);
+const one = new Vector3(1, 1, 1);
+const pos = new Vector3();
+const q = new Quaternion();
+
+export function buildCar(car: CarSpec, paintOverride?: number): CarModel {
+  const base = bodySpecFor(car);
+  const spec: BodySpec = paintOverride === undefined ? base : { ...base, livery: { ...base.livery, paint: paintOverride } };
+  const sampler = bodySampler(car, spec);
+  const wheels = wheelPlacements(car, spec);
+  const root = new Group();
+  root.name = `car:${car.id}`;
+  const body = new Group();
+  root.add(body);
+
+  const bodyMat = createBodyMaterial(spec, sampler);
+  const partsMat = createPartsMaterial();
+  const geos: BufferGeometry[] = [];
+  const mats: Material[] = [bodyMat, partsMat];
+
+  const shell = new Mesh(buildBodyGeometry(car, spec), bodyMat);
+  shell.castShadow = true;
+  shell.receiveShadow = true;
+  const parts = new Mesh(buildBodyParts(spec, sampler, wheels), partsMat);
+  parts.castShadow = true;
+  parts.receiveShadow = true;
+  body.add(shell, parts);
+  geos.push(shell.geometry, parts.geometry);
+
+  // 바퀴: 앞·뒤 지오메트리를 각각 인스턴스 2개로(오른쪽은 Y축 180° 돌려 바깥 면이 −x를 향하게).
+  const front = buildWheel(spec.wheel, car.dims.wheelRadius, spec.wheel.tireFront);
+  const rear = buildWheel(spec.wheel, car.dims.wheelRadius, spec.wheel.tireRear);
+  const wheelF = new InstancedMesh(front.wheel, partsMat, 2);
+  const wheelR = new InstancedMesh(rear.wheel, partsMat, 2);
+  const calipers = new InstancedMesh(front.caliper, partsMat, 4);
+  for (const m of [wheelF, wheelR, calipers]) {
+    m.castShadow = true;
+    m.receiveShadow = true;
+    m.frustumCulled = false;
+    root.add(m);
+  }
+  geos.push(front.wheel, rear.wheel, front.caliper, rear.caliper);
+
+  const shadowTex = contactShadowTexture();
+  if (shadowTex) {
+    const shadowMat = new MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false, opacity: 0.82, color: 0x000000 });
+    const plane = new PlaneGeometry(car.dims.width + 0.45, car.dims.length + 0.5);
+    plane.rotateX(-Math.PI / 2);
+    const shadow = new Mesh(plane, shadowMat);
+    shadow.position.set(0, 0.025, (sampler.frame.zFront + sampler.frame.zRear) / 2);
+    shadow.renderOrder = 1;
+    root.add(shadow);
+    geos.push(plane);
+    mats.push(shadowMat);
+  }
+
+  const model: CarModel = {
+    root,
+    body,
+    spec,
+    wheels,
+    updateWheels(spin, steer, drop) {
+      for (let i = 0; i < 4; i++) {
+        const w = wheels[i]!;
+        const right = w.x < 0;
+        qSteer.setFromAxisAngle(AY, steer[i] ?? 0);
+        qSpin.setFromAxisAngle(AX, right ? -(spin[i] ?? 0) : (spin[i] ?? 0));
+        q.copy(qSteer);
+        if (right) q.multiply(qFlip);
+        pos.set(w.x, w.y + (drop[i] ?? 0), w.z);
+        m4.compose(pos, q, one);
+        calipers.setMatrixAt(i, m4);
+        q.multiply(qSpin);
+        m4.compose(pos, q, one);
+        (w.front ? wheelF : wheelR).setMatrixAt(right ? 1 : 0, m4);
+      }
+      wheelF.instanceMatrix.needsUpdate = true;
+      wheelR.instanceMatrix.needsUpdate = true;
+      calipers.instanceMatrix.needsUpdate = true;
+    },
+    setLights(l) {
+      bodyMat.setLights(l);
+    },
+    dispose() {
+      for (const g of geos) g.dispose();
+      for (const m of mats) m.dispose();
+      wheelF.dispose();
+      wheelR.dispose();
+      calipers.dispose();
+    },
+  };
+  model.updateWheels([0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]);
+  model.setLights({ headlights: 0, brake: 0, reverse: 0, drl: 1 });
+  return model;
+}

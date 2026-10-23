@@ -1,17 +1,8 @@
-import { Group, Matrix4, Quaternion, Vector3, type Material, type MeshStandardMaterial, type Object3D } from 'three';
+import { Matrix4, Quaternion, Vector3 } from 'three';
 import type { Vehicle } from '../../sim/vehicle/vehicle';
+import type { CarModel } from './buildCar';
 
-/** 차 모델의 움직이는 부분. 모델은 +Z가 전방, +X가 왼쪽, 원점은 바닥 중앙. */
-export interface CarModel {
-  root: Group;
-  /** 서스펜션 위 차체(피치·롤 적용). */
-  body: Group;
-  /** FL, FR, RL, RR 순서. 각 바퀴는 회전축이 X인 그룹. */
-  wheels: Object3D[];
-  brakeLight: MeshStandardMaterial;
-  headLight: MeshStandardMaterial;
-  materials: Material[];
-}
+export type { CarModel };
 
 export interface Pose {
   x: number;
@@ -25,15 +16,18 @@ const fwd = new Vector3();
 const left = new Vector3();
 const basis = new Matrix4();
 const q = new Quaternion();
+const spin = [0, 0, 0, 0];
+const steer = [0, 0, 0, 0];
+const drop = [0, 0, 0, 0];
 
 /** 시뮬레이션 상태를 모델 변환으로 옮긴다(이전·현재 스텝 사이 보간). */
 export class CarView {
   readonly model: CarModel;
-  private readonly wheelBaseY: number[];
+  /** 0~1: 헤드라이트(밤·악천후). */
+  headlights = 0;
 
   constructor(model: CarModel) {
     this.model = model;
-    this.wheelBaseY = model.wheels.map((w) => w.position.y);
   }
 
   update(v: Vehicle, prev: Pose, alpha: number): void {
@@ -57,19 +51,19 @@ export class CarView {
     q.setFromRotationMatrix(basis);
     root.quaternion.slerp(q, v.airborne ? 0.05 : 1);
 
-    const body = this.model.body;
-    body.rotation.set(-v.bodyPitch, 0, v.bodyRoll, 'YXZ');
-
+    this.model.body.rotation.set(-v.bodyPitch, 0, v.bodyRoll, 'YXZ');
     for (let i = 0; i < 4; i++) {
       const w = v.wheels[i]!;
-      const obj = this.model.wheels[i]!;
-      obj.rotation.set(w.spin, w.steer, 0, 'YXZ');
-      obj.position.y = this.wheelBaseY[i]! + Math.max(-0.06, Math.min(0.06, -w.compression * 0.5));
+      spin[i] = w.spin;
+      steer[i] = w.steer;
+      drop[i] = Math.max(-0.06, Math.min(0.06, -w.compression * 0.5));
     }
-    this.model.brakeLight.emissiveIntensity = v.brake > 0.05 ? 6 : 1.2;
+    this.model.updateWheels(spin, steer, drop);
+    this.model.setLights({
+      headlights: this.headlights,
+      brake: v.brake > 0.05 ? 1 : 0,
+      reverse: v.gearbox.gear === -1 ? 1 : 0,
+      drl: 1,
+    });
   }
-}
-
-export function emptyGroup(): Group {
-  return new Group();
 }

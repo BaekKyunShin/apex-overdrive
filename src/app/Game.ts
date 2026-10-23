@@ -25,7 +25,7 @@ import type { TrackDef } from '../data/tracks/types';
 import { KeyboardInput } from '../input/keyboard';
 import { ChaseCamera, DEFAULT_CHASE } from '../render/camera/chase';
 import { CarView, type Pose } from '../render/car/carView';
-import { buildPlaceholderCar } from '../render/car/placeholderCar';
+import { buildCar } from '../render/car/buildCar';
 import { buildCurbGeometry, buildEmbankmentGeometry, buildRoadGeometry, buildRunoffGeometry, buildWallGeometry } from '../render/track/roadMesh';
 import { makeAsphaltTexture } from '../render/track/textures';
 import { createContact, resolveWalls } from '../sim/collision/collision';
@@ -42,21 +42,6 @@ import { DEFAULT_STEERING } from '../input/steeringFilter';
 import type { LaunchParams } from './launchParams';
 
 const STEP = 1 / 120;
-
-const PAINT: Record<string, string> = {
-  'mazda-rx7': '#b5121b',
-  'ford-mustang-gt500': '#1d3f8f',
-  'bmw-m4-csl': '#d9dbde',
-  'porsche-taycan-turbo-gt': '#7b828c',
-  'nissan-gtr-nismo': '#f1f1f1',
-  'audi-r8-v10': '#2f6b3a',
-  'porsche-911-gt3-rs': '#e6e2da',
-  'mercedes-amg-gt-black-series': '#ff7a12',
-  'ferrari-812-competizione': '#c40a10',
-  'mclaren-720s': '#ff6d0a',
-  'lamborghini-aventador-svj': '#7ccf2c',
-  'bugatti-chiron-super-sport': '#0c2c66',
-};
 
 const ASSIST_LEVELS: { label: string; assists: Assists }[] = [
   { label: '주행 보조: 전체', assists: FULL_ASSISTS },
@@ -209,7 +194,7 @@ export class Game {
       speed = this.vehicle.speed;
       yawRate = this.vehicle.yawRate;
       this.scene.remove(this.carView.model.root);
-      for (const m of this.carView.model.materials) m.dispose();
+      this.carView.model.dispose();
     }
     this.vehicle = new Vehicle(calibrate(spec));
     this.vehicle.placeAt(this.track, s, lateral);
@@ -221,7 +206,7 @@ export class Game {
       this.engineVoice?.dispose();
       this.engineVoice = new EngineVoice(this.audio, spec);
     }
-    const model = buildPlaceholderCar(spec, PAINT[spec.id] ?? '#cccccc');
+    const model = buildCar(spec);
     this.scene.add(model.root);
     this.carView = new CarView(model);
     this.savePrev();
