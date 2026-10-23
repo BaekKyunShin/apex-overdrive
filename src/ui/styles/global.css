@@ -1,0 +1,66 @@
+:root {
+  --bg: #05070b;
+  --panel: rgba(14, 18, 26, 0.62);
+  --panel-strong: rgba(10, 13, 19, 0.86);
+  --line: rgba(255, 255, 255, 0.12);
+  --text: #f2f4f8;
+  --text-dim: rgba(242, 244, 248, 0.62);
+  --accent: #ff2a3c;
+  --accent-soft: rgba(255, 42, 60, 0.18);
+  --data: #34e0ff;
+  --gold: #ffc542;
+  --sector-purple: #b450ff;
+  --sector-green: #2fe07a;
+  --sector-yellow: #ffd23f;
+  --font-display: 'Saira Variable', 'Pretendard Variable', system-ui, sans-serif;
+  --font-body: 'Pretendard Variable', 'Saira Variable', system-ui, sans-serif;
+  color-scheme: dark;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-body);
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+
+#app {
+  position: fixed;
+  inset: 0;
+}
+
+#game-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  outline: none;
+}
+
+#ui-root {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+#ui-root > * {
+  pointer-events: auto;
+}
+
+.num {
+  font-family: var(--font-display);
+  font-variant-numeric: tabular-nums;
+  font-stretch: 85%;
+}

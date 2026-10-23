@@ -1,0 +1,11 @@
+node_modules
+dist
+coverage
+test-results
+playwright-report
+blob-report
+.vitest-attachments
+__screenshots__
+e2e/output
+*.log
+.DS_Store

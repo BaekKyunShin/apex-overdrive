@@ -1,0 +1,53 @@
+import { clamp } from '../core/math';
+
+export type TimeOfDay = 'day' | 'sunset' | 'night';
+export type Weather = 'clear' | 'rain' | 'fog' | 'snow';
+
+const TIMES: readonly TimeOfDay[] = ['day', 'sunset', 'night'];
+const WEATHERS: readonly Weather[] = ['clear', 'rain', 'fog', 'snow'];
+
+/** URL로 특정 장면을 바로 여는 개발·테스트용 옵션. */
+export interface LaunchParams {
+  track?: string;
+  car?: string;
+  timeOfDay?: TimeOfDay;
+  weather?: Weather;
+  seed?: number;
+  laps?: number;
+  opponents?: number;
+  debug: boolean;
+  autostart: boolean;
+  screen?: string;
+}
+
+function pickOne<T extends string>(value: string | null, allowed: readonly T[]): T | undefined {
+  return value !== null && (allowed as readonly string[]).includes(value) ? (value as T) : undefined;
+}
+
+function intParam(value: string | null, min: number, max: number): number | undefined {
+  if (value === null || value.trim() === '') return undefined;
+  const n = Number(value);
+  return Number.isFinite(n) ? clamp(Math.round(n), min, max) : undefined;
+}
+
+function flag(q: URLSearchParams, key: string): boolean {
+  if (!q.has(key)) return false;
+  const v = q.get(key);
+  return v !== '0' && v !== 'false';
+}
+
+export function parseLaunchParams(search: string): LaunchParams {
+  const q = new URLSearchParams(search);
+  return {
+    track: q.get('track') ?? undefined,
+    car: q.get('car') ?? undefined,
+    timeOfDay: pickOne(q.get('tod'), TIMES),
+    weather: pickOne(q.get('weather'), WEATHERS),
+    seed: intParam(q.get('seed'), 0, 2 ** 31 - 1),
+    laps: intParam(q.get('laps'), 1, 10),
+    opponents: intParam(q.get('ai'), 0, 7),
+    debug: flag(q, 'debug'),
+    autostart: flag(q, 'autostart'),
+    screen: q.get('screen') ?? undefined,
+  };
+}
