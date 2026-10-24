@@ -727,77 +727,223 @@
   }
 }
 
-/* 출발 신호등 */
+/* 출발 신호등: 위 가운데 작은 알약. 3D 갠트리 신호등이 화면에 잘 보이면(is-subtle) 흐리게 숨긴다. */
 .hud-lights {
   position: absolute;
-  top: calc(120 * var(--u));
+  top: calc(56 * var(--u));
   left: 50%;
-  transform: translateX(-50%);
   display: flex;
-  gap: calc(18 * var(--u));
-  padding: calc(16 * var(--u)) calc(24 * var(--u));
-  border-radius: calc(8 * var(--u));
+  gap: calc(9 * var(--u));
+  padding: calc(8 * var(--u)) calc(13 * var(--u));
+  border-radius: calc(20 * var(--u));
+  transform: translateX(-50%);
+  transition:
+    opacity 0.35s,
+    transform 0.35s;
+}
+.hud-lights.is-subtle {
+  opacity: 0;
+  transform: translate(-50%, calc(-8 * var(--u)));
 }
 .hud-lights__lamp {
-  width: calc(46 * var(--u));
-  height: calc(46 * var(--u));
+  width: calc(15 * var(--u));
+  height: calc(15 * var(--u));
   border-radius: 50%;
-  background: #2a0c10;
-  box-shadow: inset 0 0 calc(10 * var(--u)) rgba(0, 0, 0, 0.8);
+  background: radial-gradient(circle at 50% 40%, #3b1116, #14060a 72%);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+  transition:
+    background 0.06s,
+    box-shadow 0.06s;
 }
 .hud-lights__lamp.is-on {
-  background: radial-gradient(circle at 40% 35%, #ff8a8a, #ff1a2d 45%, #a3000f);
-  box-shadow: 0 0 calc(26 * var(--u)) rgba(255, 30, 50, 0.85);
+  background: radial-gradient(circle at 45% 38%, #ffd6d6 0%, #ff3346 40%, #c0001a 100%);
+  box-shadow:
+    0 0 calc(9 * var(--u)) rgba(255, 40, 60, 0.95),
+    0 0 calc(22 * var(--u)) rgba(255, 30, 50, 0.45);
 }
 .hud-lights__go {
   position: absolute;
-  top: calc(110 * var(--u));
+  top: calc(40 * var(--u));
   left: 50%;
+  font-size: calc(70 * var(--u));
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #effff5;
+  text-shadow:
+    0 0 calc(16 * var(--u)) rgba(47, 224, 122, 0.95),
+    0 0 calc(44 * var(--u)) rgba(47, 224, 122, 0.5);
   transform: translateX(-50%) skewX(var(--hud-slant));
-  font-size: calc(96 * var(--u));
-  font-style: italic;
-  color: var(--sector-green);
-  text-shadow: 0 0 calc(30 * var(--u)) rgba(47, 224, 122, 0.7);
+  animation: hud-go 1.1s cubic-bezier(0.2, 0.9, 0.25, 1) both;
+}
+@keyframes hud-go {
+  0% {
+    opacity: 0;
+    transform: translateX(-50%) skewX(var(--hud-slant)) scale(1.7);
+  }
+  14% {
+    opacity: 1;
+    transform: translateX(-50%) skewX(var(--hud-slant)) scale(1);
+  }
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(-50%) skewX(var(--hud-slant)) scale(1.06);
+  }
 }
 
-/* 결과표 */
+/* 연출 중(결승 슬로모션·결과표): 주행 HUD는 걷고 결과표만 남긴다. */
+.hud.is-cinema > :not(.hud-results) {
+  opacity: 0 !important;
+  transition: opacity 0.25s;
+}
+
+/*
+ * 결과표: 화면 오른쪽(차는 결승 카메라가 왼쪽 1/3에 둔다)으로 미끄러져 들어오고, 줄이 차례로 뒤따른다.
+ * 상위 3위는 금·은·동 테두리.
+ */
 .hud-results {
+  --place: var(--text);
   position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  min-width: calc(640 * var(--u));
-  padding: calc(28 * var(--u)) calc(36 * var(--u));
+  top: 46%;
+  right: calc(96 * var(--u));
+  min-width: calc(700 * var(--u));
+  padding: calc(26 * var(--u)) calc(34 * var(--u)) calc(22 * var(--u));
   border-radius: calc(6 * var(--u));
+  border-top: calc(3 * var(--u)) solid var(--accent);
+  transform: translateY(-50%);
+  animation: hud-results-in 0.6s cubic-bezier(0.16, 0.84, 0.3, 1) both;
 }
-.hud-results__title {
-  font-size: calc(40 * var(--u));
-  font-style: italic;
-  font-weight: 800;
-  margin-bottom: calc(18 * var(--u));
-  border-bottom: 2px solid var(--accent);
-  padding-bottom: calc(10 * var(--u));
+.hud-results.is-gold {
+  --place: var(--gold);
+  border-top-color: var(--gold);
+  box-shadow:
+    var(--hud-shadow),
+    0 0 calc(60 * var(--u)) rgba(255, 197, 66, 0.18);
 }
-.hud-results__row {
-  display: grid;
-  grid-template-columns: calc(56 * var(--u)) 1fr calc(150 * var(--u)) calc(150 * var(--u));
-  gap: calc(12 * var(--u));
-  padding: calc(7 * var(--u)) 0;
-  font-size: calc(20 * var(--u));
+.hud-results.is-silver {
+  --place: #e4e9f1;
+  border-top-color: #cfd6e0;
+}
+.hud-results.is-bronze {
+  --place: #e8a066;
+  border-top-color: #d9894f;
+}
+@keyframes hud-results-in {
+  from {
+    opacity: 0;
+    transform: translate(calc(60 * var(--u)), -50%);
+  }
+}
+.hud-results__head {
+  display: flex;
+  align-items: center;
+  gap: calc(22 * var(--u));
+  padding-bottom: calc(16 * var(--u));
+  margin-bottom: calc(10 * var(--u));
   border-bottom: 1px solid var(--hud-line);
 }
+.hud-results__place {
+  display: flex;
+  align-items: baseline;
+  font-size: calc(78 * var(--u));
+  line-height: 0.9;
+  color: var(--place);
+  text-shadow: 0 0 calc(30 * var(--u)) color-mix(in srgb, var(--place) 30%, transparent);
+}
+.hud-results__p {
+  margin-right: calc(3 * var(--u));
+  font-size: 0.42em;
+  color: var(--accent);
+  text-shadow: none;
+}
+.hud-results__of {
+  margin-left: calc(6 * var(--u));
+  font-size: 0.32em;
+  color: var(--text-dim);
+  text-shadow: none;
+}
+.hud-results__title {
+  font-size: calc(34 * var(--u));
+  font-style: italic;
+  font-weight: 800;
+  font-stretch: 90%;
+  letter-spacing: 0.12em;
+  color: var(--place);
+}
+.hud-results__sub {
+  margin-top: calc(8 * var(--u));
+  font-family: var(--font-body);
+  font-size: calc(15 * var(--u));
+  letter-spacing: 0.03em;
+  color: var(--text-dim);
+}
+.hud-results__cols,
+.hud-results__row {
+  display: grid;
+  grid-template-columns: calc(52 * var(--u)) 1fr calc(150 * var(--u)) calc(140 * var(--u));
+  gap: calc(12 * var(--u));
+  align-items: baseline;
+}
+.hud-results__cols {
+  padding: calc(6 * var(--u)) calc(10 * var(--u));
+  font-size: max(9px, calc(11 * var(--u)));
+  font-weight: 600;
+  letter-spacing: 0.22em;
+  color: var(--text-dim);
+}
+.hud-results__cols > :nth-child(n + 3) {
+  text-align: right;
+}
+.hud-results__row {
+  padding: calc(8 * var(--u)) calc(10 * var(--u));
+  font-size: calc(19 * var(--u));
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  animation: hud-row-in 0.45s calc(0.18s + var(--i, 0) * 0.05s) cubic-bezier(0.16, 0.84, 0.3, 1) both;
+}
+@keyframes hud-row-in {
+  from {
+    opacity: 0;
+    transform: translateX(calc(-24 * var(--u)));
+  }
+}
 .hud-results__row.is-player {
-  color: var(--gold, #ffc542);
+  position: relative;
+  color: #fff;
+  background: linear-gradient(90deg, rgba(255, 42, 60, 0.42), rgba(255, 42, 60, 0.08));
+  box-shadow: inset calc(3 * var(--u)) 0 0 var(--accent);
+}
+.hud-results__pos {
+  color: var(--text-dim);
+}
+.hud-results__row:first-child .hud-results__pos {
+  color: var(--gold);
+}
+.hud-results__row.is-player .hud-results__pos {
+  color: #fff;
+}
+.hud-results__name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-weight: 600;
 }
 .hud-results__time,
 .hud-results__best {
   text-align: right;
 }
-.hud-results__hint {
-  margin-top: calc(16 * var(--u));
+.hud-results__best {
   color: var(--text-dim);
-  font-size: calc(14 * var(--u));
-  text-align: right;
+}
+.hud-results__best.is-fastest {
+  color: var(--sector-purple);
+}
+@media (prefers-reduced-motion: reduce) {
+  .hud-results,
+  .hud-results__row {
+    animation: none;
+  }
 }
 
 /* 순위표 + 섹터 */

@@ -1,0 +1,135 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { CinemaOverlay } from './Cinema';
+import { ControlsHint } from './ControlsHint';
+import { Hud } from './Hud';
+
+let host: HTMLDivElement;
+const q = <T extends Element = HTMLElement>(sel: string): T => host.querySelector<T>(sel)!;
+
+beforeEach(() => {
+  host = document.createElement('div');
+  host.style.cssText = 'position:relative;width:1280px;height:720px';
+  document.body.appendChild(host);
+});
+
+afterEach(() => {
+  host.remove();
+});
+
+describe('연출 층(레터박스·타이틀·검은 화면)', () => {
+  it('레터박스 두께와 검은 화면을 그대로 그린다', () => {
+    const c = new CinemaOverlay(host);
+    c.update({ letterbox: 1, title: 0, fade: 0.5, skippable: true });
+    expect(q('.cine__bar--top').style.transform).toBe('scaleY(1)');
+    expect(q('.cine__bar--bottom').style.transform).toBe('scaleY(1)');
+    expect(q('.cine__fade').style.opacity).toBe('0.5');
+    expect(q('.cine-skip').classList.contains('is-on')).toBe(true);
+    c.update({ letterbox: 0, title: 0, fade: 0, skippable: false });
+    expect(q('.cine__bar--top').style.transform).toBe('scaleY(0)');
+    expect(q('.cine-skip').classList.contains('is-on')).toBe(false);
+  });
+
+  it('타이틀 카드: 트랙 이름·시간대·날씨, 0.5를 넘으면 나타난다', () => {
+    const c = new CinemaOverlay(host);
+    c.setTitle({ name: 'Neo City Circuit', nameKo: '네오 시티 서킷', lengthKm: 3.36, laps: 3, cars: 8, timeOfDay: 'sunset', weather: 'rain' });
+    const card = q('.cine-title');
+    expect(card.textContent).toContain('Neo City Circuit');
+    expect(card.textContent).toContain('네오 시티 서킷');
+    expect(card.textContent).toContain('노을');
+    expect(card.textContent).toContain('비');
+    expect(card.textContent).toContain('3.4');
+    c.update({ letterbox: 1, title: 0.6, fade: 0, skippable: true });
+    expect(card.classList.contains('is-on')).toBe(true);
+    c.update({ letterbox: 1, title: 0.2, fade: 0, skippable: true });
+    expect(card.classList.contains('is-on')).toBe(false);
+  });
+
+  it('결승 자막: 1위는 금색과 WINNER, 축하 색종이를 뿌리고 clear로 모두 걷는다', () => {
+    const c = new CinemaOverlay(host);
+    c.showFinish(1, 8, '4:32.118', '1:28.402');
+    const cap = q('.cine-cap');
+    expect(cap.classList.contains('is-gold')).toBe(true);
+    expect(cap.textContent).toContain('WINNER');
+    expect(cap.textContent).toContain('4:32.118');
+    c.celebrate(1);
+    const pieces = host.querySelectorAll('.cine-confetti__piece').length;
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) expect(pieces).toBeGreaterThan(20);
+    c.clear();
+    expect(host.querySelectorAll('.cine-confetti__piece')).toHaveLength(0);
+    expect(cap.classList.contains('is-on')).toBe(false);
+  });
+
+  it('4위 이하는 축하 없이 순위만', () => {
+    const c = new CinemaOverlay(host);
+    c.showFinish(5, 8, '4:40.000');
+    expect(q('.cine-cap').className).not.toMatch(/is-(gold|silver|bronze)/);
+    c.celebrate(5);
+    expect(host.querySelectorAll('.cine-confetti__piece')).toHaveLength(0);
+  });
+});
+
+describe('조작 안내 키캡', () => {
+  it('키캡 한 줄을 만들고 켜고 끈다', () => {
+    const hint = new ControlsHint(host);
+    expect(host.querySelectorAll('.ctl-hint .keys__cap').length).toBeGreaterThan(6);
+    expect(hint.visible).toBe(false);
+    hint.setVisible(true);
+    expect(q('.ctl-hint').classList.contains('is-on')).toBe(true);
+    hint.setVisible(false);
+    expect(q('.ctl-hint').classList.contains('is-on')).toBe(false);
+  });
+});
+
+describe('HUD 출발 신호등·결과표', () => {
+  let hud: Hud;
+  beforeEach(() => {
+    hud = new Hud(host);
+  });
+  afterEach(() => hud.dispose());
+
+  it('카운트다운 중에만 보이고, 3D 신호등이 화면에 보이면 흐리게 숨긴다', () => {
+    hud.setStart(0, false, 1 / 60);
+    expect(q('.hud-lights').hidden).toBe(true);
+    hud.setStart(3, true, 1 / 60);
+    expect(q('.hud-lights').hidden).toBe(false);
+    expect(host.querySelectorAll('.hud-lights__lamp.is-on')).toHaveLength(3);
+    expect(q('.hud-lights').classList.contains('is-subtle')).toBe(false);
+    hud.setStart(3, true, 1 / 60, true);
+    expect(q('.hud-lights').classList.contains('is-subtle')).toBe(true);
+  });
+
+  it('신호등이 모두 꺼지면 GO를 잠깐 보이고, 새 레이스면 지운다', () => {
+    hud.setStart(5, true, 1 / 60);
+    hud.setStart(0, false, 1 / 60);
+    expect(q('.hud-lights__go').hidden).toBe(false);
+    hud.resetStart();
+    expect(q('.hud-lights__go').hidden).toBe(true);
+    hud.setStart(0, false, 1 / 60);
+    expect(q('.hud-lights__go').hidden).toBe(true);
+  });
+
+  it('결과표: 큰 순위, 1위와의 차, 전체 최고 랩 표시, 상위 3위 색', () => {
+    hud.showResults(
+      [
+        { position: 1, name: 'A', timeMs: 270_000, bestLapMs: 88_000, isPlayer: false },
+        { position: 2, name: 'Me', timeMs: 271_234, bestLapMs: 87_500, isPlayer: true },
+        { position: 3, name: 'C', isPlayer: false },
+      ],
+      'RACE RESULT',
+      { position: 2, total: 3, subtitle: '네오 시티 서킷 · 3랩' },
+    );
+    expect(host.querySelectorAll('.hud-results__row')).toHaveLength(3);
+    expect(q('.hud-results').classList.contains('is-silver')).toBe(true);
+    expect(q('.hud-results__place').textContent).toBe('P2/3');
+    const times = [...host.querySelectorAll('.hud-results__time')].map((e) => e.textContent);
+    expect(times).toEqual(['4:30.000', '+1.234', 'DNF']);
+    expect(q('.hud-results__row.is-player .hud-results__best').classList.contains('is-fastest')).toBe(true);
+  });
+
+  it('연출 중에는 결과표만 남기고 주행 HUD를 걷는다', () => {
+    hud.setCinema(true);
+    expect(q('.hud').classList.contains('is-cinema')).toBe(true);
+    hud.setCinema(false);
+    expect(q('.hud').classList.contains('is-cinema')).toBe(false);
+  });
+});

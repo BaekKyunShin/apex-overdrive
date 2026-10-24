@@ -1,0 +1,84 @@
+/* 조작 안내 키캡(HUD 아래 가운데 한 줄 + 일시정지 화면). 크기 단위 --u = HUD와 같은 규칙. */
+.keys {
+  --u: clamp(0.75px, min(0.0521vw, 0.0926vh), 2px);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: calc(10 * var(--u)) calc(22 * var(--u));
+  font-family: var(--font-body);
+  line-height: 1;
+}
+
+.keys__item {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(5 * var(--u));
+  white-space: nowrap;
+}
+
+.keys__cap {
+  display: inline-grid;
+  place-items: center;
+  min-width: calc(24 * var(--u));
+  height: calc(24 * var(--u));
+  padding: 0 calc(6 * var(--u));
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-bottom-width: calc(2 * var(--u));
+  border-radius: calc(5 * var(--u));
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.04));
+  box-shadow: 0 calc(2 * var(--u)) calc(8 * var(--u)) rgba(0, 0, 0, 0.35);
+  font-family: var(--font-display);
+  font-size: max(9px, calc(12 * var(--u)));
+  font-weight: 700;
+  font-stretch: 90%;
+  letter-spacing: 0.04em;
+  color: #fff;
+}
+
+.keys__cap.is-wide {
+  padding: 0 calc(9 * var(--u));
+}
+
+.keys__label {
+  margin-left: calc(3 * var(--u));
+  font-size: max(10px, calc(13 * var(--u)));
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  color: rgba(242, 244, 248, 0.78);
+}
+
+/* HUD: 미니맵과 계기 사이, 바닥에서 조금 위. 연한 유리 띠 위에 한 줄. */
+.ctl-hint {
+  --u: clamp(0.75px, min(0.0521vw, 0.0926vh), 2px);
+  position: absolute;
+  left: 50%;
+  bottom: calc(30 * var(--u));
+  z-index: 5;
+  padding: calc(9 * var(--u)) calc(20 * var(--u));
+  border-radius: calc(22 * var(--u));
+  background: rgba(6, 9, 14, 0.42);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(10px) saturate(140%);
+  pointer-events: none !important;
+  opacity: 0;
+  transform: translate(-50%, calc(10 * var(--u)));
+  transition:
+    opacity 0.6s,
+    transform 0.6s cubic-bezier(0.2, 0.9, 0.25, 1);
+}
+
+.ctl-hint.is-on {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+.ctl-hint .keys {
+  flex-wrap: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ctl-hint {
+    transition: opacity 0.3s;
+  }
+}

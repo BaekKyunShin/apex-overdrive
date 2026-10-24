@@ -1,0 +1,362 @@
+/* 연출 층: 레터박스·타이틀 카드·건너뛰기 안내·검은 화면·결승 자막·색종이. 크기 단위 --u = HUD와 같은 규칙. */
+.cine {
+  --u: clamp(0.75px, min(0.0521vw, 0.0926vh), 2px);
+  /* 레터박스 한 줄 두께(시네마틱 = 1일 때). --bars = 지금 두께 비율(스크립트가 씀). */
+  --bar: 12vh;
+  --bars: 0;
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  overflow: hidden;
+  pointer-events: none !important;
+  font-family: var(--font-display);
+  color: var(--text);
+  line-height: 1;
+  user-select: none;
+}
+
+.cine__bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: var(--bar);
+  background: #000;
+  transform: scaleY(0);
+  will-change: transform;
+}
+
+.cine__bar--top {
+  top: 0;
+  transform-origin: 50% 0;
+}
+
+.cine__bar--bottom {
+  bottom: 0;
+  transform-origin: 50% 100%;
+}
+
+.cine__fade {
+  position: absolute;
+  inset: 0;
+  background: #000;
+  opacity: 0;
+}
+
+/* ── 타이틀 카드: 왼쪽 아래, 아래 레터박스 바로 위 ── */
+.cine-title,
+.cine-cap {
+  position: absolute;
+  left: calc(96 * var(--u));
+  bottom: calc(var(--bar) * var(--bars) + 46 * var(--u));
+  isolation: isolate;
+}
+
+/* 밝은 하늘 위에서도 글자가 읽히도록 뒤를 은은하게 어둡게 */
+.cine-title::before,
+.cine-cap::before {
+  content: '';
+  position: absolute;
+  left: calc(-160 * var(--u));
+  right: calc(-260 * var(--u));
+  top: calc(-90 * var(--u));
+  bottom: calc(-70 * var(--u));
+  z-index: -1;
+  background: radial-gradient(ellipse 60% 70% at 32% 62%, rgba(2, 4, 8, 0.62), rgba(2, 4, 8, 0) 72%);
+  opacity: 0;
+  transition: opacity 0.6s;
+}
+
+.cine-title.is-on::before,
+.cine-cap.is-on::before {
+  opacity: 1;
+}
+
+.cine-title > *,
+.cine-cap > * {
+  opacity: 0;
+  transform: translateX(calc(-30 * var(--u)));
+  transition:
+    opacity 0.45s ease-out,
+    transform 0.7s cubic-bezier(0.16, 0.84, 0.3, 1);
+}
+
+.cine-title.is-on > *,
+.cine-cap.is-on > * {
+  opacity: 1;
+  transform: none;
+}
+
+.cine-title.is-on > :nth-child(2),
+.cine-cap.is-on > :nth-child(2) {
+  transition-delay: 0.07s;
+}
+
+.cine-title.is-on > :nth-child(3),
+.cine-cap.is-on > :nth-child(3) {
+  transition-delay: 0.14s;
+}
+
+.cine-title.is-on > :nth-child(4) {
+  transition-delay: 0.21s;
+}
+
+.cine-title__kicker,
+.cine-cap__kicker {
+  display: flex;
+  align-items: center;
+  gap: calc(14 * var(--u));
+  font-size: max(10px, calc(15 * var(--u)));
+  font-weight: 600;
+  font-stretch: 110%;
+  letter-spacing: 0.34em;
+  color: rgba(242, 244, 248, 0.8);
+}
+
+.cine-title__kicker i,
+.cine-cap__kicker i {
+  display: block;
+  width: calc(46 * var(--u));
+  height: calc(3 * var(--u));
+  background: var(--accent);
+  box-shadow: 0 0 calc(12 * var(--u)) rgba(255, 42, 60, 0.7);
+  transform: scaleX(0);
+  transform-origin: 0 50%;
+  transition: transform 0.6s 0.15s cubic-bezier(0.16, 0.84, 0.3, 1);
+}
+
+.cine-title.is-on .cine-title__kicker i,
+.cine-cap.is-on .cine-cap__kicker i {
+  transform: none;
+}
+
+.cine-title__name {
+  margin-top: calc(14 * var(--u));
+  font-size: calc(92 * var(--u));
+  font-style: italic;
+  font-weight: 800;
+  font-stretch: 88%;
+  letter-spacing: -0.005em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  text-shadow: 0 calc(4 * var(--u)) calc(30 * var(--u)) rgba(0, 0, 0, 0.45);
+}
+
+.cine-title__ko {
+  margin-top: calc(10 * var(--u));
+  font-family: var(--font-body);
+  font-size: calc(25 * var(--u));
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: rgba(242, 244, 248, 0.86);
+}
+
+.cine-title__meta {
+  display: flex;
+  align-items: center;
+  gap: calc(22 * var(--u));
+  margin-top: calc(20 * var(--u));
+  padding-top: calc(16 * var(--u));
+  border-top: 1px solid rgba(255, 255, 255, 0.22);
+  font-size: max(10px, calc(16 * var(--u)));
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  color: rgba(242, 244, 248, 0.72);
+  white-space: nowrap;
+}
+
+.cine-title__meta b {
+  font-size: 1.32em;
+  font-style: italic;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  color: var(--text);
+}
+
+.cine-title__sep {
+  width: 1px;
+  height: calc(20 * var(--u));
+  background: rgba(255, 255, 255, 0.3);
+}
+
+.cine-title__cond {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(8 * var(--u));
+  font-family: var(--font-body);
+  letter-spacing: 0.06em;
+  color: var(--text);
+}
+
+.cine-title__cond b {
+  margin-left: calc(4 * var(--u));
+  font-family: var(--font-display);
+  font-size: 1.1em;
+}
+
+.cine-title__cond svg {
+  width: calc(22 * var(--u));
+  height: calc(22 * var(--u));
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ── 건너뛰기 안내: 아래 레터박스 안 오른쪽 ── */
+.cine-skip {
+  position: absolute;
+  right: calc(56 * var(--u));
+  bottom: calc(var(--bar) * var(--bars) * 0.5 - 12 * var(--u));
+  display: flex;
+  align-items: center;
+  gap: calc(10 * var(--u));
+  font-family: var(--font-body);
+  font-size: max(10px, calc(14 * var(--u)));
+  letter-spacing: 0.08em;
+  color: rgba(242, 244, 248, 0.62);
+  opacity: 0;
+  transition: opacity 0.4s;
+}
+
+.cine-skip.is-on {
+  opacity: 1;
+  transition: opacity 0.6s 0.9s;
+}
+
+.cine-skip kbd {
+  padding: calc(4 * var(--u)) calc(8 * var(--u));
+  border: 1px solid rgba(255, 255, 255, 0.36);
+  border-radius: calc(4 * var(--u));
+  font-family: var(--font-display);
+  font-size: max(9px, calc(11 * var(--u)));
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  color: rgba(242, 244, 248, 0.8);
+}
+
+/* ── 결승 자막 ── */
+.cine-cap {
+  --place: var(--text);
+}
+
+.cine-cap.is-gold {
+  --place: var(--gold);
+}
+
+.cine-cap.is-silver {
+  --place: #e4e9f1;
+}
+
+.cine-cap.is-bronze {
+  --place: #e8a066;
+}
+
+.cine-cap__place {
+  display: flex;
+  align-items: baseline;
+  margin-top: calc(10 * var(--u));
+  font-size: calc(132 * var(--u));
+  font-style: italic;
+  font-weight: 800;
+  font-stretch: 80%;
+  line-height: 0.92;
+  color: var(--place);
+  text-shadow: 0 0 calc(40 * var(--u)) color-mix(in srgb, var(--place) 35%, transparent);
+}
+
+.cine-cap__p {
+  margin-right: calc(4 * var(--u));
+  font-size: 0.42em;
+  color: var(--accent);
+  text-shadow: none;
+}
+
+.cine-cap__of {
+  margin-left: calc(8 * var(--u));
+  font-size: 0.3em;
+  color: rgba(242, 244, 248, 0.6);
+  text-shadow: none;
+}
+
+.cine-cap__word {
+  position: relative;
+  isolation: isolate;
+  align-self: center;
+  overflow: hidden;
+  margin-left: calc(28 * var(--u));
+  padding: calc(9 * var(--u)) calc(22 * var(--u));
+  font-size: calc(30 * var(--u));
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: #120d00;
+  text-shadow: none;
+}
+
+.cine-cap__word::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(100deg, color-mix(in srgb, var(--place) 80%, #000), var(--place) 35%, #fff 52%, var(--place) 68%);
+  background-size: 260% 100%;
+  transform: skewX(-12deg);
+  animation: cine-shine 2.2s 0.5s ease-in-out infinite;
+}
+
+@keyframes cine-shine {
+  0% {
+    background-position: 100% 0;
+  }
+  60%,
+  100% {
+    background-position: 0 0;
+  }
+}
+
+.cine-cap__time {
+  display: flex;
+  align-items: baseline;
+  gap: calc(20 * var(--u));
+  margin-top: calc(14 * var(--u));
+  font-size: calc(17 * var(--u));
+  letter-spacing: 0.16em;
+  color: rgba(242, 244, 248, 0.7);
+}
+
+.cine-cap__time b {
+  font-size: calc(34 * var(--u));
+  font-style: italic;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+  color: var(--text);
+}
+
+/* ── 색종이 ── */
+.cine-confetti {
+  position: absolute;
+  inset: 0;
+  perspective: 600px;
+}
+
+.cine-confetti__piece {
+  position: absolute;
+  top: 0;
+  display: block;
+  border-radius: 1px;
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cine-title > *,
+  .cine-cap > *,
+  .cine-title__kicker i,
+  .cine-cap__kicker i {
+    transition-duration: 0.01s;
+  }
+
+  .cine-cap__word::before {
+    animation: none;
+  }
+}

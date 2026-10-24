@@ -10,7 +10,26 @@ export interface ResultRow {
   isPlayer: boolean;
 }
 
-/** 레이스 결과표(완주 뒤 화면 가운데). */
+/** 결과표 머리말(없으면 제목만). */
+export interface ResultInfo {
+  /** 플레이어 순위와 전체 차 수. */
+  position?: number;
+  total?: number;
+  /** 트랙·랩·시간대·날씨 한 줄. */
+  subtitle?: string;
+}
+
+const PLACE = ['is-gold', 'is-silver', 'is-bronze'];
+const HEAD = ['VICTORY', 'PODIUM', 'PODIUM'];
+
+/** 1위와의 차(+1.234, 1분 넘으면 +1:02.345). 랩 시간처럼 반올림 대신 버린다. */
+export function formatGap(ms: number): string {
+  const t = Math.floor(Math.max(0, ms));
+  if (t < 60_000) return `+${Math.floor(t / 1000)}.${String(t % 1000).padStart(3, '0')}`;
+  return `+${formatLapTime(t)}`;
+}
+
+/** 레이스 결과표(완주 뒤 화면 가운데): 큰 순위 + 줄이 차례로 미끄러져 들어온다. 전체 최고 랩은 보라색. */
 export class Results {
   private readonly root: HTMLElement;
 
@@ -19,18 +38,39 @@ export class Results {
     this.root.hidden = true;
   }
 
-  show(rows: readonly ResultRow[], title: string): void {
+  show(rows: readonly ResultRow[], title: string, info: ResultInfo = {}): void {
     this.root.replaceChildren();
-    h('div', 'hud-results__title', this.root, title);
+    const pos = info.position;
+    const podium = pos !== undefined && pos >= 1 && pos <= 3;
+    this.root.className = `hud-results hud-glass${podium ? ` ${PLACE[pos - 1]}` : ''}`;
+    const head = h('div', 'hud-results__head', this.root);
+    if (pos !== undefined) {
+      const place = h('div', 'hud-results__place hud-num', head);
+      h('span', 'hud-results__p', place, 'P');
+      place.append(String(pos));
+      if (info.total) h('span', 'hud-results__of', place, `/${info.total}`);
+    }
+    const titles = h('div', 'hud-results__titles', head);
+    h('div', 'hud-results__title', titles, podium ? HEAD[pos - 1]! : title);
+    if (info.subtitle) h('div', 'hud-results__sub', titles, info.subtitle);
+
+    const cols = h('div', 'hud-results__cols', this.root);
+    for (const c of ['POS', 'DRIVER', 'TIME', 'BEST LAP']) h('span', '', cols, c);
+
     const table = h('div', 'hud-results__table', this.root);
-    for (const r of rows) {
+    const winner = rows.find((r) => r.timeMs !== undefined)?.timeMs;
+    let fastest: number | undefined;
+    for (const r of rows) if (r.bestLapMs !== undefined && (fastest === undefined || r.bestLapMs < fastest)) fastest = r.bestLapMs;
+    rows.forEach((r, i) => {
       const row = h('div', `hud-results__row${r.isPlayer ? ' is-player' : ''}`, table);
+      row.style.setProperty('--i', String(i));
       h('span', 'hud-results__pos hud-num', row, String(r.position));
       h('span', 'hud-results__name', row, r.name);
-      h('span', 'hud-results__time hud-num', row, r.timeMs === undefined ? 'DNF' : formatLapTime(r.timeMs));
-      h('span', 'hud-results__best hud-num', row, r.bestLapMs === undefined ? '--:--.---' : formatLapTime(r.bestLapMs));
-    }
-    h('div', 'hud-results__hint', this.root, 'R 다시 시작');
+      const time = r.timeMs === undefined ? 'DNF' : i === 0 || winner === undefined ? formatLapTime(r.timeMs) : formatGap(r.timeMs - winner);
+      h('span', 'hud-results__time hud-num', row, time);
+      const best = h('span', 'hud-results__best hud-num', row, r.bestLapMs === undefined ? '--:--.---' : formatLapTime(r.bestLapMs));
+      if (r.bestLapMs !== undefined && r.bestLapMs === fastest) best.classList.add('is-fastest');
+    });
     this.root.hidden = false;
   }
 

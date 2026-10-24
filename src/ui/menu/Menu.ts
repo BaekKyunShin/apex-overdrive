@@ -5,6 +5,7 @@ import type { TimeOfDay, Weather } from '../../data/conditions';
 import { statBars } from '../../sim/vehicle/calibrate';
 import type { CarSpec } from '../../sim/vehicle/types';
 import type { SaveStore } from '../../save/store';
+import { PAUSE_HINTS, keycaps } from '../hud/ControlsHint';
 import { formatLapTime } from '../hud/format';
 
 /** 차 색(첫 칸 = 모델 원래 색). */
@@ -304,6 +305,10 @@ export class Menu {
     }, 'is-primary');
     button(col, '다시 시작', () => this.restart());
     button(col, '메뉴로', () => this.toMenu());
+    // 조작 안내 전체(주행 중에는 첫 레이스에만 잠깐 보여 준다).
+    const keys = el('div', 'mn-keys', this.root);
+    el('div', 'mn-keys__k', keys, 'CONTROLS');
+    keycaps(keys, PAUSE_HINTS);
   }
 
   private renderResultActions(): void {

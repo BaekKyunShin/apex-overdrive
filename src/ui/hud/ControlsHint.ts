@@ -1,0 +1,65 @@
+import './controls.css';
+import { h } from './dom';
+
+export interface KeyHint {
+  keys: readonly string[];
+  label: string;
+}
+
+/** 주행 중 아래 가운데 한 줄 안내(핵심만). */
+export const DRIVE_HINTS: readonly KeyHint[] = [
+  { keys: ['W', 'S'], label: '가속·브레이크' },
+  { keys: ['A', 'D'], label: '조향' },
+  { keys: ['Space'], label: '핸드브레이크' },
+  { keys: ['Shift'], label: '니트로' },
+  { keys: ['C'], label: '카메라' },
+  { keys: ['R'], label: '복귀' },
+  { keys: ['Esc'], label: '일시정지' },
+  { keys: ['H'], label: '안내 끄기' },
+];
+
+/** 일시정지 화면에만 더 보여 주는 키. */
+export const EXTRA_HINTS: readonly KeyHint[] = [
+  { keys: ['↑', '↓', '←', '→'], label: '방향키로도 운전' },
+  { keys: ['1', '2', '3'], label: '낮·노을·밤' },
+  { keys: ['4', '5', '6', '7'], label: '맑음·비·안개·눈' },
+  { keys: ['[', ']'], label: '차 바꾸기' },
+  { keys: ['T'], label: '주행 보조' },
+  { keys: ['H'], label: '주행 중 조작 안내' },
+];
+
+/** 일시정지 화면 전체 목록(주행 안내의 H 대신 EXTRA_HINTS의 H). */
+export const PAUSE_HINTS: readonly KeyHint[] = [...DRIVE_HINTS.filter((k) => k.keys[0] !== 'H'), ...EXTRA_HINTS];
+
+/** 반투명 키캡 + 짧은 설명 묶음을 parent에 붙인다(HUD·일시정지 화면 공용). */
+export function keycaps(parent: HTMLElement, hints: readonly KeyHint[], cls = ''): HTMLElement {
+  const row = h('div', `keys ${cls}`.trim(), parent);
+  for (const hint of hints) {
+    const item = h('span', 'keys__item', row);
+    for (const k of hint.keys) h('kbd', `keys__cap${k.length > 2 ? ' is-wide' : ''}`, item, k);
+    h('span', 'keys__label', item, hint.label);
+  }
+  return row;
+}
+
+/** 주행 조작 안내: 아래 가운데 반투명 키캡 한 줄. 보일지는 Game이 정한다(첫 레이스·H). */
+export class ControlsHint {
+  private readonly root: HTMLElement;
+  private shown = false;
+
+  constructor(parent: HTMLElement) {
+    this.root = h('div', 'ctl-hint', parent);
+    this.root.setAttribute('aria-label', '조작 안내');
+    keycaps(this.root, DRIVE_HINTS);
+  }
+
+  get visible(): boolean {
+    return this.shown;
+  }
+
+  setVisible(v: boolean): void {
+    if (v === this.shown) return;
+    this.shown = v;
+    this.root.classList.toggle('is-on', v);
+  }
+}
