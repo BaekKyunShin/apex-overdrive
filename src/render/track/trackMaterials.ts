@@ -246,13 +246,14 @@ export function makeBannerAtlas(): Texture {
 
 /** 콘크리트 방호벽: 안쪽 면은 12m마다 광고판, 윗면·아래는 콘크리트. */
 export function createWallMaterial(): MeshStandardMaterial {
-  const m = new MeshStandardMaterial({ color: 0x9ea2a8, roughness: 0.85 });
+  const m = new MeshStandardMaterial({ color: 0xc8cacc, roughness: 0.9 });
+  const photo = typeof document !== 'undefined';
   return patchMaterial(m, {
     key: 'apex-wall',
-    uniforms: { uBanner: { value: makeBannerAtlas() } },
+    uniforms: { uBanner: { value: makeBannerAtlas() }, uConcrete: { value: photo ? photoTexture('concrete', 'color') : null }, uConcreteOn: { value: photo ? 1 : 0 } },
     vertexHeader: 'varying vec2 vWallUv;',
     vertexAfter: [['#include <begin_vertex>', 'vWallUv = uv;']],
-    fragmentHeader: 'uniform sampler2D uBanner;\nvarying vec2 vWallUv;',
+    fragmentHeader: 'uniform sampler2D uBanner;\nuniform sampler2D uConcrete;\nuniform float uConcreteOn;\nvarying vec2 vWallUv;',
     fragmentAfter: [
       [
         '#include <color_fragment>',
@@ -266,7 +267,9 @@ float wIn = step(0.12, vWallUv.y) * step(vWallUv.y, 0.9) * step(0.015, wu) * ste
 // 아틀라스 칸 경계에서 밉맵이 튀지 않게 연속 좌표의 미분으로 샘플링한다.
 vec2 wBase = vec2(vWallUv.x * 0.5, vWallUv.y / 0.78 * 0.25);
 vec3 wBanner = textureGrad(uBanner, wo + vec2(wu * 0.5, (vWallUv.y - 0.12) / 0.78 * 0.25), dFdx(wBase), dFdy(wBase)).rgb;
-diffuseColor.rgb = mix(diffuseColor.rgb * (0.9 + 0.1 * step(0.5, fract(vWallUv.x * 4.0))), wBanner, wIn);
+// 실사 콘크리트(벽 길이 12m = u 1, 텍스처 한 장 ≈ 2m)
+vec3 wConcrete = uConcreteOn > 0.5 ? texture2D(uConcrete, vec2(vWallUv.x * 6.0, vWallUv.y * 0.48)).rgb * 1.25 : vec3(1.0);
+diffuseColor.rgb = mix(diffuseColor.rgb * wConcrete * (0.92 + 0.08 * step(0.5, fract(vWallUv.x * 4.0))), wBanner, wIn);
 diffuseColor.rgb *= 1.0 - uWetness * 0.25;
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.88, 0.9, 0.94), uSnow * step(vWallUv.y, -0.5));
 `,

@@ -43,6 +43,7 @@ const m4 = new Matrix4();
 const q = new Quaternion();
 const v = new Vector3();
 const sc = new Vector3();
+const SHOW_SIMPLE_TREES = false;
 const UP = new Vector3(0, 1, 0);
 
 function placed(geo: BufferGeometry, x: number, y: number, z: number, yaw: number): BufferGeometry {
@@ -239,8 +240,8 @@ export function buildCityScenery(track: Track, def: TrackDef, quality: QualitySe
     add(heads, false, false);
   }
 
-  // 가로수
-  if (plan.trees.length) {
+  // 가로수: 단순 도형 나무는 실사 장면에서 장난감처럼 보여 끈다(실사 나무 모델로 바꿀 때까지).
+  if (plan.trees.length && SHOW_SIMPLE_TREES) {
     const trunkMat = new MeshStandardMaterial({ color: 0x4a3626, roughness: 0.9 });
     const leafMat = new MeshStandardMaterial({ color: 0xffffff, roughness: 0.85 });
     materials.push(trunkMat, leafMat);
