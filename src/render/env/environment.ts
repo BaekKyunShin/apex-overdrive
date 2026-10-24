@@ -5,6 +5,7 @@ import {
   FogExp2,
   HemisphereLight,
   Matrix4,
+  MeshStandardMaterial,
   Object3D,
   PMREMGenerator,
   RepeatWrapping,
@@ -13,6 +14,8 @@ import {
   TextureLoader,
   Vector3,
   type Camera,
+  type Material,
+  type Mesh,
   type Texture,
   type WebGLRenderer,
   type WebGLRenderTarget,
@@ -26,6 +29,12 @@ import { Sky } from './sky';
 
 const tmp = new Vector3();
 const tmpColor = new Color();
+/** 반사맵을 굽는 위치(차·카메라 눈높이). 원점(y=0)에서 구우면 바닥 원판이 눈높이와 겹쳐 안 찍힌다. */
+const BAKE_EYE = new Vector3(0, 2, 0);
+/** 밤 창문 불빛 평균색(반사맵 속 먼 건물). */
+const WINDOW_GLOW = new Color(1, 0.82, 0.6);
+/** 밤 가로등 아래 노면 빛 색. */
+const LAMP_GLOW = new Color(1, 0.8, 0.58);
 const lightSpace = new Matrix4();
 const lightSpaceInv = new Matrix4();
 
@@ -66,6 +75,10 @@ export class Environment {
   private bakeProps?: Object3D;
   private flashLevel = 0;
   private flashDecay = 0;
+  /** 반사맵 굽기용 주변 재질: 도시 평균 반사율(외벽·바닥)로 햇빛·하늘빛을 받아 그늘을 채울 되튐 빛이 된다. */
+  private readonly bakeFacade = new MeshStandardMaterial({ roughness: 0.85, metalness: 0 });
+  private readonly bakeGround = new MeshStandardMaterial({ roughness: 0.95, metalness: 0 });
+  private pipeline?: RenderPipeline;
 
   constructor(scene: Scene, renderer: WebGLRenderer, quality: QualitySettings) {
     this.scene = scene;
@@ -143,15 +156,11 @@ export class Environment {
     });
 
     if (pipeline) {
-      const f = pipeline.finish;
-      f.exposure = c.exposure;
-      f.contrast = c.contrast;
-      f.saturation = c.saturation;
-      f.temperature = c.temperature;
-      if (night) f.setLift(0.004, 0.008, 0.02);
-      else f.setLift(0, 0, 0);
-      pipeline.bloom.intensity = c.bloomIntensity;
-      pipeline.bloom.luminanceMaterial.threshold = c.bloomThreshold;
+      this.pipeline = pipeline;
+      pipeline.setExposure(c.exposure, c.autoExposure);
+      pipeline.setGrade(c);
+      pipeline.setBloom({ intensity: c.bloomIntensity, threshold: c.bloomThreshold, radius: c.bloomRadius });
+      pipeline.setAo({ radius: c.aoRadius, intensity: c.aoIntensity, falloff: c.aoFalloff });
     }
     this.bakeProps = opts.bakeProps;
     this.applyPhotoSky(c);
@@ -193,7 +202,11 @@ export class Environment {
     return p;
   }
 
-  /** 하늘 + 주변 실루엣을 PMREM 반사맵으로 굽는다(조건이 바뀔 때만). */
+  /**
+   * 하늘 + 주변 실루엣을 PMREM 반사맵으로 굽는다(조건이 바뀔 때만).
+   * 주변(건물 고리·바닥)은 도시 평균 반사율 재질로 바꿔 구워, 그늘진 벽·차·창이 하늘빛과 함께
+   * 햇빛 받은 건물·노면에서 튀는 빛을 받게 한다(밤에는 창문·가로등 불빛).
+   */
   private bake(c: Conditions, props?: Object3D): void {
     const envScene = new Scene();
     envScene.fog = new FogExp2(this.fog.color.getHex(), this.fog.density * 0.6);
@@ -201,10 +214,26 @@ export class Environment {
     const sun = new DirectionalLight(this.sun.color, this.sun.intensity);
     sun.position.copy(this.sunDir).multiplyScalar(100);
     envScene.add(sun, new HemisphereLight(this.hemi.color, this.hemi.groundColor, this.hemi.intensity));
-    if (props) envScene.add(props);
+    const swapped: [Mesh, Material | Material[]][] = [];
+    if (props) {
+      rgb(c.facadeAlbedo, this.bakeFacade.color);
+      this.bakeFacade.emissive.copy(WINDOW_GLOW).multiplyScalar(c.windowLights * 0.09);
+      rgb(c.groundAlbedo, this.bakeGround.color);
+      this.bakeGround.emissive.copy(LAMP_GLOW).multiplyScalar(c.groundGlow * c.streetLights);
+      props.traverse((o) => {
+        const m = o as Mesh;
+        if (!m.isMesh) return;
+        if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
+        const box = m.geometry.boundingBox!;
+        swapped.push([m, m.material]);
+        m.material = box.max.y - box.min.y < 1 ? this.bakeGround : this.bakeFacade;
+      });
+      envScene.add(props);
+    }
     const pmrem = new PMREMGenerator(this.renderer);
-    const target = pmrem.fromScene(envScene, 0, 0.5, 3000, { size: 512 });
+    const target = pmrem.fromScene(envScene, 0, 0.5, 3000, { size: 512, position: BAKE_EYE });
     pmrem.dispose();
+    for (const [m, mat] of swapped) m.material = mat;
     if (props) envScene.remove(props);
     this.envTarget?.dispose();
     this.envTarget = target;
@@ -220,6 +249,8 @@ export class Environment {
     const c = this.conditions;
     const cp = camera.position;
     this.updateLightning(dt, c);
+    // 번개처럼 짧게 번쩍이는 빛에는 눈 적응이 반응하지 않게 붙잡는다.
+    this.pipeline?.holdExposure(this.flashLevel > 0.01);
     this.sky.update(dt, cp.x, cp.y, cp.z, this.flashLevel);
     GLOBAL_UNIFORMS.uTime.value += dt;
     GLOBAL_UNIFORMS.uFogSunDirView.value.copy(this.sunDir).transformDirection(camera.matrixWorldInverse);

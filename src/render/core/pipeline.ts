@@ -1,10 +1,37 @@
 import { N8AOPostPass } from 'n8ao';
-import { BloomEffect, EffectComposer, EffectPass, RenderPass } from 'postprocessing';
+import { BlendFunction, BloomEffect, EffectComposer, EffectPass, RenderPass } from 'postprocessing';
 import { HalfFloatType, NoToneMapping, PCFShadowMap, SRGBColorSpace, WebGLRenderer, type Camera, type PerspectiveCamera, type Scene } from 'three';
+import type { AutoExposureSettings } from './autoExposure';
+import { AutoExposurePass } from './autoExposurePass';
 import { FinishEffect, type ToneMode } from './finishEffect';
 import type { MotionBlur } from './motionBlur';
 import type { QualitySettings } from './quality';
 import { SpeedEffect } from './speedEffect';
+
+type Rgb3 = readonly [number, number, number];
+
+/** 색 보정(시간대별). 대비는 로그 공간 기울기, 색조는 밝기 1로 맞춘 배수. */
+export interface GradeSettings {
+  contrast: number;
+  saturation: number;
+  temperature: number;
+  shadowTint: Rgb3;
+  highlightTint: Rgb3;
+}
+
+/** 블룸: threshold는 기본 노출을 곱한 화면 기준 밝기(1 = 흰 종이). 눈 적응 보정은 빼고 본다(빛 번짐은 장면 빛의 세기를 따른다). */
+export interface BloomSettings {
+  intensity: number;
+  threshold: number;
+  radius: number;
+}
+
+/** AO: 반경(m)·세기(거듭제곱)·깊이 차 감쇠(반경 배수). */
+export interface AoSettings {
+  radius: number;
+  intensity: number;
+  falloff: number;
+}
 
 export interface PipelineOptions {
   /** 낮은 품질이나 비교 테스트에서 속도 효과를 아예 빼고 만든다. */
@@ -18,7 +45,7 @@ export interface PipelineOptions {
 
 /**
  * 렌더러 + 후처리 합성기. 효과 목록은 만들 때 고정하고 세기만 바꾼다(셰이더 재컴파일 방지).
- * 순서: 장면(HDR, MSAA) → AO → [속도 블러(+카메라 모션 블러) → 블룸 → 마무리(톤매핑·색 보정)] 한 패스.
+ * 순서: 장면(HDR, MSAA) → AO → 눈 적응(측광·적응, 화면은 읽기만) → [속도 블러(+카메라 모션 블러) → 블룸 → 마무리(노출·톤매핑·색 보정)] 한 패스.
  * 전체 화면 패스를 하나 더 두면 MSAA 버퍼 쓰기·해상이 늘어 비싸므로 모션 블러도 효과 패스 안에서 모은다.
  */
 export class RenderPipeline {
@@ -31,6 +58,11 @@ export class RenderPipeline {
   readonly ao?: N8AOPostPass;
   /** 카메라 모션 블러(품질 낮음에서는 없음). 세기 0이면 화면이 바뀌지 않는다. */
   readonly motionBlur?: MotionBlur;
+  /** 눈 적응(GPU 자동 노출, 실수형 렌더 타깃을 못 쓰면 없음). setExposure에 설정을 주면 켜진다. */
+  readonly autoExposure?: AutoExposurePass;
+  private baseExposure = 1;
+  /** 블룸 문턱(기본 노출을 곱한 화면 기준 밝기). */
+  private bloomThreshold = 1.4;
   private readonly renderPass: RenderPass;
   private quality: QualitySettings;
 
@@ -53,8 +85,18 @@ export class RenderPipeline {
 
     this.composer = new EffectComposer(renderer, { frameBufferType: HalfFloatType, multisampling: quality.msaa });
     this.renderPass = new RenderPass(scene, camera);
-    this.bloom = new BloomEffect({ mipmapBlur: true, luminanceThreshold: 1.2, luminanceSmoothing: 0.35, intensity: 0.5, radius: 0.72, levels: quality.bloomLevels });
-    this.finish = new FinishEffect(opts.toneMode ?? 'aces');
+    // 블룸은 더하기(빛 번짐은 빛을 보탠다). 기본 SCREEN은 HDR 값(>1)에서 밝은 광원 둘레를 오히려 깎는다.
+    this.bloom = new BloomEffect({
+      blendFunction: BlendFunction.ADD,
+      mipmapBlur: true,
+      luminanceThreshold: this.bloomThreshold,
+      luminanceSmoothing: this.bloomThreshold * 0.6,
+      intensity: 0.3,
+      radius: 0.72,
+      levels: quality.bloomLevels,
+    });
+    // AgX: 밝은 색 불빛이 색이 틀어지지 않고 흰색으로 부드럽게 넘어가며(하이라이트 롤오프), 그늘 끝이 덜 뭉개진다.
+    this.finish = new FinishEffect(opts.toneMode ?? 'agx');
     const effects = [this.bloom, this.finish];
     // 모션 블러는 깊이 버퍼가 필요하다(블룸·톤매핑 전 선형 HDR에서 번져야 밝은 불빛이 자연스럽게 끌린다).
     const perspective = (camera as PerspectiveCamera).isPerspectiveCamera === true;
@@ -68,16 +110,90 @@ export class RenderPipeline {
     if (quality.ao) {
       // 물체가 맞닿는 곳(벽 밑, 차 밑, 건물 사이)의 은은한 그늘. 톤매핑 전 선형 값에 곱한다.
       const ao = new N8AOPostPass(scene, camera, 1, 1);
-      ao.configuration.aoRadius = 1.8;
+      ao.configuration.aoRadius = 1.2;
       ao.configuration.distanceFalloff = 1;
-      ao.configuration.intensity = 2.4;
+      ao.configuration.intensity = 1.7;
       ao.configuration.gammaCorrection = false;
       ao.configuration.halfRes = quality.level !== 'high';
       ao.setQualityMode(quality.level === 'high' ? 'Medium' : 'Low');
       this.composer.addPass(ao);
       this.ao = ao;
     }
+    // 눈 적응: 톤매핑 전 화면(AO 뒤)을 측광해 GPU 안에서 노출 보정까지 끝낸다(CPU로 읽지 않아 GPU 대기 끊김이 없다).
+    // 화면 버퍼는 읽기만 한다. 그리기: 적응 매 프레임 1회 + 측광 2프레임에 1회.
+    if (AutoExposurePass.supported(renderer)) {
+      const ae = new AutoExposurePass();
+      ae.enabled = false;
+      ae.output = this.finish.aeMapUniform;
+      this.composer.addPass(ae);
+      this.autoExposure = ae;
+    }
     this.composer.addPass(new EffectPass(camera, ...effects));
+  }
+
+  /**
+   * 노출: base = 시간대 기본 노출. ae를 주면 측광값에 따라 눈 적응으로 보정하고(다음 측정에서 바로 맞춘 뒤 서서히 따라감),
+   * 없으면 base로 고정한다.
+   */
+  setExposure(base: number, ae?: AutoExposureSettings): void {
+    const pass = this.autoExposure;
+    const on = ae !== undefined && pass !== undefined;
+    if (pass) {
+      pass.enabled = on;
+      if (ae) pass.configure(base, ae);
+    }
+    this.baseExposure = base;
+    this.finish.exposure = base;
+    this.finish.autoExposure = on;
+    this.updateBloomThreshold();
+  }
+
+  /** 번개처럼 짧게 번쩍이는 동안 눈 적응을 멈춘다. */
+  holdExposure(hold: boolean): void {
+    if (this.autoExposure) this.autoExposure.state.hold = hold;
+  }
+
+  /**
+   * 시험·디버그용: 지금 화면 노출(기본 × 2^보정)과 측광값(log2)을 GPU에서 읽는다. GPU를 기다리므로 매 프레임 쓰지 말 것.
+   * 자동 노출이 꺼져 있으면 기본 노출만.
+   */
+  readExposure(): { exposure: number; ev: number; metered?: number } {
+    const pass = this.autoExposure;
+    if (!pass?.enabled) return { exposure: this.baseExposure, ev: 0 };
+    return pass.read(this.renderer);
+  }
+
+  setGrade(g: GradeSettings): void {
+    const f = this.finish;
+    f.contrast = g.contrast;
+    f.saturation = g.saturation;
+    f.temperature = g.temperature;
+    f.setShadowTint(g.shadowTint[0], g.shadowTint[1], g.shadowTint[2]);
+    f.setHighlightTint(g.highlightTint[0], g.highlightTint[1], g.highlightTint[2]);
+  }
+
+  setBloom(b: BloomSettings): void {
+    this.bloom.intensity = b.intensity;
+    this.bloom.mipmapBlurPass.radius = b.radius;
+    this.bloomThreshold = b.threshold;
+    this.updateBloomThreshold();
+  }
+
+  /** AO 반경·세기(품질 낮음에서는 AO가 없어 무시). */
+  setAo(a: AoSettings): void {
+    const ao = this.ao;
+    if (!ao) return;
+    ao.configuration.aoRadius = a.radius;
+    ao.configuration.intensity = a.intensity;
+    ao.configuration.distanceFalloff = a.falloff;
+  }
+
+  /** 블룸 문턱을 장면 값으로: 화면 기준 문턱 ÷ 기본 노출(빛 번짐은 장면 빛의 세기를 따른다, 눈 적응과 무관). */
+  private updateBloomThreshold(): void {
+    const t = this.bloomThreshold / Math.max(1e-3, this.baseExposure);
+    const m = this.bloom.luminanceMaterial;
+    m.threshold = t;
+    m.smoothing = t * 0.6;
   }
 
   setSize(width: number, height: number): void {

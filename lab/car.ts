@@ -57,7 +57,7 @@ function applyMode(): void {
     env.sun.intensity = 2.2;
     env.hemi.intensity = 0.25;
     env.fog.density = 0.0;
-    pipeline.finish.exposure = 1.0;
+    pipeline.setExposure(1.0);
     pipeline.bloom.intensity = 0.4;
     (floor.material as MeshPhysicalMaterial).color.set(0x15171b);
   } else {
