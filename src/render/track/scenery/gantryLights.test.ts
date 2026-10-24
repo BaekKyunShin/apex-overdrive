@@ -1,6 +1,6 @@
 import { Mesh, type BufferAttribute } from 'three';
 import { describe, expect, it } from 'vitest';
-import { GANTRY_LIGHTS, LIGHT_PANEL, buildGantryLights, lampSpots, panelOnScreen } from './gantryLights';
+import { GANTRY_LIGHTS, LIGHT_PANEL, buildGantryLights, haloAlpha, lampSpots, panelOnScreen } from './gantryLights';
 import { GANTRY, type GantryFrame } from './venueLayout';
 
 const FRAME: GantryFrame = { ox: 0, oy: 0, oz: 0, ux: 1, uz: 0, vx: 0, vz: 1, span: 30 };
@@ -98,6 +98,26 @@ describe('갠트리 신호등 메시', () => {
     expect(lights.center.z).toBeCloseTo(-50 + LIGHT_PANEL.z * f.vz, 6);
     expect(lights.center.y).toBeCloseTo(3 + GANTRY.clearance + (LIGHT_PANEL.y0 + LIGHT_PANEL.y1) / 2, 6);
     lights.dispose();
+  });
+});
+
+describe('빛 번짐 무늬', () => {
+  it('렌즈 안쪽은 비워 두고(렌즈 색을 바래게 하지 않음) 렌즈 둘레에서 가장 밝다가 바깥으로 사라진다', () => {
+    const lensEdge = lampSpots()[0]!.radius / GANTRY_LIGHTS.haloRadius;
+    expect(haloAlpha(0)).toBeLessThan(0.05);
+    expect(haloAlpha(lensEdge * 0.5)).toBeLessThan(0.15);
+    expect(haloAlpha(lensEdge * 1.4)).toBeGreaterThan(0.25);
+    expect(haloAlpha(1)).toBe(0);
+    let prev = Infinity;
+    for (let r = 0.5; r <= 1; r += 0.05) {
+      expect(haloAlpha(r)).toBeLessThanOrEqual(prev + 1e-9);
+      prev = haloAlpha(r);
+    }
+  });
+
+  it('켜진 렌즈 가운데는 노랗게 바래지 않도록 파랑을 초록보다 많이 섞는다(분홍빛 흰색)', () => {
+    const [, g, b] = GANTRY_LIGHTS.core;
+    expect(b).toBeGreaterThan(g * 4);
   });
 });
 

@@ -10,16 +10,17 @@ export const LIGHT_PANEL = { x0: -2.15, x1: 2.15, y0: -1.15, y1: -0.1, z: -0.33 
 /** 조절값. 색은 선형 HDR(블룸 문턱 1.2를 크게 넘겨야 번진다). */
 export const GANTRY_LIGHTS = {
   /**
-   * 켜진 렌즈 가운데·가장자리 색. ACES 톤매핑은 밝은 빨강을 주황·흰색으로 바래게 하므로(빨강이 초록으로 샘),
-   * 가장자리는 R≈3의 진한 빨강으로 두고 가운데만 블룸 문턱(밝기 1.2)을 조금 넘겨 뜨거운 점과 번짐을 만든다.
+   * 켜진 렌즈 가운데·가장자리 색. ACES 톤매핑은 R≈2를 넘는 빨강을 주황·노랑으로 바래게 하므로(빨강이 초록으로 샘),
+   * 가장자리는 R≈2의 진한 빨강으로 두고, 가운데만 블룸 문턱(밝기 1.2)을 조금 넘기되 파랑을 섞어
+   * 노란 점이 아니라 분홍빛 흰 점(카메라에 찍힌 LED처럼)이 되게 한다.
    */
-  core: [7.5, 0.05, 0.05] as const,
-  rim: [2.8, 0.02, 0.015] as const,
+  core: [6.2, 0.04, 0.45] as const,
+  rim: [2.2, 0.012, 0.01] as const,
   /** 꺼진 렌즈(어두운 붉은 유리). */
   off: [0.03, 0.0035, 0.003] as const,
-  /** 렌즈 앞 빛 번짐 판(반지름 m, 색): 블룸 대신 붉은 기운을 넓게 퍼뜨린다. */
+  /** 렌즈 둘레 빛 번짐 판(반지름 m, 색): 가운데는 비워 렌즈 색을 지키고 둘레로 붉은 기운을 퍼뜨린다. */
   haloRadius: 0.75,
-  halo: [1.8, 0.02, 0.012] as const,
+  halo: [1.4, 0.016, 0.012] as const,
   /** 렌즈 원 분할 수. */
   segments: 20,
   /** 판이 화면에서 이 폭(px) 이상이어야 갠트리 신호등이 보인다고 본다(HUD 신호등을 숨김). */
@@ -43,7 +44,7 @@ export interface LampSpot {
 export function lampSpots(): LampSpot[] {
   const sx = (LIGHT_PANEL.x1 - LIGHT_PANEL.x0) / (PX.w - 2 * PX.inset);
   const sy = (LIGHT_PANEL.y1 - LIGHT_PANEL.y0) / (PX.h - 2 * PX.inset);
-  const radius = PX.r * Math.min(sx, sy) * 0.92;
+  const radius = PX.r * Math.min(sx, sy);
   const out: LampSpot[] = [];
   for (let column = 0; column < 5; column++)
     for (let row = 0; row < 2; row++)
@@ -74,17 +75,22 @@ export interface GantryLights {
   dispose(): void;
 }
 
-/** 가운데가 밝고 가장자리로 부드럽게 사라지는 빛 번짐 무늬(알파). */
+/** 빛 번짐 세기(r = 가운데 0 ~ 가장자리 1): 렌즈 안쪽은 비우고 렌즈 둘레에서 가장 밝다가 바깥으로 사라진다. */
+export function haloAlpha(r: number): number {
+  if (r >= 1) return 0;
+  const t = Math.min(1, Math.max(0, (r - 0.12) / 0.3));
+  return Math.pow(1 - r, 2.2) * t * t * (3 - 2 * t);
+}
+
 function haloTexture(): DataTexture {
   const n = 32;
   const data = new Uint8Array(n * n * 4);
   for (let j = 0; j < n; j++)
     for (let i = 0; i < n; i++) {
       const r = Math.hypot((i + 0.5) / n - 0.5, (j + 0.5) / n - 0.5) * 2;
-      const a = r >= 1 ? 0 : Math.pow(1 - r, 2.4) * 0.85 + Math.pow(1 - r, 8) * 0.15;
       const k = (j * n + i) * 4;
       data[k] = data[k + 1] = data[k + 2] = 255;
-      data[k + 3] = Math.round(a * 255);
+      data[k + 3] = Math.round(haloAlpha(r) * 255);
     }
   const tex = new DataTexture(data, n, n);
   tex.magFilter = LinearFilter;
