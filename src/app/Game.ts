@@ -25,8 +25,12 @@ import { AiDriver } from '../sim/ai/driver';
 import { buildRacingLine, type RacingLine } from '../sim/ai/racingLine';
 import { createContact, resolveCarPair, resolveWalls } from '../sim/collision/collision';
 import { DriftScore } from '../sim/race/drift';
+import { NEAR_MISS, NearMissDetector, nearMissNitro, nearMissPoints, type NearMissEvent } from '../sim/race/nearMiss';
+import { OvertakeTracker, overtakeNitro, overtakePoints, type OvertakeEvent } from '../sim/race/overtake';
 import { RaceSession, gridSlots } from '../sim/race/session';
-import { slipstreamFactor } from '../sim/race/slipstream';
+import { SKILL_LABEL, SkillChain, chainNitro, type SkillKind } from '../sim/race/skillChain';
+import { slipstreamFactor, slipstreamFrom } from '../sim/race/slipstream';
+import { SlipstreamScore } from '../sim/race/slipstreamScore';
 import { SURFACES } from '../sim/track/surfaces';
 import { buildTrack, type Track } from '../sim/track/track';
 import { calibrate } from '../sim/vehicle/calibrate';
@@ -42,6 +46,8 @@ import { comfortFromQuery, SPEED_FEEL, SpeedFeel } from './speedFeel';
 import { openTuningPanel } from './TuningPanel';
 
 const STEP = 1 / 120;
+/** 이보다 센 충돌(속도 변화 m/s)이면 스킬 체인이 끊긴다. 가볍게 스치는 것은 봐준다. */
+const CHAIN_BREAK = 4;
 
 /** 완주 요약(저장·결과 화면용). */
 export interface RaceSummary {
@@ -165,6 +171,23 @@ export class Game {
   private readonly rivalXs: number[] = [];
   private readonly rivalZs: number[] = [];
   private readonly playWhoosh = (s: WhooshShape): void => this.audio?.whoosh(s);
+  // ── 손맛 보상: 니어미스·추월·슬립스트림·스킬 체인 ──
+  private readonly nearMiss = new NearMissDetector();
+  private readonly nearMisses: NearMissEvent[] = [];
+  private readonly overtakes = new OvertakeTracker();
+  private readonly overtakeEvents: OvertakeEvent[] = [];
+  private readonly chain = new SkillChain();
+  private readonly draft = new SlipstreamScore();
+  /** AI 차 물리(니어미스·슬립스트림 판정용, rivals.list 순서). */
+  private readonly rivalBodies: Vehicle[] = [];
+  /** 이번 물리 스텝에 플레이어와 부딪힌 AI(1 = 부딪힘). */
+  private readonly rivalHits = new Uint8Array(16);
+  private readonly rivalDist: number[] = [];
+  /** 플레이어가 받는 슬립스트림 세기와 그 앞차 번호(없으면 −1). */
+  private slip = 0;
+  private slipIndex = -1;
+  /** 이번 프레임 가장 센 충돌(속도 변화 m/s). 체인 끊김 판정용. */
+  private crash = 0;
 
   constructor(canvas: HTMLCanvasElement, uiRoot: HTMLElement, params: LaunchParams) {
     this.quality = qualitySettings(new URLSearchParams(location.search).get('quality') ?? undefined);
@@ -291,6 +314,7 @@ export class Game {
     if (this.autopilot) this.autoDriver = new AiDriver(this.track, this.line, v, { pace: 0.97, seed: 99, gripScale: this.conditions.grip });
     for (let i = 0; i < this.rivalCount; i++) this.markers.push({ x: 0, z: 0, yaw: 0, kind: 'rival' });
     this.drift.total = 0;
+    this.resetJuice();
     this.sectorColors.fill(null);
     this.wrongWayShown = false;
     this.resultsShown = false;
@@ -527,6 +551,8 @@ export class Game {
   }
 
   start(): void {
+    // 개발 서버에서만: 확인 스크립트가 장면을 꾸밀 수 있게(배포 빌드에서는 빠진다).
+    if (import.meta.env.DEV) (window as unknown as { __apexGame?: Game }).__apexGame = this;
     if (import.meta.env.DEV) {
       window.addEventListener('keydown', (e) => {
         if (e.code !== 'F4') return;
@@ -577,24 +603,30 @@ export class Game {
       this.savePrev();
       this.rivals.savePrev();
       if (racing) {
-        // 슬립스트림: 앞차 뒤에 붙으면 공기저항이 줄고 니트로가 조금씩 찬다.
-        const slip = slipstreamFactor(v, all);
+        // 슬립스트림: 앞차 뒤에 붙으면 공기저항이 줄고 니트로가 조금씩 찬다(누구 뒤인지도 기억: 슬립스트림 추월).
+        const slip = this.slipLead(v);
         if (this.autoDriver) this.autoDriver.update(STEP, all, this.input);
         v.step(STEP, this.input, { ...env, dragScale: 1 - 0.3 * slip });
         v.nitro = Math.min(1, v.nitro + slip * STEP * 0.04);
         this.rivals.step(STEP, all, this.conditions.grip, (rv) => 1 - 0.3 * slipstreamFactor(rv, all));
       }
       // 차끼리 충돌(플레이어가 낀 충돌만 화면 흔들림·소리)
+      this.rivalHits.fill(0);
       for (let a = 0; a < all.length; a++)
         for (let b = a + 1; b < all.length; b++) {
           const imp = resolveCarPair(all[a]!, all[b]!, this.pairContact);
           if (a === 0 && imp > 0) {
             this.shake = Math.max(this.shake, Math.min(1.1, imp / (v.params.mass * 4)));
             this.audio?.impact(imp / (v.params.mass * 6));
+            this.rivalHits[b - 1] = 1;
+            this.crash = Math.max(this.crash, imp / v.params.mass);
           }
         }
       const j = resolveWalls(v, this.track, this.contact);
       if (j > 0) wallHit = true;
+      this.crash = Math.max(this.crash, j / v.params.mass);
+      // 니어미스: 시속 100km 넘게 AI 차를 1.5m 안쪽으로 스쳐 앞지르면(부딪히면 무효)
+      if (racing) this.nearMiss.update(STEP, v, this.rivalBodies, this.nearMisses, this.rivalHits);
       if (this.contact.impulse > 0 && (!hit || this.contact.impulse > hit.impulse)) hit = { ...this.contact };
       if (j > 0) {
         this.shake = Math.max(this.shake, Math.min(1.3, j / (v.params.mass * 5)));
@@ -675,6 +707,9 @@ export class Game {
     if (this.audio && !this.driftVoice) this.driftVoice = new DriftVoice(this.audio);
     this.driftVoice?.update(v.bodySlipAngle, v.speed, !v.airborne);
     if (banked > 0) this.driftVoice?.chime(banked);
+    // 확정된 드리프트도 스킬 체인에 잇는다.
+    if (banked > 0 && session.phase === 'racing') this.addSkill('drift', banked);
+    this.updateJuice(dt);
     if (session.phase === 'finished' && !this.resultsShown) {
       this.resultsShown = true;
       this.showResults();
@@ -714,6 +749,8 @@ export class Game {
     st.drifting = v.drifting;
     st.driftAngleDeg = Math.abs(v.bodySlipAngle) * 57.3;
     st.drift = this.drift;
+    st.chain = this.chain;
+    st.slipstream = session.phase === 'racing' ? this.slip : 0;
     st.lap = Math.min(pp.lapsDone + 1, this.laps);
     st.lapTimeMs = session.phase === 'countdown' ? 0 : pp.lapTimeMs;
     st.bestLapMs = pp.bestLapMs;
@@ -740,6 +777,103 @@ export class Game {
     g.__apex.calls = info.calls;
     g.__apex.triangles = info.triangles;
     g.__apex.frames++;
+  }
+
+  /** 새 레이스: 니어미스·추월·체인 기억을 비우고 그리드 순서를 기억한다. */
+  private resetJuice(): void {
+    this.rivalBodies.length = 0;
+    for (const r of this.rivals.list) this.rivalBodies.push(r.vehicle);
+    this.nearMiss.reset();
+    this.nearMisses.length = 0;
+    this.chain.reset();
+    this.draft.reset();
+    this.slip = 0;
+    this.slipIndex = -1;
+    this.crash = 0;
+    const es = this.session.entrants;
+    this.rivalDist.length = 0;
+    for (let i = 1; i < es.length; i++) this.rivalDist.push(es[i]!.progress.distance);
+    this.overtakes.reset(es[0]!.progress.distance, this.rivalDist);
+  }
+
+  /** 플레이어가 받는 슬립스트림 세기(가장 센 앞차)와 그 차 번호를 기억한다. */
+  private slipLead(v: Vehicle): number {
+    let best = 0;
+    let index = -1;
+    for (let i = 0; i < this.rivalBodies.length; i++) {
+      const f = slipstreamFrom(v, this.rivalBodies[i]!);
+      if (f > best) {
+        best = f;
+        index = i;
+      }
+    }
+    this.slip = best;
+    this.slipIndex = index;
+    return best;
+  }
+
+  /** 스킬 체인에 기술 하나를 잇고 HUD에 줄을 붙인다. */
+  private addSkill(kind: SkillKind, points: number): void {
+    this.chain.add(kind, points);
+    this.hud.chainLink({ label: SKILL_LABEL[kind], points });
+  }
+
+  /** 니어미스·슬립스트림·추월을 체인에 잇고 니트로 보너스를 준다. 체인 확정·끊김도 여기서. */
+  private updateJuice(dt: number): void {
+    const v = this.vehicle;
+    const session = this.session;
+    const racing = session.phase === 'racing';
+    if (session.phase === 'finished') {
+      // 결승 뒤에는 새 기술·체인 연출을 내지 않는다(결승 연출과 겹치지 않게).
+      this.chain.reset();
+      this.draft.reset();
+      this.nearMisses.length = 0;
+      return;
+    }
+    for (const e of this.nearMisses) {
+      v.nitro = Math.min(1, v.nitro + nearMissNitro(e.gap));
+      this.addSkill('nearMiss', nearMissPoints(e.gap, e.relSpeed));
+      this.hud.nearMiss(e.side, 1 - e.gap / NEAR_MISS.maxGap);
+      this.juiceCount('nearMiss');
+    }
+    this.nearMisses.length = 0;
+    const drafted = this.draft.update(dt, racing ? this.slip : 0);
+    if (drafted > 0) this.addSkill('slipstream', drafted);
+    if (racing) {
+      const es = session.entrants;
+      this.rivalDist.length = 0;
+      for (let i = 1; i < es.length; i++) this.rivalDist.push(es[i]!.progress.distance);
+      this.overtakes.update(dt, es[0]!.progress.distance, this.rivalDist, this.slipIndex, this.slip, this.overtakeEvents);
+      for (const e of this.overtakeEvents) {
+        if (e.kind !== 'gained') continue;
+        // 슬립스트림에서 빠져나와 앞지른 순간: 탄 시간 점수를 먼저 확정해 SLIPSTREAM → SLIPSTREAM PASS 순으로 잇는다.
+        const draft = e.slipstream ? this.draft.end() : 0;
+        if (draft > 0) this.addSkill('slipstream', draft);
+        v.nitro = Math.min(1, v.nitro + overtakeNitro(e.slipstream));
+        this.addSkill(e.slipstream ? 'slipstreamPass' : 'overtake', overtakePoints(e.slipstream));
+        this.hud.overtake(this.rivals.list[e.index]?.spec.model ?? '', e.slipstream);
+        this.juiceCount(e.slipstream ? 'slipstreamPass' : 'overtake');
+      }
+      this.overtakeEvents.length = 0;
+    }
+    // 드리프트하는 동안에는 체인 여유가 멈춘다(따라가기만 하는 슬립스트림은 멈추지 않는다). 크게 부딪히면 끊긴다.
+    this.chain.update(dt, this.drift.active);
+    if (this.crash > CHAIN_BREAK) this.chain.break();
+    this.crash = 0;
+    const ce = this.chain.lastEvent;
+    if (ce) {
+      this.hud.chainEvent(ce);
+      if (ce.kind === 'banked') v.nitro = Math.min(1, v.nitro + chainNitro(ce.multiplier));
+      this.juiceCount(ce.kind);
+    }
+  }
+
+  /** 시험·확인용 세기(window.__apex.juice). */
+  private juiceCount(key: string): void {
+    const g = window as unknown as { __apex?: { juice?: Record<string, number> } };
+    if (!g.__apex) return;
+    const j = (g.__apex.juice ??= {});
+    j[key] = (j[key] ?? 0) + 1;
   }
 
   /** 카메라 위치·수평 전방을 듣는 위치로 삼아 스치는 물체를 찾는다. */

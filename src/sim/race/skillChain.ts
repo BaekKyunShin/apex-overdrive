@@ -36,7 +36,7 @@ export const SKILL_CHAIN: ChainOptions = { window: 4, maxMultiplier: 5 };
 /**
  * 스킬 체인: 니어미스·드리프트·슬립스트림·추월을 여유 시간(4초) 안에 이어 가면 기술 수만큼 배수가 오르고(최대 ×5),
  * 모인 점수 전체에 배수를 곱한다. 여유가 다 지나면 확정, 크게 부딪히면 잃는다.
- * 드리프트·슬립스트림처럼 이어지는 기술을 하는 동안에는 여유가 줄지 않는다.
+ * 드리프트처럼 이어지는 기술을 하는 동안(holding)에는 여유가 줄지 않는다.
  * 프레임마다 update → (충돌이면) break 순으로 부르고 lastEvent를 읽는다.
  */
 export class SkillChain {

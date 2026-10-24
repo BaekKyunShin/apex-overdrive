@@ -43,7 +43,7 @@ export interface ChainHudState {
   multiplier: number;
   /** 다음 기술을 이을 수 있는 남은 여유(1 → 0 = 곧 확정). */
   grace: number;
-  /** 드리프트·슬립스트림처럼 이어지는 기술 중이라 여유가 멈춰 있다. */
+  /** 드리프트처럼 이어지는 기술 중이라 여유가 멈춰 있다. */
   holding: boolean;
 }
 

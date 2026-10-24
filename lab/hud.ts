@@ -420,7 +420,7 @@ async function main(): Promise<void> {
         juiceT = (juiceT + dt) % 10;
         for (const [at, act] of script) if ((prev < at && juiceT >= at) || (juiceT < prev && at <= juiceT)) act();
       }
-      chain.update(dt, drift.active || lab.slip > 0.15);
+      chain.update(dt, drift.active);
       if (chain.lastEvent) hud.chainEvent(chain.lastEvent);
     }
     hud.update({ ...race.state(), drift, chain, slipstream: lab.slip, ...lab.override }, race.markers(), dt || 1 / 60);

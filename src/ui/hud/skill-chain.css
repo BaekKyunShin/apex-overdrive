@@ -180,7 +180,7 @@
   transform-origin: 0 50%;
 }
 
-/* 드리프트·슬립스트림 중에는 여유가 멈춘다: 막대가 숨 쉬듯 은은히 빛난다. */
+/* 드리프트 중에는 여유가 멈춘다: 막대가 숨 쉬듯 은은히 빛난다. */
 .hud-sc.is-holding .hud-sc__grace-fill {
   animation: hud-sc-breathe 0.9s ease-in-out infinite alternate;
 }
