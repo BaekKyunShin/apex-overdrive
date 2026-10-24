@@ -1,0 +1,151 @@
+{
+  "layers": [
+    "hydrant",
+    "hydrant_aged",
+    "bench_arm",
+    "bench_support",
+    "bench_timber",
+    "planter_1",
+    "planter_2",
+    "planter_3",
+    "lamp",
+    "fern",
+    "powder",
+    "paint",
+    "galv",
+    "soil",
+    "sign"
+  ],
+  "models": {
+    "hydrant_a": {
+      "file": "hydrant_a.glb",
+      "tris": 2006,
+      "size": [
+        0.275,
+        0.799,
+        0.318
+      ],
+      "lod1": {
+        "file": "hydrant_a_lod1.glb",
+        "tris": 502
+      }
+    },
+    "hydrant_b": {
+      "file": "hydrant_b.glb",
+      "tris": 2006,
+      "size": [
+        0.275,
+        0.799,
+        0.318
+      ],
+      "lod1": {
+        "file": "hydrant_b_lod1.glb",
+        "tris": 502
+      }
+    },
+    "bench": {
+      "file": "bench.glb",
+      "tris": 2892,
+      "size": [
+        2.452,
+        0.867,
+        0.67
+      ],
+      "lod1": {
+        "file": "bench_lod1.glb",
+        "tris": 1434
+      }
+    },
+    "planter_1": {
+      "file": "planter_1.glb",
+      "tris": 800,
+      "size": [
+        0.913,
+        0.425,
+        0.414
+      ],
+      "lod1": {
+        "file": "planter_1_lod1.glb",
+        "tris": 302
+      }
+    },
+    "planter_2": {
+      "file": "planter_2.glb",
+      "tris": 800,
+      "size": [
+        1.252,
+        0.453,
+        0.467
+      ],
+      "lod1": {
+        "file": "planter_2_lod1.glb",
+        "tris": 324
+      }
+    },
+    "planter_3": {
+      "file": "planter_3.glb",
+      "tris": 1100,
+      "size": [
+        0.914,
+        0.855,
+        0.656
+      ],
+      "lod1": {
+        "file": "planter_3_lod1.glb",
+        "tris": 418
+      }
+    },
+    "lamp": {
+      "file": "lamp.glb",
+      "tris": 2707,
+      "size": [
+        0.704,
+        3.871,
+        0.386
+      ],
+      "lod1": {
+        "file": "lamp_lod1.glb",
+        "tris": 649
+      }
+    },
+    "fern_a": {
+      "file": "fern_a.glb",
+      "tris": 700,
+      "size": [
+        0.552,
+        0.287,
+        0.613
+      ],
+      "lod1": {
+        "file": "fern_a_lod1.glb",
+        "tris": 259
+      }
+    },
+    "fern_b": {
+      "file": "fern_b.glb",
+      "tris": 1300,
+      "size": [
+        0.99,
+        0.428,
+        0.894
+      ],
+      "lod1": {
+        "file": "fern_b_lod1.glb",
+        "tris": 480
+      }
+    },
+    "fern_d": {
+      "file": "fern_d.glb",
+      "tris": 700,
+      "size": [
+        0.573,
+        0.213,
+        0.593
+      ],
+      "lod1": {
+        "file": "fern_d_lod1.glb",
+        "tris": 259
+      }
+    }
+  }
+}
