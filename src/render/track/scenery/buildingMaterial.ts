@@ -465,10 +465,19 @@ vec3 bWarm = mix(vec3(1.0, 0.68, 0.38), vec3(0.7, 0.84, 1.0), step(0.72, fract(b
 vec3 bLight = bWarm * bLit * (0.45 + 1.1 * fract(bH * 13.7)) * 1.7 * (1.0 - fMask) * uWindowLights;
 // 실사 외벽 밤 불빛: 창 칸마다 켜짐/꺼짐을 섞는다(건물마다 켜진 비율이 다름).
 vec2 fCell = floor(fUv * fTile.zw);
+vec2 fIn = fract(fUv * fTile.zw);
+float fR = bHash(fCell * 1.7 + bSeed);
 float fOn = step(bHash(fCell + vec2(bSeed * 57.0, fLayer * 13.0)), smoothstep(0.25, 1.0, uWindowLights) * 0.38 * bOcc);
 // 통유리·사무동 발광은 칸 전체가 빛나므로 어둡고 따뜻하게(사진 발광 지도가 있는 외벽은 그대로).
 vec3 fEmitTint = fLayer < 0.5 ? vec3(0.34, 0.27, 0.19) : fLayer < 1.5 ? vec3(0.45, 0.4, 0.32) : vec3(1.0);
-bLight += fEmit * fEmitTint * fMask * fOn * uWindowLights * (0.35 + 0.65 * fract(bHash(fCell * 1.7 + bSeed) * 9.1)) * 0.9;
+// 켜진 칸 안을 고르게 칠하지 않는다: 위쪽을 덮은 블라인드는 은은하게 비치고, 천장 조명 쪽이 밝고,
+// 가끔 커튼·가구가 세로로 가리며, 칸마다 전등 색온도가 다르다.
+float fBlind = step(1.0 - fract(fR * 5.31) * 0.65, fIn.y);
+float fShade = mix(1.0, 0.3, fBlind) * mix(0.72, 1.0, fIn.y);
+fShade *= 1.0 - 0.6 * step(0.6, fract(fR * 3.7)) * step(abs(fIn.x - fract(fR * 11.3)), 0.17);
+float fK = fract(fR * 7.31);
+vec3 fTemp = fK < 0.6 ? vec3(1.0, 0.8, 0.56) : fK < 0.85 ? vec3(0.96, 0.92, 0.84) : vec3(0.8, 0.9, 1.0);
+bLight += fEmit * fEmitTint * fTemp * fShade * fMask * fOn * uWindowLights * (0.35 + 0.65 * fract(fR * 9.1)) * 0.9;
 `;
 
 const ROUGHNESS = /* glsl */ `
