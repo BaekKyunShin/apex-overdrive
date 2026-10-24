@@ -8,7 +8,6 @@ import {
   DoubleSide,
   Float32BufferAttribute,
   Group,
-  IcosahedronGeometry,
   InstancedMesh,
   Matrix4,
   Mesh,
@@ -19,7 +18,7 @@ import {
   Vector3,
   type Material,
 } from 'three';
-import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Conditions } from '../../../data/conditions';
 import { CITY_OVERPASS } from '../../../data/tracks/city';
 import type { TrackDef } from '../../../data/tracks/types';
@@ -28,6 +27,7 @@ import type { QualitySettings } from '../../core/quality';
 import { buildTerrainGeometry, buildWater, createPavementMaterial } from '../terrain';
 import { buildingInstances, createBuildingMaterial } from './buildingMaterial';
 import { planCity, type CityPlan, type LampSpot } from './cityPlan';
+import { buildStreetTrees } from './trees';
 
 export interface Scenery {
   group: Group;
@@ -43,7 +43,6 @@ const m4 = new Matrix4();
 const q = new Quaternion();
 const v = new Vector3();
 const sc = new Vector3();
-const SHOW_SIMPLE_TREES = false;
 const UP = new Vector3(0, 1, 0);
 
 function placed(geo: BufferGeometry, x: number, y: number, z: number, yaw: number): BufferGeometry {
@@ -240,35 +239,11 @@ export function buildCityScenery(track: Track, def: TrackDef, quality: QualitySe
     add(heads, false, false);
   }
 
-  // 가로수: 단순 도형 나무는 실사 장면에서 장난감처럼 보여 끈다(실사 나무 모델로 바꿀 때까지).
-  if (plan.trees.length && SHOW_SIMPLE_TREES) {
-    const trunkMat = new MeshStandardMaterial({ color: 0x4a3626, roughness: 0.9 });
-    const leafMat = new MeshStandardMaterial({ color: 0xffffff, roughness: 0.85 });
-    materials.push(trunkMat, leafMat);
-    const crown = mergeVertices(new IcosahedronGeometry(2.3, 2).deleteAttribute('normal').deleteAttribute('uv'));
-    const cp = crown.getAttribute('position');
-    for (let i = 0; i < cp.count; i++) {
-      const k = 1 + 0.18 * Math.sin(cp.getX(i) * 3.1 + cp.getZ(i) * 2.3) * Math.cos(cp.getY(i) * 2.7);
-      cp.setXYZ(i, cp.getX(i) * k, cp.getY(i) * k * 0.9, cp.getZ(i) * k);
-    }
-    crown.computeVertexNormals();
-    crown.translate(0, 5.2, 0);
-    const trunk = new CylinderGeometry(0.16, 0.26, 3.6, 7).translate(0, 1.8, 0);
-    const trunks = new InstancedMesh(trunk, trunkMat, plan.trees.length);
-    const crowns = new InstancedMesh(crown, leafMat, plan.trees.length);
-    const leaf = new Color();
-    plan.trees.forEach((t, i) => {
-      q.setFromAxisAngle(UP, t.x * 0.37);
-      m4.compose(v.set(t.x, t.y, t.z), q, sc.set(t.scale, t.scale, t.scale));
-      trunks.setMatrixAt(i, m4);
-      crowns.setMatrixAt(i, m4);
-      leaf.setHSL(0.27 + 0.06 * Math.sin(t.z), 0.45, 0.2 + 0.06 * Math.cos(t.x));
-      crowns.setColorAt(i, leaf);
-    });
-    trunks.computeBoundingSphere();
-    crowns.computeBoundingSphere();
-    add(trunks);
-    add(crowns);
+  // 가로수: 실사 나무(Poly Haven)를 시점별로 구운 사진 판(임포스터). 인스턴싱 한 번 + 그림자 한 번.
+  if (plan.trees.length) {
+    const trees = buildStreetTrees(plan.trees);
+    materials.push(...trees.materials);
+    add(trees.mesh, true, true);
   }
 
   // 고가도로: 상판 + 난간 + 교각 + 상판 조명

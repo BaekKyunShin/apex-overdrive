@@ -1,0 +1,28 @@
+{
+  "views": 16,
+  "cols": 4,
+  "rows": 8,
+  "frame": 512,
+  "species": [
+    {
+      "key": "syringa",
+      "id": "tree_small_02",
+      "scale": 1.85,
+      "size": 6.105526169266257,
+      "bottom": -0.12211052338532515,
+      "height": 4.532637119293213,
+      "radius": 2.9353491198395467,
+      "row": 0
+    },
+    {
+      "key": "jacaranda",
+      "id": "jacaranda_tree",
+      "scale": 0.42,
+      "size": 27.226362502522115,
+      "bottom": -0.5445272500504423,
+      "height": 19.3222599029541,
+      "radius": 13.089597356981786,
+      "row": 4
+    }
+  ]
+}
