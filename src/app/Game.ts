@@ -2,7 +2,8 @@ import { Group, Object3D, PerspectiveCamera, Scene, SpotLight, Timer, Vector3, t
 import { AudioEngine, EngineVoice, RoadVoice } from '../audio/AudioEngine';
 import { PassBySounds, wallJoints, type PassByListener, type WhooshShape } from '../audio/passBy';
 import { DriftVoice } from '../audio/driftVoice';
-import { damp, smoothstep } from '../core/math';
+import { launchCue } from '../audio/launchCue';
+import { clamp, damp, smoothstep } from '../core/math';
 import { CARS } from '../data/cars';
 import { resolveConditions, type Conditions, type TimeOfDay, type Weather } from '../data/conditions';
 import { trackById, TRACKS } from '../data/tracks';
@@ -10,6 +11,7 @@ import type { TrackDef } from '../data/tracks/types';
 import { KeyboardInput } from '../input/keyboard';
 import { DEFAULT_STEERING } from '../input/steeringFilter';
 import { ChaseCamera, DEFAULT_CHASE } from '../render/camera/chase';
+import { finishPose, introPose, newPose, type CamPose, type CarPose, type StartLine } from '../render/camera/cinematic';
 import { buildCar } from '../render/car/buildCar';
 import { modelFitFor, upgradeCarView } from '../render/car/carModels';
 import { CarView, type Pose } from '../render/car/carView';
@@ -21,7 +23,10 @@ import { Precipitation } from '../render/weather/precipitation';
 import { AirStreaks } from '../render/fx/airStreaks';
 import { CarFx } from '../render/fx/carFx';
 import { buildTrackScene, type TrackScene } from '../render/track/trackScene';
+import { buildGantryLights, panelOnScreen, type GantryLights } from '../render/track/scenery/gantryLights';
+import { gantryFrame } from '../render/track/scenery/venueLayout';
 import { AiDriver } from '../sim/ai/driver';
+import { purePursuitSteer } from '../sim/ai/purePursuit';
 import { buildRacingLine, type RacingLine } from '../sim/ai/racingLine';
 import { createContact, resolveCarPair, resolveWalls } from '../sim/collision/collision';
 import { DriftScore } from '../sim/race/drift';
@@ -32,12 +37,15 @@ import { buildTrack, type Track } from '../sim/track/track';
 import { calibrate } from '../sim/vehicle/calibrate';
 import { FULL_ASSISTS, NO_ASSISTS, emptyInput, type Assists, type CarSpec } from '../sim/vehicle/types';
 import { Vehicle } from '../sim/vehicle/vehicle';
+import { CinemaOverlay } from '../ui/hud/Cinema';
+import { ControlsHint } from '../ui/hud/ControlsHint';
 import { formatLapTime } from '../ui/hud/format';
 import { Hud, type HudState, type MinimapMarker, type ResultRow, type SectorColor, type StandingRow } from '../ui/hud/Hud';
 import { DebugOverlay } from './DebugOverlay';
 import { FixedStepper } from './fixedStep';
 import type { LaunchParams } from './launchParams';
 import { Rivals, rivalSpecs } from './Rivals';
+import { Showtime, cooldownPedals, hintVisible, showOptionsFor, type ShowEvent } from './showtime';
 import { comfortFromQuery, SPEED_FEEL, SpeedFeel } from './speedFeel';
 import { openTuningPanel } from './TuningPanel';
 
@@ -81,6 +89,23 @@ const WEATHER_LABEL: Record<Weather, string> = { clear: '맑음', rain: '비', f
 
 type CameraMode = 'chase' | 'far' | 'hood';
 
+/**
+ * 결승 뒤 플레이어 차를 세우는 자동 운전: 왼쪽(피트 벽 쪽, m)으로 비켜 서며 멈춘다(페달은 showtime.ts cooldownPedals).
+ * 결승 회전 카메라가 이쪽에서만 돌아 뒤따라오는 차들이 카메라를 가리지 않는다.
+ */
+const COOLDOWN_LATERAL = 4.5;
+
+/** 출발 신호(GO)·결승 통과 순간 화면 번쩍임 색(따뜻한 흰색 배수). */
+const FLASH_TINT = [1, 0.96, 0.88] as const;
+
+/** 출발선 가운데 노면 점과 진행 방향(시네마틱 드론 경로 기준). */
+function startLineOf(track: Track, startS: number): StartLine {
+  const n = track.count;
+  const i = ((Math.round(startS / track.spacing) % n) + n) % n;
+  const h = Math.hypot(track.tx[i]!, track.tz[i]!) || 1;
+  return { x: track.px[i]!, y: track.py[i]!, z: track.pz[i]!, fx: track.tx[i]! / h, fz: track.tz[i]! / h };
+}
+
 /** 주행 장면: 트랙 하나(도심 서킷 기본), 차 한 대, 추적 카메라, 시간대·날씨. */
 export class Game {
   private readonly scene = new Scene();
@@ -119,7 +144,29 @@ export class Game {
   private wrongWayShown = false;
   private standingsTimer = 0;
   private readonly sectorColors: SectorColor[] = [null, null, null];
-  private resultsShown = false;
+  /** 레이스 연출 단계: 출발 전 시네마틱 → 카운트다운 → 경주 → 결승 슬로모션 → 결과표. */
+  private readonly show: Showtime;
+  /** 레터박스·타이틀 카드·결승 자막·색종이. */
+  private readonly cinema: CinemaOverlay;
+  /** 아래 가운데 키캡 조작 안내(첫 레이스·H). */
+  private readonly hint: ControlsHint;
+  /** 출발 게이트의 3D 신호등(도심 서킷만). */
+  private gantryLights?: GantryLights;
+  private readonly startLine: StartLine;
+  private readonly camPose: CamPose = newPose();
+  private readonly chasePose: CamPose = newPose();
+  private readonly showCar: CarPose = { x: 0, y: 0, z: 0, yaw: 0 };
+  private readonly ndc = new Vector3();
+  /** 시네마틱을 시작한 시각(그보다 먼저 눌린 키 = 출발 버튼은 건너뛰기로 치지 않는다). */
+  private introStamp = 0;
+  /** 카운트다운까지 간 레이스 수(첫 레이스에만 조작 안내). */
+  private racesStarted = 0;
+  private hintFirst = true;
+  private hintManual: boolean | null = null;
+  /** 결승 뒤: 플레이어 대신 차를 천천히 세운다. */
+  private cooldown = false;
+  private finishFlash = 0;
+  private shownPhase = '';
   private readonly raceSeed: number;
   private laps: number;
   private rivalCount: number;
@@ -139,7 +186,6 @@ export class Game {
     gLong: 0, gLat: 0, drifting: false, driftAngleDeg: 0, lap: 1, totalLaps: 3, lapTimeMs: 0,
   };
   private readonly markers: MinimapMarker[] = [];
-  private helpEl?: HTMLDivElement;
   private readonly debug: DebugOverlay;
   private readonly timer = new Timer();
   private readonly contact = createContact();
@@ -213,11 +259,20 @@ export class Game {
     this.hudState.totalLaps = this.laps;
     this.rivals = new Rivals(this.scene, this.track, this.line);
     this.debug = new DebugOverlay(uiRoot, params.debug);
-    this.addHelp(uiRoot);
+    this.hint = new ControlsHint(uiRoot);
+    this.cinema = new CinemaOverlay(uiRoot);
+    this.show = new Showtime(showOptionsFor(params));
+    this.startLine = startLineOf(this.track, this.def.startS);
+    if (this.def.theme === 'city') {
+      this.gantryLights = buildGantryLights(gantryFrame(this.track, this.def.startS));
+      this.scene.add(this.gantryLights.group);
+    }
+    this.listenShowKeys();
 
     this.applyConditions(false);
     this.spawnCar(CARS[this.carIndex]!);
     this.startRace();
+    this.beginShow(true);
 
     this.timer.connect(document);
     window.addEventListener('resize', () => this.resize());
@@ -293,8 +348,6 @@ export class Game {
     this.drift.total = 0;
     this.sectorColors.fill(null);
     this.wrongWayShown = false;
-    this.resultsShown = false;
-    this.hud.hideResults();
     this.savePrev();
     this.rivals.savePrev();
     this.chase.snap(this.cameraTarget());
@@ -316,7 +369,14 @@ export class Game {
     rows.sort((a, b) => (a.timeMs ?? Infinity) - (b.timeMs ?? Infinity));
     rows.forEach((r, i) => (r.position = i + 1));
     const me = rows.find((r) => r.isPlayer)!;
-    this.hud.showResults(rows, `FINISH  P${me.position}`);
+    this.cinema.hideFinish();
+    // 결과표만 남기고 주행 HUD는 걷는다(연출을 끈 시험 모드에서도 같은 화면).
+    this.hud.setCinema(true);
+    this.hud.showResults(rows, 'RACE RESULT', {
+      position: me.position,
+      total: rows.length,
+      subtitle: `${this.def.name.ko} · ${this.laps}랩 · ${TIME_LABEL[this.time]} · ${WEATHER_LABEL[this.weather]}`,
+    });
     const player = session.entrants[0]!;
     this.onRaceFinished?.({
       position: me.position,
@@ -330,29 +390,159 @@ export class Game {
     });
   }
 
-  private addHelp(uiRoot: HTMLElement): void {
-    const help = document.createElement('div');
-    help.style.cssText =
-      'position:absolute;left:50%;top:14px;transform:translateX(-50%);font-size:12px;line-height:1.65;color:rgba(255,255,255,.8);' +
-      'background:rgba(5,7,11,.5);padding:8px 16px;border-bottom:2px solid var(--accent);pointer-events:none;backdrop-filter:blur(6px);' +
-      'text-align:center;white-space:nowrap;border-radius:2px';
-    help.innerHTML =
-      'W/↑ 가속 · S/↓ 브레이크·후진 · A D/← → 조향 · Space 핸드브레이크 · Shift 니트로 · R 트랙 복귀<br>' +
-      'C 카메라 · [ ] 차량 변경 · T 주행 보조 · 1 낮 2 노을 3 밤 · 4 맑음 5 비 6 안개 7 눈 · H 안내 숨기기';
-    uiRoot.appendChild(help);
-    this.helpEl = help;
-    // 처음 몇 초만 보여 주고 숨긴다(H로 다시 보기).
-    help.style.transition = 'opacity .6s';
-    window.setTimeout(() => {
-      if (!help.hidden) help.style.opacity = '0';
-      window.setTimeout(() => {
-        help.hidden = true;
-        help.style.opacity = '';
-      }, 700);
-    }, 9000);
+  /** 시네마틱 건너뛰기(아무 키·클릭)와 조작 안내 켜고 끄기(H). */
+  private listenShowKeys(): void {
+    const skip = (e: Event): void => {
+      if (this.mode !== 'race' || this.paused || this.show.phase !== 'intro') return;
+      const k = e as KeyboardEvent;
+      // 출발 버튼을 누른 그 입력, 꾹 누른 키의 반복, 일시정지 키는 건너뛰기로 치지 않는다.
+      if (e.timeStamp <= this.introStamp || k.repeat || k.code === 'Escape') return;
+      this.show.skip();
+    };
+    window.addEventListener('keydown', skip);
+    window.addEventListener('pointerdown', skip);
     window.addEventListener('keydown', (e) => {
-      if (e.code === 'KeyH' && this.helpEl) this.helpEl.hidden = !this.helpEl.hidden;
+      if (e.code !== 'KeyH' || e.repeat || this.mode !== 'race' || this.show.phase === 'intro') return;
+      this.hintManual = !this.hint.visible;
     });
+  }
+
+  /** 새 레이스 연출 시작. withIntro = false(다시 하기)면 시네마틱 없이 검은 화면에서 열리며 바로 카운트다운. */
+  private beginShow(withIntro: boolean): void {
+    const phase = this.show.begin(withIntro);
+    this.introStamp = performance.now();
+    this.hintFirst = this.racesStarted === 0;
+    this.hintManual = null;
+    this.cooldown = false;
+    this.finishFlash = 0;
+    this.cinema.clear();
+    this.cinema.setTitle({
+      name: this.def.name.en,
+      nameKo: this.def.name.ko,
+      lengthKm: this.track.length / 1000,
+      laps: this.laps,
+      cars: 1 + this.rivalCount,
+      timeOfDay: this.time,
+      weather: this.weather,
+    });
+    this.hud.setCinema(false);
+    this.hud.hideResults();
+    this.hud.resetStart();
+    this.hud.setVisible(phase !== 'intro');
+    this.gantryLights?.set(0);
+  }
+
+  private onShowEvent(e: ShowEvent): void {
+    switch (e) {
+      case 'introEnd':
+        this.hud.setVisible(true);
+        break;
+      case 'go':
+        this.racesStarted++;
+        // 엔진 굉음 강조(소리 접점: 소리는 첫 입력 뒤에 켜진다).
+        if (this.audio) launchCue(this.audio);
+        break;
+      case 'finish':
+        this.onFinishLine();
+        break;
+      case 'results':
+        this.showResults();
+        break;
+    }
+  }
+
+  /** 결승선 통과: 차를 천천히 세우고, 연출을 켰으면 주행 HUD를 걷고 순위 자막(상위 3위는 축하)을 띄운다. */
+  private onFinishLine(): void {
+    this.cooldown = true;
+    if (this.show.camera !== 'finish') return;
+    this.finishFlash = 0.16;
+    this.hud.setCinema(true);
+    const me = this.session.entrants[0]!;
+    const pos = this.session.positionOf('player');
+    const best = me.progress.bestLapMs;
+    this.cinema.showFinish(pos, this.session.entrants.length, formatLapTime(me.finishedAtMs), best === undefined ? undefined : formatLapTime(best));
+    if (pos <= 3) this.cinema.celebrate(pos);
+  }
+
+  /** 결승 뒤 자동 운전: 피트 벽 쪽으로 비켜 서며 부드럽게 세운다(플레이어 입력 대신). */
+  private coolDownInput(): void {
+    const v = this.vehicle;
+    const i = this.input;
+    const sp = Math.abs(v.speed);
+    const pedals = cooldownPedals(sp);
+    i.steerMode = 'direct';
+    i.steer = purePursuitSteer(v, this.track, clamp(8 + sp * 0.45, 10, 36), COOLDOWN_LATERAL);
+    i.throttle = pedals.throttle;
+    i.brake = pedals.brake;
+    i.handbrake = pedals.handbrake;
+    i.nitro = false;
+  }
+
+  /** 시네마틱·결승 회전 카메라가 평소 카메라를 덮어쓴다. 평소에는 GO 순간 카메라 밀림만 더한다. */
+  private applyShowCamera(push: number): void {
+    const cam = this.camera;
+    const mode = this.show.camera;
+    if (mode === null) {
+      if (push > 0) {
+        cam.translateZ(push * (this.cameraMode === 'hood' ? 0.25 : 1));
+        cam.updateMatrixWorld();
+      }
+      return;
+    }
+    const root = this.carView.model.root;
+    const car = this.showCar;
+    car.x = root.position.x;
+    car.y = root.position.y;
+    car.z = root.position.z;
+    car.yaw = this.vehicle.yaw;
+    let p: CamPose;
+    if (mode === 'intro') {
+      // 끝 자세 = 방금 적용한 평소 카메라(끝나는 순간 튀지 않는다).
+      const c = this.chasePose;
+      const e = cam.matrixWorld.elements;
+      c.position.x = cam.position.x;
+      c.position.y = cam.position.y;
+      c.position.z = cam.position.z;
+      c.look.x = cam.position.x - e[8]! * 10;
+      c.look.y = cam.position.y - e[9]! * 10;
+      c.look.z = cam.position.z - e[10]! * 10;
+      c.fov = cam.fov;
+      c.roll = this.cameraMode === 'hood' ? 0 : (this.cameraMode === 'far' ? this.far : this.chase).roll;
+      p = introPose(this.show.t, this.startLine, car, c, this.camPose);
+    } else {
+      p = finishPose(this.show.finishT, car, this.camPose);
+    }
+    cam.position.set(p.position.x, p.position.y, p.position.z);
+    cam.lookAt(p.look.x, p.look.y, p.look.z);
+    if (p.roll !== 0) cam.rotateZ(p.roll);
+    cam.fov = p.fov;
+    cam.updateProjectionMatrix();
+    cam.updateMatrixWorld();
+  }
+
+  /** 3D 출발 신호등이 화면 안에 충분히 크게 보이는지(그러면 HUD 신호등은 숨긴다). */
+  private gantryInView(): boolean {
+    const g = this.gantryLights;
+    if (!g) return false;
+    const cam = this.camera;
+    const dx = cam.position.x - g.center.x;
+    const dz = cam.position.z - g.center.z;
+    // 판은 그리드 쪽(진행 반대 방향)을 본다: 출발선을 지나면 뒷면.
+    if (dx * this.startLine.fx + dz * this.startLine.fz > -1) return false;
+    const dist = cam.position.distanceTo(g.center);
+    const px = (g.width / dist) * (window.innerHeight / (2 * Math.tan((cam.fov * Math.PI) / 360)));
+    return panelOnScreen(this.ndc.copy(g.center).project(cam), px);
+  }
+
+  /** 레터박스·타이틀·검은 화면·조작 안내를 연출 단계에 맞춘다. */
+  private updateShowScreen(): void {
+    const s = this.show;
+    this.cinema.update({ letterbox: s.letterbox, title: s.title, fade: s.fade, skippable: s.phase === 'intro' });
+    this.hint.setVisible(hintVisible({ first: this.hintFirst, phase: s.phase, sinceGo: s.phase === 'race' ? s.t : 0, manual: this.hintManual }));
+    if (s.phase !== this.shownPhase) {
+      this.shownPhase = s.phase;
+      document.documentElement.dataset.phase = s.phase;
+    }
   }
 
   private flash(text: string): void {
@@ -395,9 +585,8 @@ export class Game {
 
   private handleKeys(): void {
     const kb = this.keyboard;
-    if (kb.wasPressed('reset') && this.session.phase === 'finished') {
-      this.startRace();
-    } else if (kb.wasPressed('reset')) {
+    // 트랙 복귀는 경주 중에만(결과표의 R 다시 하기는 메뉴가 받는다. 출발 전·결승 연출 중에는 무시).
+    if (kb.wasPressed('reset') && this.show.phase === 'race') {
       const v = this.vehicle;
       v.placeAt(this.track, v.q.s, 0);
       v.nitro = 1;
@@ -445,7 +634,9 @@ export class Game {
     this.paused = false;
     this.hud.setVisible(false);
     this.hud.hideResults();
-    if (this.helpEl) this.helpEl.hidden = true;
+    this.hud.setCinema(false);
+    this.cinema.clear();
+    this.hint.setVisible(false);
   }
 
   /** 차고 미리보기: 고른 차·색으로 바꿔 보여 준다(메뉴 상태 유지). */
@@ -477,16 +668,17 @@ export class Game {
     }
     this.mode = 'race';
     this.paused = false;
-    this.hud.setVisible(true);
     this.startRace();
+    // 메뉴에서 출발: 출발 전 시네마틱부터.
+    this.beginShow(true);
   }
 
-  /** 같은 설정으로 다시 시작(결과 화면·일시정지에서). */
+  /** 같은 설정으로 다시 시작(결과 화면·일시정지에서): 시네마틱 없이 바로 카운트다운. */
   restartRace(): void {
     this.mode = 'race';
     this.paused = false;
-    this.hud.setVisible(true);
     this.startRace();
+    this.beginShow(false);
   }
 
   get inMenu(): boolean {
@@ -502,6 +694,8 @@ export class Game {
     this.paused = p;
     if (p) this.audio?.suspend();
     else this.audio?.resume();
+    // 일시정지 화면이 조작 안내 전체를 보여 주므로 HUD 쪽 한 줄은 숨긴다(다시 달리면 원래 규칙대로).
+    if (p) this.hint.setVisible(false);
   }
 
   /** 메뉴 배경: 물리는 멈추고 차 주위를 천천히 도는 카메라로 그린다. */
@@ -551,10 +745,10 @@ export class Game {
 
   private frame(time: number): void {
     this.timer.update(time);
-    const dt = Math.min(this.timer.getDelta(), 0.1) * this.timeScale;
+    const real = Math.min(this.timer.getDelta(), 0.1) * this.timeScale;
     if (this.mode === 'menu') {
       this.keyboard.endFrame();
-      this.menuFrame(dt);
+      this.menuFrame(real);
       return;
     }
     if (this.paused) {
@@ -563,6 +757,8 @@ export class Game {
       this.pipeline.render(0);
       return;
     }
+    // 결승 슬로모션: 물리·세션·효과는 느리게(dt), 연출 카메라·화면·HUD는 실제 시간(real)으로.
+    const dt = real * this.show.simScale;
     this.keyboard.readDriver(this.input);
     this.handleKeys();
 
@@ -579,7 +775,8 @@ export class Game {
       if (racing) {
         // 슬립스트림: 앞차 뒤에 붙으면 공기저항이 줄고 니트로가 조금씩 찬다.
         const slip = slipstreamFactor(v, all);
-        if (this.autoDriver) this.autoDriver.update(STEP, all, this.input);
+        if (this.cooldown) this.coolDownInput();
+        else if (this.autoDriver) this.autoDriver.update(STEP, all, this.input);
         v.step(STEP, this.input, { ...env, dragScale: 1 - 0.3 * slip });
         v.nitro = Math.min(1, v.nitro + slip * STEP * 0.04);
         this.rivals.step(STEP, all, this.conditions.grip, (rv) => 1 - 0.3 * slipstreamFactor(rv, all));
@@ -624,11 +821,18 @@ export class Game {
     // 고속 바람 떨림(시속 150km부터) + 노면 진동 + 니트로 켜는 순간 반동
     target.shake = this.shake + rumble * Math.min(1, Math.abs(v.speed) / 25) * 0.6 + smoothstep(40, 80, Math.abs(v.speed)) * 0.22 + feel.shake;
     target.fovKick = feel.fov;
+    // GO 펀치: 화각 킥·흔들림(카메라 밀림은 applyShowCamera에서).
+    const punch = this.show.punch();
+    target.fovKick += punch.fov;
+    target.shake += punch.shake;
     this.chase.update(dt, target);
     this.far.update(dt, target);
     this.applyCamera(target);
+    this.applyShowCamera(punch.push);
+    // 연출 카메라(시네마틱·결승 회전)에서는 추적 카메라용 속도 효과를 끈다.
+    const calm = this.show.camera === null ? 1 : 0;
     this.updatePassBy(dt);
-    this.air.update(dt, this.camera, feel.air);
+    this.air.update(dt, this.camera, feel.air * calm);
     if (feel.boostStarted) this.audio?.boost();
 
     const root = this.carView.model.root;
@@ -643,25 +847,29 @@ export class Game {
     // 속도감: 방사형 블러·색수차·속도선·카메라 모션 블러·속도 비네트(세기 표는 speedFeel.ts).
     const fx = this.pipeline.speed;
     if (fx) {
-      fx.strength = feel.radial;
-      fx.aberration = feel.aberration;
-      fx.lines = feel.lines;
+      fx.strength = feel.radial * calm;
+      fx.aberration = feel.aberration * calm;
+      fx.lines = feel.lines * calm;
     }
     const blur = this.pipeline.motionBlur;
     if (blur) {
-      blur.strength = feel.motionBlur;
+      blur.strength = feel.motionBlur * calm;
       this.blurBodies.length = 0;
       this.blurBodies.push(root);
       for (const r of this.rivals.list) this.blurBodies.push(r.view.model.root);
       blur.setBodies(this.blurBodies);
     }
-    this.pipeline.finish.speedVignette = feel.vignette;
-    this.pipeline.finish.speedDesaturate = feel.desaturate;
-    this.pipeline.finish.setFlash(this.env.flash * 0.35, this.env.flash * 0.38, this.env.flash * 0.45);
+    this.pipeline.finish.speedVignette = feel.vignette * calm;
+    this.pipeline.finish.speedDesaturate = feel.desaturate * calm;
+    // 번개 + GO·결승 통과 순간의 짧은 번쩍임.
+    const flash = punch.flash + this.finishFlash;
+    this.finishFlash = Math.max(0, this.finishFlash - real * 0.6);
+    this.pipeline.finish.setFlash(this.env.flash * 0.35 + flash * FLASH_TINT[0], this.env.flash * 0.38 + flash * FLASH_TINT[1], this.env.flash * 0.45 + flash * FLASH_TINT[2]);
 
-    this.pipeline.render(dt);
+    this.pipeline.render(real);
     const session = this.session;
-    session.update(dt);
+    // 시네마틱 동안은 신호등 카운트다운을 시작하지 않는다.
+    if (this.show.clockRunning) session.update(dt);
     const pp = session.entrants[0]!.progress;
     if (pp.lapDone && session.phase === 'racing') this.hud.notify(pp.lapsDone === this.laps - 1 ? 'FINAL LAP' : `LAP ${pp.lapsDone}  ${formatLapTime(pp.lastLapMs)}`, 'info');
     if (pp.newBest && pp.lapsDone > 1) this.hud.notify('NEW BEST LAP', 'record');
@@ -675,11 +883,12 @@ export class Game {
     if (this.audio && !this.driftVoice) this.driftVoice = new DriftVoice(this.audio);
     this.driftVoice?.update(v.bodySlipAngle, v.speed, !v.airborne);
     if (banked > 0) this.driftVoice?.chime(banked);
-    if (session.phase === 'finished' && !this.resultsShown) {
-      this.resultsShown = true;
-      this.showResults();
-    }
-    this.hud.setStart(session.lightsOn, session.phase === 'countdown', dt);
+    // 연출 단계(시네마틱 끝·GO·결승·결과표)와 출발 신호등(3D 갠트리 + 작은 HUD 알약).
+    for (const ev of this.show.update(real, session.phase)) this.onShowEvent(ev);
+    const counting = session.phase === 'countdown' && this.show.phase === 'grid';
+    this.hud.setStart(session.lightsOn, counting, real, counting && this.gantryInView());
+    this.gantryLights?.set(counting ? session.lightsOn : 0);
+    this.updateShowScreen();
     // 섹터 색: 보라 = 전체 최고, 초록 = 내 최고, 노랑 = 느림. 새 랩 첫 섹터에서 나머지는 지운다.
     if (pp.sectorDone >= 0) {
       const k = pp.sectorDone;
@@ -731,7 +940,7 @@ export class Game {
       m.z = r.vehicle.z;
       m.yaw = r.vehicle.yaw;
     });
-    this.hud.update(st, this.markers, dt);
+    this.hud.update(st, this.markers, real);
     this.debug.setExtra(`s ${v.q.s.toFixed(0)}m  lat ${v.q.lateral.toFixed(1)}  slip ${(v.bodySlipAngle * 57.3).toFixed(0)}°  ${this.time}/${this.weather}`);
     this.debug.update(dt, this.renderer);
     const info = this.renderer.info.render;
