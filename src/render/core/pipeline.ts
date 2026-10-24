@@ -1,13 +1,16 @@
 import { N8AOPostPass } from 'n8ao';
 import { BloomEffect, EffectComposer, EffectPass, RenderPass } from 'postprocessing';
-import { HalfFloatType, NoToneMapping, PCFShadowMap, SRGBColorSpace, WebGLRenderer, type Camera, type Scene } from 'three';
+import { HalfFloatType, NoToneMapping, PCFShadowMap, SRGBColorSpace, WebGLRenderer, type Camera, type PerspectiveCamera, type Scene } from 'three';
 import { FinishEffect, type ToneMode } from './finishEffect';
+import { MotionBlurPass } from './motionBlur';
 import type { QualitySettings } from './quality';
 import { SpeedEffect } from './speedEffect';
 
 export interface PipelineOptions {
   /** 낮은 품질이나 비교 테스트에서 속도 효과를 아예 빼고 만든다. */
   speedEffect?: boolean;
+  /** 카메라 모션 블러(깊이 버퍼 필요). 기본: 품질 낮음이 아니면 켠다. */
+  motionBlur?: boolean;
   toneMode?: ToneMode;
   /** 픽셀 읽기(테스트·스크린샷)용. */
   preserveDrawingBuffer?: boolean;
@@ -15,7 +18,7 @@ export interface PipelineOptions {
 
 /**
  * 렌더러 + 후처리 합성기. 효과 목록은 만들 때 고정하고 세기만 바꾼다(셰이더 재컴파일 방지).
- * 순서: 장면(HDR, MSAA) → [속도 블러 → 블룸 → 마무리(톤매핑·색 보정)] 한 패스.
+ * 순서: 장면(HDR, MSAA) → AO → 카메라 모션 블러(속도 날 때만 그림) → [속도 블러 → 블룸 → 마무리(톤매핑·색 보정)] 한 패스.
  */
 export class RenderPipeline {
   readonly renderer: WebGLRenderer;
@@ -25,6 +28,8 @@ export class RenderPipeline {
   readonly finish: FinishEffect;
   /** 앰비언트 오클루전(품질 낮음에서는 없음). */
   readonly ao?: N8AOPostPass;
+  /** 카메라 모션 블러(품질 낮음에서는 없음). 세기 0이면 그리지 않는다. */
+  readonly motionBlur?: MotionBlurPass;
   private readonly renderPass: RenderPass;
   private quality: QualitySettings;
 
@@ -66,6 +71,12 @@ export class RenderPipeline {
       ao.setQualityMode(quality.level === 'high' ? 'Medium' : 'Low');
       this.composer.addPass(ao);
       this.ao = ao;
+    }
+    const perspective = (camera as PerspectiveCamera).isPerspectiveCamera === true;
+    if ((opts.motionBlur ?? quality.level !== 'low') && perspective) {
+      // 블룸·톤매핑 전 선형 HDR에서 번지게 해야 밝은 불빛이 자연스럽게 끌린다.
+      this.motionBlur = new MotionBlurPass(camera as PerspectiveCamera);
+      this.composer.addPass(this.motionBlur);
     }
     this.composer.addPass(new EffectPass(camera, ...effects));
   }
