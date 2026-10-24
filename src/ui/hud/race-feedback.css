@@ -1,0 +1,211 @@
+/* ── 순위 배지: 순위가 바뀌는 순간 판이 번쩍인다(오르면 초록, 내리면 빨강) ── */
+.hud-pos__flash {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--sector-green);
+  box-shadow: 0 0 calc(30 * var(--u)) rgba(47, 224, 122, 0.6);
+  opacity: 0;
+  transform: skewX(var(--hud-slant));
+}
+
+.hud-pos[data-trend='down'] .hud-pos__flash {
+  background: var(--accent);
+  box-shadow: 0 0 calc(30 * var(--u)) rgba(255, 42, 60, 0.6);
+}
+
+/* ── 추월 팝업: 순위 배지 왼쪽으로 미끄러져 나오는 태그 + 앞지른 차 이름 ── */
+.hud-ot {
+  position: absolute;
+  top: 50%;
+  right: calc(100% + 16 * var(--u));
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: calc(6 * var(--u));
+  translate: 0 -50%;
+  white-space: nowrap;
+  will-change: transform, opacity;
+}
+
+.hud-ot__tag {
+  position: relative;
+  isolation: isolate;
+  padding: calc(6 * var(--u)) calc(18 * var(--u)) calc(7 * var(--u));
+  font-size: calc(24 * var(--u));
+  font-style: italic;
+  font-weight: 800;
+  font-stretch: 90%;
+  letter-spacing: 0.14em;
+  color: #052010;
+}
+
+.hud-ot__tag::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(100deg, #19c060, var(--sector-green) 45%, #8dffbf 70%, var(--sector-green));
+  box-shadow: 0 0 calc(26 * var(--u)) rgba(47, 224, 122, 0.55);
+  transform: skewX(var(--hud-slant));
+}
+
+.hud-ot.is-slip .hud-ot__tag {
+  color: #031820;
+}
+
+.hud-ot.is-slip .hud-ot__tag::before {
+  background: linear-gradient(100deg, #1a8fff, var(--data) 45%, #c9f9ff 70%, var(--data));
+  box-shadow: 0 0 calc(26 * var(--u)) rgba(52, 224, 255, 0.6);
+}
+
+.hud-ot__name {
+  padding-right: calc(6 * var(--u));
+  font-size: max(9px, calc(13 * var(--u)));
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.7);
+}
+
+/* ── 슬립스트림 표시: 계기 왼쪽 위(드리프트 태그 위). 흐르는 화살표 + 세기 막대 ── */
+.hud-ss {
+  position: absolute;
+  right: calc(360 * var(--u));
+  bottom: calc(232 * var(--u));
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  gap: calc(10 * var(--u));
+  padding: calc(6 * var(--u)) calc(18 * var(--u)) calc(9 * var(--u)) calc(14 * var(--u));
+  white-space: nowrap;
+  opacity: 0;
+  transform: translateX(calc(14 * var(--u)));
+  transition:
+    opacity 0.18s,
+    transform 0.22s cubic-bezier(0.2, 0.9, 0.25, 1);
+}
+
+.hud-ss::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--hud-glass);
+  border: 1px solid rgba(52, 224, 255, 0.35);
+  box-shadow:
+    var(--hud-shadow),
+    0 0 calc(20 * var(--u)) rgba(52, 224, 255, 0.25);
+  backdrop-filter: var(--hud-blur);
+  transform: skewX(var(--hud-slant));
+}
+
+.hud-ss.is-on {
+  opacity: 1;
+  transform: none;
+}
+
+.hud-ss__chev {
+  display: flex;
+  gap: calc(2 * var(--u));
+}
+
+.hud-ss__chev i {
+  width: calc(9 * var(--u));
+  height: calc(14 * var(--u));
+  background: var(--data);
+  clip-path: polygon(0 0, 45% 0, 100% 50%, 45% 100%, 0 100%, 55% 50%);
+  opacity: 0.25;
+}
+
+.hud-ss.is-on .hud-ss__chev i {
+  animation: hud-ss-flow 0.6s linear infinite;
+}
+
+.hud-ss.is-on .hud-ss__chev i:nth-child(2) {
+  animation-delay: 0.1s;
+}
+
+.hud-ss.is-on .hud-ss__chev i:nth-child(3) {
+  animation-delay: 0.2s;
+}
+
+@keyframes hud-ss-flow {
+  0%,
+  100% {
+    opacity: 0.25;
+  }
+
+  35% {
+    opacity: 1;
+    filter: drop-shadow(0 0 4px rgba(52, 224, 255, 0.9));
+  }
+}
+
+.hud-ss__label {
+  font-size: max(9px, calc(13 * var(--u)));
+  font-style: italic;
+  font-weight: 800;
+  letter-spacing: 0.2em;
+  color: var(--data);
+  text-shadow: 0 0 calc(12 * var(--u)) rgba(52, 224, 255, 0.55);
+}
+
+.hud-ss__bar {
+  position: absolute;
+  left: calc(14 * var(--u));
+  right: calc(12 * var(--u));
+  bottom: calc(3 * var(--u));
+  height: calc(3 * var(--u));
+  overflow: hidden;
+  background: rgba(52, 224, 255, 0.15);
+  transform: skewX(var(--hud-slant));
+}
+
+.hud-ss__fill {
+  position: absolute;
+  inset: 0;
+  background: var(--data);
+  box-shadow: 0 0 calc(8 * var(--u)) rgba(52, 224, 255, 0.8);
+  transform-origin: 0 50%;
+  transition: transform 0.12s;
+}
+
+/* ── 니어미스: 스친 쪽 화면 가장자리에 바람 띠가 번쩍인다(다른 판보다 아래) ── */
+.hud-edge {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: calc(320 * var(--u));
+  opacity: 0;
+  -webkit-mask-image: linear-gradient(180deg, transparent 14%, #000 36%, #000 66%, transparent 90%);
+  mask-image: linear-gradient(180deg, transparent 14%, #000 36%, #000 66%, transparent 90%);
+}
+
+.hud-edge.is-left {
+  left: 0;
+  background:
+    repeating-linear-gradient(180deg, transparent 0 calc(9 * var(--u)), rgba(255, 255, 255, 0.22) calc(9 * var(--u)) calc(10 * var(--u))),
+    linear-gradient(90deg, rgba(205, 240, 255, 0.62), rgba(120, 215, 255, 0.2) 38%, transparent);
+  transform-origin: 0 50%;
+}
+
+.hud-edge.is-right {
+  right: 0;
+  background:
+    repeating-linear-gradient(180deg, transparent 0 calc(9 * var(--u)), rgba(255, 255, 255, 0.22) calc(9 * var(--u)) calc(10 * var(--u))),
+    linear-gradient(270deg, rgba(205, 240, 255, 0.62), rgba(120, 215, 255, 0.2) 38%, transparent);
+  transform-origin: 100% 50%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hud-ss {
+    transition: none;
+  }
+
+  .hud-ss.is-on .hud-ss__chev i {
+    animation: none;
+    opacity: 0.8;
+  }
+}

@@ -1,8 +1,10 @@
-import { h } from './dom';
+import { ClassSlot, TextSlot, h } from './dom';
 
 export type SectorColor = 'purple' | 'green' | 'yellow' | null;
 
 export interface StandingRow {
+  /** 차를 구별하는 값(같은 차종이 여럿이어도 줄을 따라가게). 없으면 이름과 순서로 대신한다. */
+  id?: string;
   position: number;
   name: string;
   /** 선두와의 시간 차(ms). 선두는 0, 모르면 없음. */
@@ -10,11 +12,26 @@ export interface StandingRow {
   isPlayer: boolean;
 }
 
-/** 왼쪽 순위표(선두와의 시간 차) + 이번 랩 섹터 색(보라 = 전체 최고, 초록 = 내 최고, 노랑 = 느림). */
+interface RowView {
+  el: HTMLDivElement;
+  pos: TextSlot;
+  name: TextSlot;
+  gap: TextSlot;
+  player: ClassSlot;
+}
+
+/** 줄이 미끄러지는 시간(ms). */
+const SLIDE_MS = 420;
+
+/**
+ * 왼쪽 순위표(선두와의 시간 차) + 이번 랩 섹터 색(보라 = 전체 최고, 초록 = 내 최고, 노랑 = 느림).
+ * 순위가 바뀌면 줄 요소를 그대로 옮기며 미끄러지게 하고(FLIP), 내 줄이 오르면 초록·내리면 빨강으로 번쩍인다.
+ */
 export class Standings {
   private readonly list: HTMLElement;
   private readonly sectors: HTMLElement[] = [];
-  private shown = '';
+  private readonly views = new Map<string, RowView>();
+  private order: string[] = [];
   private shownSectors = '';
 
   constructor(parent: HTMLElement) {
@@ -24,19 +41,32 @@ export class Standings {
     this.list = h('div', 'hud-stand__list', root);
   }
 
-  update(rows: readonly StandingRow[], sectors: readonly SectorColor[]): void {
-    const key = rows.map((r) => `${r.position}|${r.name}|${r.gapMs === undefined ? '' : Math.round(r.gapMs / 100)}|${r.isPlayer ? 1 : 0}`).join(';');
-    if (key !== this.shown) {
-      this.shown = key;
-      this.list.replaceChildren();
-      for (const r of rows) {
-        const row = h('div', `hud-stand__row${r.isPlayer ? ' is-player' : ''}`, this.list);
-        h('span', 'hud-stand__pos hud-num', row, String(r.position));
-        h('span', 'hud-stand__name', row, r.name);
-        const gap = r.position === 1 ? 'LEADER' : r.gapMs === undefined ? '' : `+${(r.gapMs / 1000).toFixed(1)}`;
-        h('span', 'hud-stand__gap hud-num', row, gap);
-      }
+  private view(id: string): RowView {
+    let v = this.views.get(id);
+    if (!v) {
+      const el = h('div', 'hud-stand__row');
+      v = {
+        el,
+        pos: new TextSlot(h('span', 'hud-stand__pos hud-num', el)),
+        name: new TextSlot(h('span', 'hud-stand__name', el)),
+        gap: new TextSlot(h('span', 'hud-stand__gap hud-num', el)),
+        player: new ClassSlot(el, 'is-player'),
+      };
+      this.views.set(id, v);
     }
+    return v;
+  }
+
+  update(rows: readonly StandingRow[], sectors: readonly SectorColor[]): void {
+    const ids = rows.map((r, i) => r.id ?? `${r.name}#${i}`);
+    rows.forEach((r, i) => {
+      const v = this.view(ids[i]!);
+      v.pos.set(String(r.position));
+      v.name.set(r.name);
+      v.gap.set(r.position === 1 ? 'LEADER' : r.gapMs === undefined ? '' : `+${(r.gapMs / 1000).toFixed(1)}`);
+      v.player.set(r.isPlayer);
+    });
+    if (ids.length !== this.order.length || ids.some((id, i) => id !== this.order[i])) this.reorder(ids, rows);
     const sk = sectors.join(',');
     if (sk !== this.shownSectors) {
       this.shownSectors = sk;
@@ -44,5 +74,39 @@ export class Standings {
         el.className = `hud-stand__sector${sectors[i] ? ` is-${sectors[i]}` : ''}`;
       });
     }
+  }
+
+  private reorder(ids: readonly string[], rows: readonly StandingRow[]): void {
+    const before = new Map(this.order.map((id, i) => [id, i]));
+    const keep = new Set(ids);
+    for (const [id, v] of this.views) {
+      if (keep.has(id)) continue;
+      v.el.remove();
+      this.views.delete(id);
+    }
+    // 필요한 자리만 옮긴다(이미 제자리인 줄은 건드리지 않음).
+    ids.forEach((id, i) => {
+      const el = this.views.get(id)!.el;
+      if (this.list.children[i] !== el) this.list.insertBefore(el, this.list.children[i] ?? null);
+    });
+    this.order = [...ids];
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    ids.forEach((id, i) => {
+      const was = before.get(id);
+      if (was === undefined || was === i) return;
+      const el = this.views.get(id)!.el;
+      const trend = i < was ? 'up' : 'down';
+      el.dataset.trend = trend;
+      if (still) return;
+      // 예전 자리(줄 높이 × 칸 수)에서 새 자리로 미끄러진다.
+      el.animate([{ transform: `translateY(${(was - i) * 100}%)` }, { transform: 'translateY(0)' }], {
+        duration: SLIDE_MS,
+        easing: 'cubic-bezier(.2,.9,.25,1)',
+      });
+      if (rows[i]!.isPlayer) {
+        const flash = trend === 'up' ? 'rgba(47, 224, 122, 0.6)' : 'rgba(255, 42, 60, 0.75)';
+        el.animate([{ backgroundColor: flash }, { backgroundColor: 'rgba(255, 42, 60, 0.28)' }], { duration: 900, easing: 'ease-out' });
+      }
+    });
   }
 }

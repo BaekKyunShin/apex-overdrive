@@ -54,6 +54,7 @@ function tickPath(ticks: readonly DialTick[], inner: number): string {
 export class SpeedCluster {
   private readonly speedLead: TextSlot;
   private readonly speedValue: TextSlot;
+  private readonly gearEl: HTMLDivElement;
   private readonly gear: TextSlot;
   private readonly shiftCue: ClassSlot;
   private readonly fill: AttrSlot;
@@ -82,6 +83,7 @@ export class SpeedCluster {
   private limiterHold = 0;
   private gLat = 0;
   private gLong = 0;
+  private lastGear = 0;
 
   constructor(parent: HTMLElement) {
     const id = ++uid;
@@ -159,6 +161,7 @@ export class SpeedCluster {
     this.speedValue = new TextSlot(h('span', 'hud-speed__value', speed));
     h('div', 'hud-speed__unit hud-k', disc, 'KM/H');
     const gear = h('div', 'hud-gear hud-num', disc);
+    this.gearEl = gear;
     this.gear = new TextSlot(gear);
     this.shiftCue = new ClassSlot(gear, 'is-shift');
 
@@ -197,6 +200,22 @@ export class SpeedCluster {
     );
   }
 
+  /** 올려 변속한 순간: 기어 칸이 튀어 오르며 하얗게, rpm 아크가 함께 번쩍인다. */
+  private shiftFlash(): void {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    this.gearEl.animate(
+      [
+        { transform: 'scale(1.34)', filter: 'brightness(2.3) drop-shadow(0 0 8px rgba(255, 255, 255, 0.9))' },
+        { transform: 'scale(1)', filter: 'brightness(1) drop-shadow(0 0 0 rgba(255, 255, 255, 0))' },
+      ],
+      { duration: 320, easing: 'cubic-bezier(.2,.9,.25,1)' },
+    );
+    this.fillPath.animate(
+      [{ filter: 'drop-shadow(0 0 9px rgba(255, 255, 255, 1)) brightness(1.7)' }, { filter: 'drop-shadow(0 0 3px rgba(255, 255, 255, 0.3)) brightness(1)' }],
+      { duration: 340, easing: 'ease-out' },
+    );
+  }
+
   private rebuildDial(s: HudState): void {
     const scale = tachScale(s.idleRpm, s.redlineRpm);
     const ticks = s.electric ? powerTicks() : tachTicks(scale);
@@ -230,6 +249,8 @@ export class SpeedCluster {
     this.speedLead.set(digits.lead);
     this.speedValue.set(digits.value);
     this.gear.set(gearLabel(s.gear, s.electric));
+    if (!s.electric && this.lastGear >= 1 && s.gear > this.lastGear) this.shiftFlash();
+    this.lastGear = s.gear;
 
     const f = s.electric ? powerFraction(s.rpm, s.redlineRpm) : rpmFraction(s.rpm, tachScale(s.idleRpm, s.redlineRpm));
     this.fill.set(`${n1(f * 1000)} 1000`);
