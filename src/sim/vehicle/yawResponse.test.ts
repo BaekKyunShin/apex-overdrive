@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CARS } from '../../data/cars';
 import { buildTrack } from '../track/track';
-import { calibrate } from './calibrate';
+import { calibrate, gameTargets } from './calibrate';
 import { FULL_ASSISTS, emptyInput } from './types';
 import { Vehicle } from './vehicle';
 
@@ -61,7 +61,7 @@ describe('키보드 조향 응답', () => {
       expect(overshoot(car.id, 180)).toBeLessThan(0.35);
     });
     it(`${car.id}: 안정성 보조가 있어도 키를 꾹 누르면 목표 횡G의 90% 이상을 낸다`, () => {
-      expect(heldLatG(car.id, 120)).toBeGreaterThan(car.targets.lateralG * 0.9);
+      expect(heldLatG(car.id, 120)).toBeGreaterThan(gameTargets(car).lateralG * 0.9);
     });
   }
 });

@@ -96,3 +96,23 @@ describe('ChaseCamera 거리 유지', () => {
     expect(extra).toBeLessThan(1.3);
   });
 });
+
+describe('상용 레이싱 게임 같은 속도감', () => {
+  it('시속 250km에서는 정지 때보다 시야각이 25° 이상 넓다', () => {
+    const cam = new ChaseCamera(DEFAULT_CHASE);
+    settle(cam, target({ speed: 0 }), 1);
+    const still = cam.fov;
+    const v = 250 / 3.6;
+    settle(cam, target({ speed: v, vz: v }), 3);
+    expect(cam.fov - still).toBeGreaterThan(25);
+  });
+
+  it('빨라질수록 카메라가 조금 다가붙는다(시야각 확대와 함께 배경이 쏟아지는 느낌)', () => {
+    expect(DEFAULT_CHASE.distancePerSpeed).toBeLessThan(0);
+    expect(DEFAULT_CHASE.distance + DEFAULT_CHASE.distancePerSpeed * 70).toBeGreaterThan(4.5);
+  });
+
+  it('코너에서 원심력 방향으로 화면이 더 기운다(1g에 1.5° 이상)', () => {
+    expect(DEFAULT_CHASE.rollPerG).toBeGreaterThan((1.5 * Math.PI) / 180);
+  });
+});

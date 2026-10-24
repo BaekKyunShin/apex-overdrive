@@ -451,7 +451,8 @@ export class Game {
     this.roadVoice?.update(v.airborne ? 0 : skid, v.airborne ? 0 : rumble, v.speed);
     this.shake = damp(this.shake, 0, 3.5, dt);
     const target = this.cameraTarget();
-    target.shake = this.shake + rumble * Math.min(1, Math.abs(v.speed) / 25) * 0.6;
+    // 고속 바람 떨림(시속 150km부터) + 노면 진동
+    target.shake = this.shake + rumble * Math.min(1, Math.abs(v.speed) / 25) * 0.6 + smoothstep(40, 80, Math.abs(v.speed)) * 0.22;
     this.chase.update(dt, target);
     this.far.update(dt, target);
     this.applyCamera(target);
@@ -470,9 +471,10 @@ export class Game {
     const nitro = v.nitroActive ? 1 : 0;
     const fx = this.pipeline.speed;
     if (fx) {
-      fx.strength = smoothstep(28, 90, speed) * 0.5 + nitro * 0.35;
-      fx.aberration = smoothstep(40, 95, speed) * 0.45 + nitro * 0.45;
-      fx.lines = smoothstep(55, 100, speed) * 0.45 + nitro * 0.6;
+      // 상용 게임처럼 시속 70km부터 서서히, 200km 넘으면 확실하게.
+      fx.strength = smoothstep(20, 75, speed) * 0.65 + nitro * 0.35;
+      fx.aberration = smoothstep(30, 80, speed) * 0.5 + nitro * 0.45;
+      fx.lines = smoothstep(38, 80, speed) * 0.6 + nitro * 0.6;
     }
     this.pipeline.finish.setFlash(this.env.flash * 0.35, this.env.flash * 0.38, this.env.flash * 0.45);
 

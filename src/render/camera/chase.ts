@@ -26,24 +26,28 @@ export interface ChaseConfig {
   accelPull: number;
 }
 
+/**
+ * 상용 레이싱 게임식 추적 카메라: 속도가 오르면 시야각을 크게 넓히면서 카메라는 조금 다가붙어(돌리 줌)
+ * 배경이 쏟아지는 느낌을 주고, 코너에서는 원심력 쪽으로 기울고, 가속하면 뒤로 밀린다.
+ */
 export const DEFAULT_CHASE: ChaseConfig = {
-  distance: 5.8,
-  height: 1.75,
-  lookHeight: 0.98,
+  distance: 5.6,
+  height: 1.7,
+  lookHeight: 1.0,
   lookAhead: 5,
-  distancePerSpeed: 0.018,
-  fovBase: 60,
-  fovMax: 74,
-  fovSpeed: 85,
-  nitroKick: 6,
+  distancePerSpeed: -0.008,
+  fovBase: 62,
+  fovMax: 92,
+  fovSpeed: 72,
+  nitroKick: 8,
   posLambda: 10,
   heightLambda: 6,
-  yawLambda: 7,
+  yawLambda: 8,
   velocityBlend: 0.45,
-  lateralShift: 0.45,
-  rollPerG: 0.02,
+  lateralShift: 0.5,
+  rollPerG: 0.032,
   shakeAmount: 0.06,
-  accelPull: 0.1,
+  accelPull: 0.12,
 };
 
 export interface CameraTarget {

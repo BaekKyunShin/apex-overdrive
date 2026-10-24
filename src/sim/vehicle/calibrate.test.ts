@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CARS } from '../../data/cars';
-import { calibrate, measureBrakeDistance, measureTopSpeed, measureZeroTo100, steadyStateLateralG, statBars } from './calibrate';
+import { GAME_BRAKE, GAME_GRIP, calibrate, gameTargets, measureBrakeDistance, measureTopSpeed, measureZeroTo100, steadyStateLateralG, statBars } from './calibrate';
 
 describe('calibrate', () => {
   for (const spec of CARS) {
@@ -17,17 +17,29 @@ describe('calibrate', () => {
         expect(Math.abs(v / spec.targets.topSpeedKmh - 1)).toBeLessThan(0.03);
       });
 
-      it('stops from 100 km/h within 5% of the target distance', () => {
+      it('stops from 100 km/h within 5% of the game target distance', () => {
         const d = measureBrakeDistance(params);
-        expect(Math.abs(d / spec.targets.brake100m - 1)).toBeLessThan(0.05);
+        expect(Math.abs(d / gameTargets(spec).brake100m - 1)).toBeLessThan(0.05);
       });
 
-      it('holds the target lateral g on the skidpad (steady state)', () => {
+      it('holds the game target lateral g on the skidpad (steady state)', () => {
         const g = steadyStateLateralG(params);
-        expect(Math.abs(g / spec.targets.lateralG - 1)).toBeLessThan(0.05);
+        expect(Math.abs(g / gameTargets(spec).lateralG - 1)).toBeLessThan(0.05);
       });
     });
   }
+});
+
+describe('게임 접지력(상용 레이싱 게임처럼)', () => {
+  it('코너 접지력은 실차의 1.3배, 제동거리는 0.8배로 잡고 차종 간 순서는 그대로', () => {
+    expect(GAME_GRIP).toBeCloseTo(1.3);
+    expect(GAME_BRAKE).toBeCloseTo(0.8);
+    for (const spec of CARS) {
+      expect(gameTargets(spec).lateralG).toBeCloseTo(spec.targets.lateralG * 1.3, 6);
+      expect(gameTargets(spec).brake100m).toBeCloseTo(spec.targets.brake100m * 0.8, 6);
+      expect(gameTargets(spec).topSpeedKmh).toBe(spec.targets.topSpeedKmh);
+    }
+  });
 });
 
 describe('statBars', () => {

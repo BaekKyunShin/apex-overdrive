@@ -207,7 +207,7 @@ export const CARS: readonly CarSpec[] = [
     shiftTime: 0.08,
     targets: { topSpeedKmh: 410, zeroTo100: 2.5, lateralG: 1.12, brake100m: 33 },
     aero: { downforce200: 600, frontShare: 0.4 },
-    handling: { steerLockDeg: 29, tireB: 24, rearGrip: 1.03, rollFront: 0.6, awdFrontShare: 0.4 },
+    handling: { steerLockDeg: 29, tireB: 24, rearGrip: 1.03, rollFront: 0.55, awdFrontShare: 0.33 },
   },
 ];
 

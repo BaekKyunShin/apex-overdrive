@@ -13,13 +13,14 @@ export interface SteeringConfig {
   minLockFraction: number;
 }
 
+/** 상용 레이싱 게임처럼 빠르게 꺾이고(저속 0.14초, 고속 0.28초) 더 빨리 돌아온다(0.09초). */
 export const DEFAULT_STEERING: SteeringConfig = {
-  rateIn: 4.5,
-  rateInFast: 1.7,
-  rateOut: 6.5,
+  rateIn: 7,
+  rateInFast: 3.6,
+  rateOut: 11,
   speedLow: 8,
   speedHigh: 60,
-  minLockFraction: 0.18,
+  minLockFraction: 0.22,
 };
 
 /** 키보드의 0/1 조향을 사람 손처럼 점진적으로 바꾼다. value: -1(왼쪽)~+1(오른쪽). */
@@ -54,6 +55,6 @@ export class SteeringFilter {
 
 /** 속도에 따라 쓸 수 있는 조향각 비율(1 = 최대 조향). */
 export function steerLockFraction(speed: number, cfg: SteeringConfig): number {
-  const v = Math.abs(speed) / 18;
+  const v = Math.abs(speed) / 24;
   return Math.max(cfg.minLockFraction, 1 / (1 + Math.pow(v, 1.5)));
 }

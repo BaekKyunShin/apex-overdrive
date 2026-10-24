@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { CARS } from '../../data/cars';
 import { purePursuitSteer } from '../ai/purePursuit';
 import { buildTrack } from '../track/track';
-import { SKIDPAD_RADIUS, calibrate } from './calibrate';
+import { SKIDPAD_RADIUS, calibrate, gameTargets } from './calibrate';
 import { emptyInput, type Assists } from './types';
 import { Vehicle } from './vehicle';
 
@@ -43,14 +43,14 @@ describe('dynamic skidpad', () => {
   for (const spec of CARS) {
     it(`${spec.id} holds about its target lateral g`, () => {
       let lo = 10;
-      let hi = 45;
+      let hi = 55;
       for (let i = 0; i < 12; i++) {
         const mid = (lo + hi) / 2;
         if (holds(spec, mid)) lo = mid;
         else hi = mid;
       }
       const g = (lo * lo) / SKIDPAD_RADIUS / 9.81;
-      expect(Math.abs(g / spec.targets.lateralG - 1)).toBeLessThan(0.08);
+      expect(Math.abs(g / gameTargets(spec).lateralG - 1)).toBeLessThan(0.08);
     });
   }
 });

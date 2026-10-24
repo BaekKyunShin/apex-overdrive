@@ -87,6 +87,16 @@ export function steadyStateLateralG(p: VehicleParams, radius = SKIDPAD_RADIUS): 
   return ay / GRAVITY;
 }
 
+/** 상용 아케이드 레이싱처럼 코너 접지력은 실차보다 높게, 제동거리는 짧게(차종 간 차이·순서는 그대로). */
+export const GAME_GRIP = 1.3;
+export const GAME_BRAKE = 0.8;
+
+/** 시뮬레이션이 맞추는 게임 목표 성능(실차 기반 스펙 × 게임 배수). */
+export function gameTargets(spec: CarSpec): CarSpec['targets'] {
+  const t = spec.targets;
+  return { ...t, lateralG: t.lateralG * GAME_GRIP, brake100m: t.brake100m * GAME_BRAKE };
+}
+
 function bisect(lo: number, hi: number, iterations: number, tooHigh: (x: number) => boolean): number {
   let a = lo;
   let b = hi;
@@ -120,9 +130,9 @@ export function calibrate(spec: CarSpec): VehicleParams {
   const hit = cache.get(spec.id);
   if (hit) return structuredClone(hit);
   const p = deriveParams(spec);
-  const t = spec.targets;
+  const t = gameTargets(spec);
 
-  p.muLat = bisect(0.5, 2.5, 30, (mu) => steadyStateLateralG({ ...p, muLat: mu }) > t.lateralG);
+  p.muLat = bisect(0.5, 3.2, 30, (mu) => steadyStateLateralG({ ...p, muLat: mu }) > t.lateralG);
   p.latEfficiency = steadyStateLateralG(p) / p.muLat;
 
   const baseTorque = p.peakTorque;
@@ -136,7 +146,7 @@ export function calibrate(spec: CarSpec): VehicleParams {
   p.peakTorque = baseTorque * scale;
   fitDrag(p);
 
-  p.muLong = bisect(0.5, 2.5, 26, (mu) => measureBrakeDistance({ ...p, muLong: mu }) < t.brake100m);
+  p.muLong = bisect(0.5, 3.2, 26, (mu) => measureBrakeDistance({ ...p, muLong: mu }) < t.brake100m);
 
   cache.set(spec.id, structuredClone(p));
   return p;

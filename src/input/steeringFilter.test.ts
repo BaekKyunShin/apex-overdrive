@@ -66,3 +66,20 @@ describe('steerLockFraction', () => {
     expect(high).toBeGreaterThanOrEqual(DEFAULT_STEERING.minLockFraction);
   });
 });
+
+describe('상용 레이싱 게임 같은 키보드 조향', () => {
+  it('저속에서는 0.16초, 시속 150km에서도 0.3초 안에 끝까지 꺾인다', () => {
+    expect(timeToReach(new SteeringFilter(DEFAULT_STEERING), 1, 1, 5)).toBeLessThan(0.16);
+    expect(timeToReach(new SteeringFilter(DEFAULT_STEERING), 1, 1, 150 / 3.6)).toBeLessThan(0.3);
+  });
+
+  it('키를 떼면 0.1초 안에 가운데로 돌아온다', () => {
+    const f = new SteeringFilter(DEFAULT_STEERING);
+    f.value = 1;
+    expect(timeToReach(f, 0, 0, 30)).toBeLessThan(0.1);
+  });
+
+  it('시속 150km에서도 조향 범위를 넉넉히 남긴다(최대의 25% 이상)', () => {
+    expect(steerLockFraction(150 / 3.6, DEFAULT_STEERING)).toBeGreaterThanOrEqual(0.25);
+  });
+});
