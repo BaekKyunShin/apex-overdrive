@@ -39,6 +39,11 @@ export class AudioEngine {
     this.noise = noiseBuffer(this.ctx, 2);
   }
 
+  /** 일시정지 동안 소리를 멈춘다. */
+  suspend(): void {
+    if (this.ctx.state === 'running') void this.ctx.suspend();
+  }
+
   resume(): void {
     if (this.ctx.state !== 'running') void this.ctx.resume();
   }

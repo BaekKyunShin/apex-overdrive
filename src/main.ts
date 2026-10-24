@@ -1,9 +1,9 @@
 import './ui/styles/fonts';
 import './ui/styles/global.css';
-import { Game } from './app/Game';
+import { App } from './app/App';
 import { parseLaunchParams } from './app/launchParams';
 
 const canvas = document.querySelector<HTMLCanvasElement>('#game-canvas')!;
 const uiRoot = document.querySelector<HTMLDivElement>('#ui-root')!;
-const game = new Game(canvas, uiRoot, parseLaunchParams(location.search));
-game.start();
+const app = new App(canvas, uiRoot, parseLaunchParams(location.search), location.search);
+app.start();

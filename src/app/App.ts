@@ -1,0 +1,56 @@
+import { SaveStore, browserStorage } from '../save/store';
+import { Menu } from '../ui/menu/Menu';
+import { Game } from './Game';
+import type { LaunchParams } from './launchParams';
+
+/** URL에 레이스 옵션이 있으면(시험·개발) 메뉴를 건너뛰고 바로 달린다. */
+export function skipsMenu(params: LaunchParams, search: string): boolean {
+  if (params.autostart || params.autopilot) return true;
+  const q = new URLSearchParams(search);
+  return ['car', 'tod', 'weather', 'laps', 'ai', 'track', 'timescale', 'devmodel'].some((k) => q.has(k));
+}
+
+/**
+ * 앱: 저장소 → 게임(3D) → 메뉴. 메뉴에서 고른 설정으로 레이스를 시작하고, 완주하면 기록을 저장한다.
+ */
+export class App {
+  readonly game: Game;
+  readonly menu: Menu;
+  readonly save: SaveStore;
+
+  constructor(canvas: HTMLCanvasElement, uiRoot: HTMLElement, params: LaunchParams, search: string) {
+    this.save = new SaveStore(browserStorage());
+    const last = this.save.data.last;
+    const direct = skipsMenu(params, search);
+    // 메뉴로 시작할 때는 마지막으로 고른 차·시간대·날씨로 배경을 띄운다.
+    const launch: LaunchParams = direct
+      ? params
+      : { ...params, car: last.carId, timeOfDay: last.timeOfDay, weather: last.weather, laps: last.laps, opponents: last.opponents };
+    this.game = new Game(canvas, uiRoot, launch);
+    this.menu = new Menu(uiRoot, this.save, {
+      preview: (carId, paint) => this.game.previewCar(carId, paint),
+      start: () => {
+        const l = this.save.data.last;
+        this.game.beginRace({ carId: l.carId, paint: l.paint, timeOfDay: l.timeOfDay, weather: l.weather, laps: l.laps, opponents: l.opponents });
+      },
+      restart: () => this.game.restartRace(),
+      backToMenu: () => this.game.showMenu(),
+      resume: () => this.game.setPaused(false),
+      canPause: () => this.game.racing,
+      pause: () => this.game.setPaused(true),
+    });
+    this.game.onRaceFinished = (r) => {
+      if (r.bestLapMs !== undefined) this.save.recordLap(r.trackId, r.bestLapMs, { carId: r.carId, timeOfDay: r.timeOfDay, weather: r.weather });
+      this.save.recordRace({ position: r.position, distanceM: r.distanceM });
+      this.menu.show('results');
+    };
+    if (!direct) {
+      this.game.showMenu();
+      this.menu.show('title');
+    }
+  }
+
+  start(): void {
+    this.game.start();
+  }
+}

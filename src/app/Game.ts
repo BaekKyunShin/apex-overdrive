@@ -38,6 +38,28 @@ import { Rivals, rivalSpecs } from './Rivals';
 import { openTuningPanel } from './TuningPanel';
 
 const STEP = 1 / 120;
+
+/** 완주 요약(저장·결과 화면용). */
+export interface RaceSummary {
+  position: number;
+  totalCars: number;
+  bestLapMs?: number;
+  distanceM: number;
+  carId: string;
+  timeOfDay: TimeOfDay;
+  weather: Weather;
+  trackId: string;
+}
+
+/** 메뉴에서 고른 레이스 설정. */
+export interface RaceSetup {
+  carId: string;
+  paint?: number;
+  timeOfDay: TimeOfDay;
+  weather: Weather;
+  laps: number;
+  opponents: number;
+}
 /** AI 상대 수와 플레이어 출발 칸(0부터, 5번째). */
 const RIVAL_COUNT = 7;
 const PLAYER_GRID = 4;
@@ -92,8 +114,15 @@ export class Game {
   private readonly sectorColors: SectorColor[] = [null, null, null];
   private resultsShown = false;
   private readonly raceSeed: number;
-  private readonly laps: number;
-  private readonly rivalCount: number;
+  private laps: number;
+  private rivalCount: number;
+  /** menu: 메뉴 뒤 배경(차 주위를 도는 카메라, 레이스 정지), race: 주행. */
+  private mode: 'menu' | 'race' = 'race';
+  private paused = false;
+  private orbit = 0;
+  private paint?: number;
+  /** 플레이어가 완주했을 때(결과표가 뜬 뒤) 한 번 부른다. */
+  onRaceFinished?: (r: RaceSummary) => void;
   private readonly timeScale: number;
   private readonly autopilot: boolean;
   private readonly devModel: boolean;
@@ -208,10 +237,10 @@ export class Game {
       this.engineVoice?.dispose();
       this.engineVoice = new EngineVoice(this.audio, spec);
     }
-    const model = buildCar(spec);
+    const model = buildCar(spec, this.paint);
     this.scene.add(model.root);
     this.carView = new CarView(model);
-    void upgradeCarView(this.carView, this.scene, spec, modelFitFor(spec, this.devModel));
+    void upgradeCarView(this.carView, this.scene, spec, modelFitFor(spec, this.devModel), this.paint);
     this.savePrev();
     this.chase.snap(this.cameraTarget());
     this.far.snap(this.cameraTarget());
@@ -267,6 +296,17 @@ export class Game {
     rows.forEach((r, i) => (r.position = i + 1));
     const me = rows.find((r) => r.isPlayer)!;
     this.hud.showResults(rows, `FINISH  P${me.position}`);
+    const player = session.entrants[0]!;
+    this.onRaceFinished?.({
+      position: me.position,
+      totalCars: rows.length,
+      bestLapMs: player.progress.bestLapMs,
+      distanceM: Math.max(0, player.progress.distance),
+      carId: CARS[this.carIndex]!.id,
+      timeOfDay: this.time,
+      weather: this.weather,
+      trackId: this.def.id,
+    });
   }
 
   private addHelp(uiRoot: HTMLElement): void {
@@ -377,6 +417,93 @@ export class Game {
     this.engineVoice = new EngineVoice(this.audio, CARS[this.carIndex]!);
   }
 
+  /** 메뉴 화면 뒤 배경으로: 레이스를 멈추고 HUD를 숨기고 카메라가 차 주위를 돈다. */
+  showMenu(): void {
+    this.mode = 'menu';
+    this.paused = false;
+    this.hud.setVisible(false);
+    this.hud.hideResults();
+    if (this.helpEl) this.helpEl.hidden = true;
+  }
+
+  /** 차고 미리보기: 고른 차·색으로 바꿔 보여 준다(메뉴 상태 유지). */
+  previewCar(carId: string, paint?: number): void {
+    const i = CARS.findIndex((c) => c.id === carId);
+    if (i < 0) return;
+    if (i === this.carIndex && paint === this.paint) return;
+    this.carIndex = i;
+    this.paint = paint;
+    this.spawnCar(CARS[i]!);
+    this.startRace();
+  }
+
+  /** 메뉴에서 고른 설정을 적용하고 신호등부터 레이스를 시작한다. */
+  beginRace(setup: RaceSetup): void {
+    this.laps = setup.laps;
+    this.rivalCount = setup.opponents;
+    this.hudState.totalLaps = setup.laps;
+    if (setup.timeOfDay !== this.time || setup.weather !== this.weather) {
+      this.time = setup.timeOfDay;
+      this.weather = setup.weather;
+      this.applyConditions(false);
+    }
+    const i = CARS.findIndex((c) => c.id === setup.carId);
+    if (i >= 0 && (i !== this.carIndex || setup.paint !== this.paint)) {
+      this.carIndex = i;
+      this.paint = setup.paint;
+      this.spawnCar(CARS[i]!);
+    }
+    this.mode = 'race';
+    this.paused = false;
+    this.hud.setVisible(true);
+    this.startRace();
+  }
+
+  /** 같은 설정으로 다시 시작(결과 화면·일시정지에서). */
+  restartRace(): void {
+    this.mode = 'race';
+    this.paused = false;
+    this.hud.setVisible(true);
+    this.startRace();
+  }
+
+  get inMenu(): boolean {
+    return this.mode === 'menu';
+  }
+
+  /** 레이스 중이고 아직 끝나지 않았는지(일시정지 가능). */
+  get racing(): boolean {
+    return this.mode === 'race' && this.session.phase !== 'finished';
+  }
+
+  setPaused(p: boolean): void {
+    this.paused = p;
+    if (p) this.audio?.suspend();
+    else this.audio?.resume();
+  }
+
+  /** 메뉴 배경: 물리는 멈추고 차 주위를 천천히 도는 카메라로 그린다. */
+  private menuFrame(dt: number): void {
+    this.orbit += dt * 0.18;
+    const root = this.carView.model.root;
+    const cam = this.camera;
+    const r = 6.2;
+    cam.position.set(root.position.x + Math.sin(this.orbit) * r, root.position.y + 1.35, root.position.z + Math.cos(this.orbit) * r);
+    cam.lookAt(root.position.x, root.position.y + 0.55, root.position.z);
+    cam.fov = 42;
+    cam.updateProjectionMatrix();
+    cam.updateMatrixWorld();
+    this.carView.headlights = this.conditions.headlights ? 1 : 0;
+    this.carView.update(this.vehicle, this.prev, 1);
+    this.rivals.updateViews(1, this.conditions.headlights ? 1 : 0);
+    this.env.update(dt, root.position, cam);
+    this.lampLights.update(root.position.x, root.position.z, this.conditions.streetLights);
+    this.precipitation.update(dt, cam, root.position.y, root.position.x, root.position.z);
+    const fx = this.pipeline.speed;
+    if (fx) fx.strength = fx.aberration = fx.lines = 0;
+    this.pipeline.render(dt);
+  }
+
   start(): void {
     if (import.meta.env.DEV) {
       window.addEventListener('keydown', (e) => {
@@ -390,7 +517,9 @@ export class Game {
         }
       });
     }
-    window.addEventListener('keydown', (e) => this.onConditionKey(e.code));
+    window.addEventListener('keydown', (e) => {
+      if (this.mode === 'race') this.onConditionKey(e.code);
+    });
     const unlock = (): void => this.enableAudio();
     window.addEventListener('keydown', unlock);
     window.addEventListener('pointerdown', unlock);
@@ -401,6 +530,17 @@ export class Game {
   private frame(time: number): void {
     this.timer.update(time);
     const dt = Math.min(this.timer.getDelta(), 0.1) * this.timeScale;
+    if (this.mode === 'menu') {
+      this.keyboard.endFrame();
+      this.menuFrame(dt);
+      return;
+    }
+    if (this.paused) {
+      // 멈춘 화면 그대로(물리·시간 정지)
+      this.keyboard.endFrame();
+      this.pipeline.render(0);
+      return;
+    }
     this.keyboard.readDriver(this.input);
     this.handleKeys();
 
