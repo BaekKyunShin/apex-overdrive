@@ -256,6 +256,13 @@ describe('브레이크 탭 드리프트(NFS식)', () => {
     expect(v.driftMode).toBe(false);
   });
 
+  it('톡 친 직후(0.1초 안) 꺾어도 드리프트로 받아 준다(키를 거의 동시에 누를 때)', () => {
+    const v = carAt('mazda-rx7', 100);
+    run(v, track, 0.15, { brake: 1 });
+    run(v, track, 0.05, { throttle: 1 });
+    expect(peakSlip(v, 1.0, { steer: LEFT, throttle: 1 })).toBeGreaterThan(15 * DEG);
+  });
+
   it('직진에서 톡 친 뒤 한참 있다가 꺾으면 보통 코너링이다', () => {
     const v = carAt('mazda-rx7', 100);
     run(v, track, 0.15, { brake: 1 });

@@ -349,14 +349,17 @@ export class Vehicle {
     // ── 브레이크 탭 드리프트: 짧게 톡 쳤다 뗀 순간(또는 직후) 조향이 크게 꺾여 있으면 진입 보조를 건다 ──
     // AI(직접 조향)는 브레이크를 연속값으로 자주 끊어 밟으므로 사람 입력(키보드·패드)에만 쓴다.
     this.driftKick = Math.max(0, this.driftKick - dt / BRAKE_DRIFT.kickTime);
+    // 뗀 그 스텝에는 늘 조향을 보고, 그 뒤로는 steerGrace 동안 더 기다린다(0이면 뗄 때 꺾여 있어야 한다).
+    let released = false;
     if (gb.gear >= 1 && brake > 0.5) {
       this.brakeHeld += dt;
       this.tapGrace = 0;
     } else {
-      if (this.brakeHeld > 0 && this.brakeHeld <= BRAKE_DRIFT.tapMax) this.tapGrace = BRAKE_DRIFT.steerGrace;
+      released = this.brakeHeld > 0 && this.brakeHeld <= BRAKE_DRIFT.tapMax;
+      if (released) this.tapGrace = BRAKE_DRIFT.steerGrace;
       this.brakeHeld = 0;
     }
-    if (this.tapGrace > 0) {
+    if (released || this.tapGrace > 0) {
       const steerHard = Math.abs(input.steer) >= BRAKE_DRIFT.minSteer;
       if (steerHard && assists.drift && input.steerMode !== 'direct' && onGround && u > BRAKE_DRIFT.minSpeed) {
         this.driftKick = 1;
