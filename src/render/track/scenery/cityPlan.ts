@@ -246,13 +246,14 @@ export function planCity(track: Track, def: TrackDef, overpass: Overpass, seed: 
     for (let row = 0; row < rows; row++) {
       let s = rng.range(0, 30);
       while (s < track.length) {
-        const w = rng.range(18, 44);
-        const d = rng.range(16, 34);
+        // 상자 규칙(rectOnLand·Footprints와 같음): w = 도로와 직각(안쪽 깊이), d = 도로 방향(정면 폭).
+        const d = rng.range(18, 44);
+        const w = rng.range(16, 34);
         const gap = rng.range(3, 9) + row * 4;
-        const i = idx(s + w / 2);
+        const i = idx(s + d / 2);
         const wall = side > 0 ? track.wallLeft[i]! : track.wallRight[i]!;
         const setback = wall + rng.range(6, 10) + row * 46;
-        const off = side * (setback + d / 2);
+        const off = side * (setback + w / 2);
         const x = track.px[i]! + track.lx[i]! * off;
         const z = track.pz[i]! + track.lz[i]! * off;
         const yaw = Math.atan2(track.tx[i]!, track.tz[i]!);
@@ -260,7 +261,7 @@ export function planCity(track: Track, def: TrackDef, overpass: Overpass, seed: 
           taken.tryAdd(x, z, yaw, w, d);
           buildings.push(makeBuilding(rng, x, z, yaw, w, d, row));
         }
-        s += w + gap;
+        s += d + gap;
       }
     }
   }

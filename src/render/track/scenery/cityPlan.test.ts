@@ -83,4 +83,28 @@ describe('planCity', () => {
     for (const b of plan.buildings) expect(site.overlaps(b.x, b.z, b.yaw, b.w, b.d), `building at ${b.x.toFixed(0)},${b.z.toFixed(0)}`).toBe(false);
     for (const t of plan.trees) expect(site.overlaps(t.x, t.z, 0, 1, 1)).toBe(false);
   });
+
+  it('앞줄 건물이 도로를 따라 촘촘히 늘어선다(벽 바깥 14m 지점의 40% 이상이 건물)', () => {
+    // 앞줄은 벽에서 6~10m 물러나 16m 이상 깊으므로, 앞줄 건물이 있는 곳이면 벽 바깥 14m 지점이 건물 안이다.
+    const inside = (b: { x: number; z: number; yaw: number; w: number; d: number }, x: number, z: number): boolean => {
+      const dx = x - b.x;
+      const dz = z - b.z;
+      const u = dx * Math.cos(b.yaw) - dz * Math.sin(b.yaw);
+      const v = dx * Math.sin(b.yaw) + dz * Math.cos(b.yaw);
+      return Math.abs(u) <= b.w / 2 && Math.abs(v) <= b.d / 2;
+    };
+    let land = 0;
+    let covered = 0;
+    for (let i = 0; i < track.px.length; i += 5) {
+      for (const side of [1, -1]) {
+        const wall = side > 0 ? track.wallLeft[i]! : track.wallRight[i]!;
+        const x = track.px[i]! + track.lx[i]! * side * (wall + 14);
+        const z = track.pz[i]! + track.lz[i]! * side * (wall + 14);
+        if (plan.isSea(x, z)) continue;
+        land++;
+        if (plan.buildings.some((b) => inside(b, x, z))) covered++;
+      }
+    }
+    expect(covered / land).toBeGreaterThan(0.4);
+  });
 });
