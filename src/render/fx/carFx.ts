@@ -10,6 +10,8 @@ import { SkidMarks } from './skidMarks';
 
 const tmp = new Vector3();
 const fwd = new Vector3();
+/** 긁힘 불꽃 줄기의 초당 개수 이월 칸(emitCarry). */
+const SCRAPE_SLOT = 13;
 const spawn: SpawnParams = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, life: 1, size0: 0.3, size1: 1, r: 1, g: 1, b: 1, a: 1, drag: 1, gravity: 0, glow: false };
 
 /**
@@ -53,7 +55,11 @@ export class CarFx {
     this.pool.spawn(spawn);
   }
 
-  update(dt: number, v: Vehicle, model: CarModel, contact: Contact | null, roadY: number): void {
+  /**
+   * contact: 이번 프레임 가장 센 충돌, 없으면 닿은 채 긁는 접점(impulse 0, slide > 0).
+   * pops: 이번 프레임 오버런 팝 세기(exhaustVoice의 ExhaustEvents, 소리와 같은 값).
+   */
+  update(dt: number, v: Vehicle, model: CarModel, contact: Contact | null, roadY: number, pops?: readonly number[]): void {
     this.time += dt;
     const root = model.root;
     root.updateMatrixWorld();
@@ -147,32 +153,8 @@ export class CarFx {
     }
     this.skids.flush(this.time);
 
-    // 벽에 부딪히거나 긁으면 불꽃
-    if (contact && (contact.impulse > 600 || contact.slide > 4)) {
-      const n = Math.min(40, Math.round(4 + contact.slide * 1.5 + contact.impulse / 900));
-      for (let k = 0; k < n; k++) {
-        const a = Math.random() * Math.PI * 2;
-        const sp = 3 + Math.random() * 9;
-        this.emit({
-          x: contact.x,
-          y: roadY + 0.3 + Math.random() * 0.4,
-          z: contact.z,
-          vx: v.vx * 0.6 + Math.cos(a) * sp + contact.nx * 3,
-          vy: 1 + Math.random() * 5,
-          vz: v.vz * 0.6 + Math.sin(a) * sp + contact.nz * 3,
-          life: 0.25 + Math.random() * 0.45,
-          size0: 0.06,
-          size1: 0.02,
-          r: 1.6,
-          g: 0.9,
-          b: 0.35,
-          a: 1,
-          drag: 0.8,
-          gravity: -9.8,
-          glow: true,
-        });
-      }
-    }
+    // 벽·차에 부딪히면 불꽃 다발, 닿은 채 긁는 동안은 긁는 속도만큼 이어지는 불꽃 줄기
+    if (contact) this.sparks(dt, v, contact, roadY);
 
     // 니트로 화염 / 변속 역화
     const gear = v.gearbox.gear;
@@ -207,8 +189,95 @@ export class CarFx {
       }
     }
 
+    // 오버런 팡팡: 소리와 같은 팝 목록으로 배기구에서 짧은 불덩이
+    if (pops) for (const p of pops) this.exhaustPop(p, v, model);
+
     this.pool.update(dt);
     this.renderer.sync(this.pool);
+  }
+
+  /**
+   * 불꽃: 세게 부딪힌 순간 한 다발(충격량만큼), 닿은 채 미끄러지는 동안은 초당 (60 + 속도×16)개 줄기.
+   * 불꽃은 차 속도를 물려받아 접점에서 흩날리며 뒤로 처지고(속도 방향으로 늘여 그려 줄무늬), 일부는 오래 남는 불티.
+   */
+  private sparks(dt: number, v: Vehicle, c: Contact, roadY: number): void {
+    const burst = c.impulse > 600 ? Math.min(36, Math.round(6 + c.impulse / 700)) : 0;
+    const stream = c.slide > 2.5 ? this.count(SCRAPE_SLOT, 60 + c.slide * 16, dt) : 0;
+    const n = Math.min(60, burst + stream);
+    const sp0 = Math.hypot(v.vx, v.vz) || 1;
+    const bx = -v.vx / sp0;
+    const bz = -v.vz / sp0;
+    for (let k = 0; k < n; k++) {
+      const big = k < burst;
+      const ember = Math.random() < 0.18;
+      let sx: number;
+      let sz: number;
+      if (big) {
+        // 부딪힌 순간: 접점에서 사방으로 튀는 다발
+        const a = Math.random() * Math.PI * 2;
+        const sp = 4 + Math.random() * 9;
+        sx = Math.cos(a) * sp + c.nx * (1.5 + Math.random() * 3);
+        sz = Math.sin(a) * sp + c.nz * (1.5 + Math.random() * 3);
+      } else {
+        // 긁는 동안: 벽을 따라 뒤로 뿜어지는 수탉 꼬리(차에서 보면 뒤·벽 바깥쪽·위로)
+        const back = 2 + Math.random() * 5;
+        const out = 0.4 + Math.random() * 2.2;
+        sx = bx * back + c.nx * out + (Math.random() - 0.5) * 1.2;
+        sz = bz * back + c.nz * out + (Math.random() - 0.5) * 1.2;
+      }
+      const carry = 0.7 + Math.random() * 0.25;
+      this.emit({
+        x: c.x + (Math.random() - 0.5) * 0.25,
+        y: roadY + 0.2 + Math.random() * 0.4,
+        z: c.z + (Math.random() - 0.5) * 0.25,
+        vx: v.vx * carry + sx,
+        vy: 0.8 + Math.random() * (big ? 5 : 3),
+        vz: v.vz * carry + sz,
+        life: ember ? 0.5 + Math.random() * 0.4 : 0.2 + Math.random() * 0.3,
+        size0: ember ? 0.08 : 0.13,
+        size1: 0.03,
+        r: 2.2,
+        g: ember ? 0.75 : 1.25,
+        b: ember ? 0.18 : 0.45,
+        a: 1,
+        drag: ember ? 1.2 : 2.2,
+        gravity: -9.8,
+        glow: true,
+      });
+    }
+  }
+
+  /** 배기구마다 짧은 불덩이(세기만큼 크고 많이). 가속을 뗀 오버런·리미터·변속 팝. */
+  private exhaustPop(p: number, v: Vehicle, model: CarModel): void {
+    if (v.params.engine.electric) return;
+    fwd.set(Math.sin(v.yaw), 0, Math.cos(v.yaw));
+    for (const e of model.exhausts) {
+      tmp.copy(e).applyMatrix4(model.root.matrixWorld);
+      const n = Math.round(2 + 6 * p);
+      for (let k = 0; k < n; k++) {
+        const sp = 2 + Math.random() * 6 * (0.5 + p);
+        const core = k === 0 && p > 0.5;
+        this.emit({
+          x: tmp.x,
+          y: tmp.y,
+          z: tmp.z,
+          vx: v.vx - fwd.x * sp + (Math.random() - 0.5) * 1.4,
+          vy: (Math.random() - 0.2) * 1.2,
+          vz: v.vz - fwd.z * sp + (Math.random() - 0.5) * 1.4,
+          // 60fps에서 5~12프레임: 짧지만 낮은 프레임에서도 한 번은 그려지게
+          life: 0.08 + Math.random() * 0.08 + (core ? 0.05 : 0),
+          size0: (core ? 0.5 : 0.18 + Math.random() * 0.18) * (0.6 + 0.6 * p),
+          size1: 0.04,
+          r: 2.1,
+          g: core ? 1.1 : 0.75,
+          b: core ? 0.35 : 0.16,
+          a: 1,
+          drag: 7,
+          gravity: 0,
+          glow: true,
+        });
+      }
+    }
   }
 
   dispose(): void {

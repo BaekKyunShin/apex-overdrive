@@ -2,6 +2,9 @@ import { Group, Object3D, PerspectiveCamera, Scene, SpotLight, Timer, Vector3, t
 import { AudioEngine, EngineVoice, RoadVoice } from '../audio/AudioEngine';
 import { PassBySounds, wallJoints, type PassByListener, type WhooshShape } from '../audio/passBy';
 import { DriftVoice } from '../audio/driftVoice';
+import { ExhaustEvents, ExhaustVoice, type ExhaustFrame } from '../audio/exhaustVoice';
+import { RewardVoice } from '../audio/rewardVoice';
+import { ScrapeVoice } from '../audio/scrapeVoice';
 import { damp, smoothstep } from '../core/math';
 import { CARS } from '../data/cars';
 import { resolveConditions, type Conditions, type TimeOfDay, type Weather } from '../data/conditions';
@@ -23,7 +26,7 @@ import { CarFx } from '../render/fx/carFx';
 import { buildTrackScene, type TrackScene } from '../render/track/trackScene';
 import { AiDriver } from '../sim/ai/driver';
 import { buildRacingLine, type RacingLine } from '../sim/ai/racingLine';
-import { createContact, resolveCarPair, resolveWalls } from '../sim/collision/collision';
+import { createContact, resolveCarPair, resolveWalls, type Contact } from '../sim/collision/collision';
 import { DriftScore } from '../sim/race/drift';
 import { NEAR_MISS, NearMissDetector, nearMissNitro, nearMissPoints, type NearMissEvent } from '../sim/race/nearMiss';
 import { OvertakeTracker, overtakeNitro, overtakePoints, type OvertakeEvent } from '../sim/race/overtake';
@@ -42,6 +45,7 @@ import { DebugOverlay } from './DebugOverlay';
 import { FixedStepper } from './fixedStep';
 import type { LaunchParams } from './launchParams';
 import { Rivals, rivalSpecs } from './Rivals';
+import { ShiftKick } from './shiftKick';
 import { comfortFromQuery, SPEED_FEEL, SpeedFeel } from './speedFeel';
 import { openTuningPanel } from './TuningPanel';
 
@@ -188,6 +192,17 @@ export class Game {
   private slipIndex = -1;
   /** 이번 프레임 가장 센 충돌(속도 변화 m/s). 체인 끊김 판정용. */
   private crash = 0;
+  // ── 배기·충돌 손맛 ──
+  private readonly exhaust = new ExhaustEvents(7);
+  private exhaustVoice?: ExhaustVoice;
+  private scrapeVoice?: ScrapeVoice;
+  private rewardVoice?: RewardVoice;
+  private readonly shiftKick = new ShiftKick(comfortFromQuery(location.search));
+  private readonly frameHit = createContact();
+  /** 이번 프레임 가장 센 충돌음 세기(0~1)와, 충돌음을 너무 잦게 겹치지 않게 하는 쉬는 시간. */
+  private impact = 0;
+  private impactRest = 0;
+  private lastImpact = 0;
 
   constructor(canvas: HTMLCanvasElement, uiRoot: HTMLElement, params: LaunchParams) {
     this.quality = qualitySettings(new URLSearchParams(location.search).get('quality') ?? undefined);
@@ -281,6 +296,9 @@ export class Game {
       this.engineVoice?.dispose();
       this.engineVoice = new EngineVoice(this.audio, spec);
     }
+    // 배기 소리는 차마다(실린더 수·터보) 다르고 새 엔진 소리 문에 붙어야 하므로 다음 프레임에 다시 만든다.
+    this.exhaustVoice?.dispose();
+    this.exhaustVoice = undefined;
     const model = buildCar(spec, this.paint);
     this.scene.add(model.root);
     this.carView = new CarView(model);
@@ -595,7 +613,16 @@ export class Game {
     const v = this.vehicle;
     const env = { track: this.track, gripScale: this.conditions.grip, assists: ASSIST_LEVELS[this.assistLevel]!.assists };
     const { steps, alpha } = this.stepper.advance(dt);
-    let hit: { impulse: number; slide: number; x: number; z: number; nx: number; nz: number } | null = null;
+    // 이번 프레임 가장 센 충돌(벽·차), 없으면 닿은 채 긁는 접점: 불꽃용.
+    let hit: Contact | null = null;
+    const pick = (c: Contact): void => {
+      if (c.impulse <= 0 && c.slide <= 0) return;
+      if (hit && !(c.impulse > hit.impulse || (hit.impulse === 0 && c.slide > hit.slide))) return;
+      hit = Object.assign(this.frameHit, c);
+    };
+    /** 벽에 닿은 채 미끄러지는 속도(m/s, 0 = 안 닿음): 긁힘 소리·떨림. */
+    let scrape = 0;
+    this.impact = 0;
     const racing = this.session.canDrive;
     const all = this.allVehicles;
     let wallHit = false;
@@ -617,9 +644,10 @@ export class Game {
           const imp = resolveCarPair(all[a]!, all[b]!, this.pairContact);
           if (a === 0 && imp > 0) {
             this.shake = Math.max(this.shake, Math.min(1.1, imp / (v.params.mass * 4)));
-            this.audio?.impact(imp / (v.params.mass * 6));
+            this.impact = Math.max(this.impact, imp / (v.params.mass * 6));
             this.rivalHits[b - 1] = 1;
             this.crash = Math.max(this.crash, imp / v.params.mass);
+            pick(this.pairContact);
           }
         }
       const j = resolveWalls(v, this.track, this.contact);
@@ -627,10 +655,11 @@ export class Game {
       this.crash = Math.max(this.crash, j / v.params.mass);
       // 니어미스: 시속 100km 넘게 AI 차를 1.5m 안쪽으로 스쳐 앞지르면(부딪히면 무효)
       if (racing) this.nearMiss.update(STEP, v, this.rivalBodies, this.nearMisses, this.rivalHits);
-      if (this.contact.impulse > 0 && (!hit || this.contact.impulse > hit.impulse)) hit = { ...this.contact };
+      pick(this.contact);
+      scrape = Math.max(scrape, this.contact.slide);
       if (j > 0) {
         this.shake = Math.max(this.shake, Math.min(1.3, j / (v.params.mass * 5)));
-        this.audio?.impact(j / (v.params.mass * 7));
+        this.impact = Math.max(this.impact, j / (v.params.mass * 7));
       }
       if (v.landingImpact > 1) this.shake = Math.max(this.shake, Math.min(1, v.landingImpact / 5));
       this.input.shiftUp = false;
@@ -640,7 +669,10 @@ export class Game {
     this.carView.headlights = this.conditions.headlights ? 1 : 0;
     this.carView.update(v, this.prev, alpha);
     this.rivals.updateViews(alpha, this.conditions.headlights ? 1 : 0);
-    this.fx.update(dt, v, this.carView.model, hit, v.q.height);
+    // 배기 사건(오버런 팡팡·변속·리미터): 소리와 배기구 불꽃이 같은 일정을 쓴다.
+    const e0 = v.params.engine;
+    const ef = this.exhaust.update(dt, { rpm: v.rpm, throttle: v.throttle, gear: v.gearbox.gear, redline: e0.redlineRpm, electric: e0.electric, limiter: v.limiter });
+    this.fx.update(dt, v, this.carView.model, hit, v.q.height, ef.pops);
 
     let rumble = 0;
     let skid = 0;
@@ -650,12 +682,17 @@ export class Game {
     }
     this.engineVoice?.update(v.rpm, v.throttle, v.limiter, v.gearbox.shifting, dt);
     this.roadVoice?.update(v.airborne ? 0 : skid, v.airborne ? 0 : rumble, v.speed);
+    this.feelAudio(ef, scrape, dt);
     this.shake = damp(this.shake, 0, 3.5, dt);
     const feel = this.feel.update(dt, v.speed, v.nitroActive);
     const target = this.cameraTarget();
     // 고속 바람 떨림(시속 150km부터) + 노면 진동 + 니트로 켜는 순간 반동
     target.shake = this.shake + rumble * Math.min(1, Math.abs(v.speed) / 25) * 0.6 + smoothstep(40, 80, Math.abs(v.speed)) * 0.22 + feel.shake;
     target.fovKick = feel.fov;
+    // 올려 변속 킥 + 벽을 긁는 동안의 떨림
+    const kick = this.shiftKick.update(dt, ef.upshift);
+    target.fovKick += kick.fov;
+    target.shake += kick.shake + smoothstep(2, 18, scrape) * 0.35;
     this.chase.update(dt, target);
     this.far.update(dt, target);
     this.applyCamera(target);
@@ -816,6 +853,8 @@ export class Game {
   private addSkill(kind: SkillKind, points: number): void {
     this.chain.add(kind, points);
     this.hud.chainLink({ label: SKILL_LABEL[kind], points });
+    // 체인을 이을 때마다 배수만큼 높아지는 똑(드리프트 확정은 자체 차임이 있어 뺀다).
+    if (kind !== 'drift') this.rewardVoice?.link(this.chain.multiplier);
   }
 
   /** 니어미스·슬립스트림·추월을 체인에 잇고 니트로 보너스를 준다. 체인 확정·끊김도 여기서. */
@@ -831,9 +870,12 @@ export class Game {
       return;
     }
     for (const e of this.nearMisses) {
+      const closeness = 1 - e.gap / NEAR_MISS.maxGap;
       v.nitro = Math.min(1, v.nitro + nearMissNitro(e.gap));
       this.addSkill('nearMiss', nearMissPoints(e.gap, e.relSpeed));
-      this.hud.nearMiss(e.side, 1 - e.gap / NEAR_MISS.maxGap);
+      this.hud.nearMiss(e.side, closeness);
+      // 휙 소리 강조: 보통 차 휙보다 크고 깊게, 스친 쪽에서 + 낮은 웅
+      this.rewardVoice?.nearMiss(closeness, e.relSpeed, e.side);
       this.juiceCount('nearMiss');
     }
     this.nearMisses.length = 0;
@@ -863,8 +905,32 @@ export class Game {
     const ce = this.chain.lastEvent;
     if (ce) {
       this.hud.chainEvent(ce);
-      if (ce.kind === 'banked') v.nitro = Math.min(1, v.nitro + chainNitro(ce.multiplier));
+      if (ce.kind === 'banked') {
+        v.nitro = Math.min(1, v.nitro + chainNitro(ce.multiplier));
+        this.rewardVoice?.bank(ce.multiplier);
+      } else this.rewardVoice?.broken();
       this.juiceCount(ce.kind);
+    }
+  }
+
+  /** 배기 팡팡·변속·리미터 소리, 벽 긁힘 쇳소리, 충돌음(프레임당 한 번, 잦으면 쉬었다가). 소리는 첫 입력 뒤에 켜진다. */
+  private feelAudio(ef: ExhaustFrame, scrape: number, dt: number): void {
+    const a = this.audio;
+    if (!a) return;
+    if (!this.exhaustVoice) {
+      this.exhaustVoice = new ExhaustVoice(a, CARS[this.carIndex]!.engine);
+      this.exhaustVoice.attach(this.engineVoice?.gate);
+    }
+    this.exhaustVoice.update(ef, this.vehicle.rpm);
+    this.scrapeVoice ??= new ScrapeVoice(a);
+    this.scrapeVoice.update(scrape, scrape > 0);
+    this.rewardVoice ??= new RewardVoice(a);
+    this.impactRest = Math.max(0, this.impactRest - dt);
+    if (this.impact > 0.03 && (this.impactRest <= 0 || this.impact > this.lastImpact * 1.6)) {
+      a.impact(this.impact);
+      this.scrapeVoice.hit(this.impact);
+      this.lastImpact = this.impact;
+      this.impactRest = 0.09;
     }
   }
 
