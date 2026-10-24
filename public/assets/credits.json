@@ -180,6 +180,106 @@
     "license": "CC0"
   },
   {
+    "key": "prop-farm_soil",
+    "title": "farm_soil",
+    "authors": [
+      "Amal Kumar"
+    ],
+    "source": "https://polyhaven.com/a/farm_soil",
+    "license": "CC0"
+  },
+  {
+    "key": "prop-fern_02",
+    "title": "fern_02",
+    "authors": [
+      "Rob Tuytel",
+      "Rico Cilliers"
+    ],
+    "source": "https://polyhaven.com/a/fern_02",
+    "license": "CC0"
+  },
+  {
+    "key": "prop-fire_hydrant",
+    "title": "fire_hydrant",
+    "authors": [
+      "Gonçalo Felício"
+    ],
+    "source": "https://polyhaven.com/a/fire_hydrant",
+    "license": "CC0"
+  },
+  {
+    "key": "prop-Metal016",
+    "title": "Metal016",
+    "authors": [
+      "ambientCG (Lennart Demes)"
+    ],
+    "source": "https://ambientcg.com/a/Metal016",
+    "license": "CC0"
+  },
+  {
+    "key": "prop-Metal027",
+    "title": "Metal027",
+    "authors": [
+      "ambientCG (Lennart Demes)"
+    ],
+    "source": "https://ambientcg.com/a/Metal027",
+    "license": "CC0"
+  },
+  {
+    "key": "prop-Metal041A",
+    "title": "Metal041A",
+    "authors": [
+      "ambientCG (Lennart Demes)"
+    ],
+    "source": "https://ambientcg.com/a/Metal041A",
+    "license": "CC0"
+  },
+  {
+    "key": "prop-modular_street_seating",
+    "title": "modular_street_seating",
+    "authors": [
+      "Stuart Attenborrow"
+    ],
+    "source": "https://polyhaven.com/a/modular_street_seating",
+    "license": "CC0"
+  },
+  {
+    "key": "prop-planter_box_01",
+    "title": "planter_box_01",
+    "authors": [
+      "James Ray Cock"
+    ],
+    "source": "https://polyhaven.com/a/planter_box_01",
+    "license": "CC0"
+  },
+  {
+    "key": "prop-planter_box_02",
+    "title": "planter_box_02",
+    "authors": [
+      "James Ray Cock"
+    ],
+    "source": "https://polyhaven.com/a/planter_box_02",
+    "license": "CC0"
+  },
+  {
+    "key": "prop-planter_box_03",
+    "title": "planter_box_03",
+    "authors": [
+      "James Ray Cock"
+    ],
+    "source": "https://polyhaven.com/a/planter_box_03",
+    "license": "CC0"
+  },
+  {
+    "key": "prop-street_lamp_01",
+    "title": "street_lamp_01",
+    "authors": [
+      "Josh Dean"
+    ],
+    "source": "https://polyhaven.com/a/street_lamp_01",
+    "license": "CC0"
+  },
+  {
     "key": "sky-day",
     "title": "kloofendal_48d_partly_cloudy_puresky",
     "authors": [
