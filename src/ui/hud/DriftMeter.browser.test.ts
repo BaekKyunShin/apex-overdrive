@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hud } from './Hud';
 import type { DriftHudState, HudState } from './types';
 
@@ -93,8 +93,8 @@ describe('드리프트 계기', () => {
     expect(Number(end[1])).toBeGreaterThan(100);
     expect(Number(end[2])).toBeGreaterThan(100);
     finishAll('.hud-dm__pop');
-    await new Promise((r) => setTimeout(r, 30));
-    expect(q('.hud-dm__pop').hidden).toBe(true);
+    // 애니메이션 종료 알림은 비동기라, 고정 시간 대신 도착 처리가 끝날 때까지 기다린다(부하가 크면 30ms로는 모자람).
+    await vi.waitFor(() => expect(q('.hud-dm__pop').hidden).toBe(true));
     expect(q('.hud-nitro').getAnimations().length).toBeGreaterThan(0);
   });
 
