@@ -3,6 +3,7 @@ import type { TrackDef } from '../../../data/tracks/types';
 import type { Track } from '../../../sim/track/track';
 import type { BuildingSpot, CityPlan, Overpass, StandSpot } from './cityPlan';
 import { buildCrowd, type Spectator } from './crowd';
+import { LIGHT_PANEL } from './gantryLights';
 import { EMIT, FACE, FLAT, GeoBuilder, SEAT, SIGN, type Paint, type Vec3 } from './venueGeometry';
 import {
   DECK,
@@ -450,9 +451,11 @@ function buildGantry(S: GeoBuilder, D: GeoBuilder, track: Track, startS: number)
   signQuad(D, -9, 9, yT + 0.2, yT + 1.95, -0.39, signUv('banner'), -1);
   D.paint(P.sign);
   signQuad(D, -9, 9, yT + 0.2, yT + 1.95, 0.39, sponsorUv(4), 1);
-  S.paint(P.steelDark).box(-2.25, 2.25, yB - 1.2, yB - 0.05, -0.32, 0.22, FACE.all);
+  // 출발 신호등 판: 렌즈 자리에 카운트다운과 함께 켜지는 등은 gantryLights.ts가 같은 사각형 위에 얹는다.
+  const lp = LIGHT_PANEL;
+  S.paint(P.steelDark).box(lp.x0 - 0.1, lp.x1 + 0.1, yB + lp.y0 - 0.05, yB + lp.y1 + 0.05, lp.z + 0.01, 0.22, FACE.all);
   D.paint({ ...P.sign, emitMode: EMIT.none });
-  signQuad(D, -2.15, 2.15, yB - 1.15, yB - 0.1, -0.33, signUv('lights'), -1);
+  signQuad(D, lp.x0, lp.x1, yB + lp.y0, yB + lp.y1, lp.z, signUv('lights'), -1);
   D.paint(P.sign);
   for (const sx of [-1, 1]) {
     const a = sx * 10.2;

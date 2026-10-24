@@ -1,0 +1,275 @@
+import { describe, expect, it } from 'vitest';
+import { INTRO, INTRO_DURATION } from '../render/camera/cinematic';
+import type { RacePhase } from '../sim/race/session';
+import { SHOW, Showtime, cooldownPedals, goPunch, hintVisible, showOptionsFor, slowMotion, type ShowEvent } from './showtime';
+
+const FULL = { intro: true, finish: true };
+const FAST = { intro: false, finish: false };
+
+/** dt씩 seconds초 동안 돌리며 생긴 일을 모은다. */
+function run(s: Showtime, seconds: number, race: RacePhase = 'countdown', dt = 1 / 60): ShowEvent[] {
+  const all: ShowEvent[] = [];
+  for (let t = 0; t < seconds - 1e-9; t += dt) all.push(...s.update(dt, race));
+  return all;
+}
+
+describe('출발 전 시네마틱 단계', () => {
+  it('시작하면 시네마틱부터, 그동안 카운트다운 시계는 멈춘다', () => {
+    const s = new Showtime(FULL);
+    expect(s.begin()).toBe('intro');
+    expect(s.phase).toBe('intro');
+    expect(s.clockRunning).toBe(false);
+    expect(s.camera).toBe('intro');
+  });
+
+  it('시네마틱이 끝나면 한 번만 introEnd를 내고 그리드(카운트다운)로 넘어간다', () => {
+    const s = new Showtime(FULL);
+    s.begin();
+    const events = run(s, INTRO_DURATION + 0.5);
+    expect(events.filter((e) => e === 'introEnd')).toHaveLength(1);
+    expect(s.phase).toBe('grid');
+    expect(s.clockRunning).toBe(true);
+    expect(s.camera).toBeNull();
+  });
+
+  it('레터박스는 시네마틱 내내 덮여 있다가 끝날 때 걷힌다', () => {
+    const s = new Showtime(FULL);
+    s.begin();
+    run(s, 0.5);
+    expect(s.letterbox).toBe(1);
+    run(s, INTRO_DURATION - 1.5);
+    expect(s.letterbox).toBe(1);
+    run(s, 1.5);
+    expect(s.letterbox).toBe(0);
+  });
+
+  it('타이틀 카드는 드론 샷에서 잠깐 뒤 나타났다가 영웅 샷으로 넘어가기 전 사라진다', () => {
+    const s = new Showtime(FULL);
+    s.begin();
+    expect(s.title).toBe(0);
+    run(s, 1.2);
+    expect(s.title).toBe(1);
+    run(s, INTRO.drone - 1.2);
+    expect(s.title).toBe(0);
+  });
+
+  it('아무 키나 누르면 검은 화면으로 잠깐 닫혔다 열리며 바로 카운트다운', () => {
+    const s = new Showtime(FULL);
+    s.begin();
+    run(s, 1);
+    expect(s.skip()).toBe(true);
+    // 두 번 눌러도 한 번만
+    expect(s.skip()).toBe(false);
+    const events = run(s, SHOW.dipIn + 0.02);
+    expect(events).toContain('introEnd');
+    expect(s.phase).toBe('grid');
+    expect(s.fade).toBeGreaterThan(0.8);
+    expect(s.title).toBe(0);
+    expect(s.letterbox).toBe(0);
+    run(s, SHOW.dipOut + 0.05);
+    expect(s.fade).toBe(0);
+  });
+
+  it('검은 화면이 닫히는 동안은 아직 시네마틱 카메라', () => {
+    const s = new Showtime(FULL);
+    s.begin();
+    run(s, 1);
+    s.skip();
+    run(s, SHOW.dipIn * 0.5);
+    expect(s.phase).toBe('intro');
+    expect(s.fade).toBeGreaterThan(0.3);
+    expect(s.fade).toBeLessThan(1);
+  });
+
+  it('시네마틱이 아닐 때는 건너뛰기가 아무 일도 하지 않는다', () => {
+    const s = new Showtime(FULL);
+    s.begin();
+    run(s, INTRO_DURATION + 0.1);
+    expect(s.skip()).toBe(false);
+    expect(s.fade).toBe(0);
+  });
+
+  it('시험·자동 주행(연출 끔)에서는 곧바로 그리드', () => {
+    const s = new Showtime(FAST);
+    expect(s.begin()).toBe('grid');
+    expect(s.clockRunning).toBe(true);
+    expect(s.letterbox).toBe(0);
+    expect(s.skip()).toBe(false);
+  });
+
+  it('다시 시작하면 처음부터', () => {
+    const s = new Showtime(FULL);
+    s.begin();
+    run(s, INTRO_DURATION + 1);
+    run(s, 1, 'racing');
+    s.begin();
+    expect(s.phase).toBe('intro');
+    expect(s.t).toBe(0);
+  });
+
+  it('다시 하기는 시네마틱 없이 검은 화면에서 열리며 곧바로 카운트다운', () => {
+    const s = new Showtime(FULL);
+    s.begin();
+    run(s, INTRO_DURATION + 1);
+    run(s, 3, 'racing');
+    expect(s.begin(false)).toBe('grid');
+    expect(s.clockRunning).toBe(true);
+    expect(s.fade).toBe(1);
+    run(s, SHOW.dipOut + 0.05);
+    expect(s.fade).toBe(0);
+    expect(s.letterbox).toBe(0);
+  });
+});
+
+describe('출발(GO) 순간', () => {
+  it('세션이 경주로 바뀌는 프레임에 go를 한 번 낸다', () => {
+    const s = new Showtime(FULL);
+    s.begin();
+    run(s, INTRO_DURATION + 0.1);
+    expect(run(s, 1, 'countdown')).not.toContain('go');
+    const events = run(s, 1, 'racing');
+    expect(events.filter((e) => e === 'go')).toHaveLength(1);
+    expect(s.phase).toBe('race');
+  });
+
+  it('번쩍임은 바로 최대였다가 금방 사라지고, 카메라 밀림·화각은 잠깐 커졌다 돌아온다', () => {
+    const p0 = goPunch(0);
+    expect(p0.flash).toBeGreaterThan(0.15);
+    expect(goPunch(0.35).flash).toBeLessThan(0.05);
+    let maxPush = 0;
+    let maxFov = 0;
+    for (let t = 0; t < 0.4; t += 0.01) {
+      maxPush = Math.max(maxPush, goPunch(t).push);
+      maxFov = Math.max(maxFov, goPunch(t).fov);
+    }
+    expect(p0.push).toBeLessThan(0.05);
+    expect(maxPush).toBeGreaterThan(0.4);
+    expect(maxFov).toBeGreaterThan(3);
+    const late = goPunch(2.5);
+    expect(late.flash + late.push + late.fov + late.shake).toBeLessThan(0.02);
+  });
+
+  it('경주 단계가 아니면 펀치가 없다', () => {
+    const s = new Showtime(FULL);
+    s.begin();
+    expect(s.punch().flash).toBe(0);
+    run(s, INTRO_DURATION + 0.1);
+    s.update(1 / 60, 'racing');
+    expect(s.punch().flash).toBeGreaterThan(0.1);
+  });
+});
+
+describe('결승', () => {
+  function racing(opts = FULL): Showtime {
+    const s = new Showtime(opts);
+    s.begin();
+    run(s, INTRO_DURATION + 0.1);
+    run(s, 2, 'racing');
+    return s;
+  }
+
+  it('플레이어가 결승선을 지나면 finish → 잠시 뒤 results를 한 번씩 낸다', () => {
+    const s = racing();
+    const first = s.update(1 / 60, 'finished');
+    expect(first).toEqual(['finish']);
+    expect(s.phase).toBe('finish');
+    expect(s.camera).toBe('finish');
+    const events = run(s, SHOW.results + 0.2, 'finished');
+    expect(events.filter((e) => e === 'results')).toHaveLength(1);
+    expect(events).not.toContain('finish');
+    expect(s.phase).toBe('results');
+    // 결과표 뒤에도 회전 카메라는 계속 돈다
+    expect(s.camera).toBe('finish');
+  });
+
+  it('결승 슬로모션: 빠르게 느려졌다가 결과표 즈음 원래 빠르기로', () => {
+    const s = racing();
+    s.update(1 / 60, 'finished');
+    run(s, SHOW.slowIn + 0.1, 'finished');
+    expect(s.simScale).toBeCloseTo(SHOW.slowScale, 5);
+    run(s, SHOW.slowHold + SHOW.slowOut, 'finished');
+    expect(s.simScale).toBe(1);
+  });
+
+  it('슬로모션 곡선은 끊김 없이 0.25~1 사이', () => {
+    let prev = slowMotion(0);
+    expect(prev).toBe(1);
+    for (let t = 0; t < 4; t += 1 / 120) {
+      const v = slowMotion(t);
+      expect(v).toBeGreaterThanOrEqual(SHOW.slowScale - 1e-9);
+      expect(v).toBeLessThanOrEqual(1);
+      expect(Math.abs(v - prev)).toBeLessThan(0.06);
+      prev = v;
+    }
+  });
+
+  it('연출을 끄면 결승 프레임에 바로 결과표', () => {
+    const s = racing(FAST);
+    const events = s.update(1 / 60, 'finished');
+    expect(events).toEqual(['finish', 'results']);
+    expect(s.phase).toBe('results');
+    expect(s.simScale).toBe(1);
+    expect(s.camera).toBeNull();
+  });
+
+  it('결승 연출 중에는 레터박스가 얇게 들어온다', () => {
+    const s = racing();
+    expect(s.letterbox).toBe(0);
+    s.update(1 / 60, 'finished');
+    run(s, 1, 'finished');
+    expect(s.letterbox).toBeGreaterThan(0.3);
+    expect(s.letterbox).toBeLessThan(1);
+  });
+});
+
+describe('결승 뒤 차 세우기 페달', () => {
+  it('빠를 때는 가속 없이 꾹 제동', () => {
+    const p = cooldownPedals(50);
+    expect(p.throttle).toBe(0);
+    expect(p.brake).toBeGreaterThan(0.55);
+    expect(p.handbrake).toBe(false);
+  });
+
+  it('거의 서면 후진이 걸리지 않게(브레이크 0.5 미만) 손브레이크로 붙잡는다', () => {
+    for (const sp of [3, 1, 0.3, 0]) {
+      const p = cooldownPedals(sp);
+      expect(p.throttle).toBe(0);
+      expect(p.brake).toBeLessThan(0.5);
+      expect(p.handbrake).toBe(true);
+    }
+  });
+});
+
+describe('연출을 켤지', () => {
+  it('보통은 켜고, 자동 주행·배속 시험에서는 끈다', () => {
+    expect(showOptionsFor({ autopilot: false, timeScale: 1 })).toEqual({ intro: true, finish: true });
+    expect(showOptionsFor({ autopilot: true, timeScale: 1 })).toEqual({ intro: false, finish: false });
+    expect(showOptionsFor({ autopilot: false, timeScale: 8 })).toEqual({ intro: false, finish: false });
+  });
+
+  it('cine 주소 값이 있으면 그것을 따른다', () => {
+    expect(showOptionsFor({ autopilot: true, timeScale: 1, cinematic: true })).toEqual({ intro: true, finish: true });
+    expect(showOptionsFor({ autopilot: false, timeScale: 1, cinematic: false })).toEqual({ intro: false, finish: false });
+  });
+});
+
+describe('조작 안내', () => {
+  const base = { first: true, phase: 'grid' as const, sinceGo: 0, manual: null };
+
+  it('첫 레이스 카운트다운과 출발 뒤 몇 초 동안만 보인다', () => {
+    expect(hintVisible(base)).toBe(true);
+    expect(hintVisible({ ...base, phase: 'race', sinceGo: 1 })).toBe(true);
+    expect(hintVisible({ ...base, phase: 'race', sinceGo: SHOW.hintAfterGo + 0.1 })).toBe(false);
+    expect(hintVisible({ ...base, phase: 'intro' })).toBe(false);
+    expect(hintVisible({ ...base, phase: 'finish' })).toBe(false);
+  });
+
+  it('두 번째 레이스부터는 숨긴다', () => {
+    expect(hintVisible({ ...base, first: false })).toBe(false);
+  });
+
+  it('H로 직접 켜고 끈 값이 우선', () => {
+    expect(hintVisible({ ...base, manual: false })).toBe(false);
+    expect(hintVisible({ ...base, first: false, phase: 'race', sinceGo: 30, manual: true })).toBe(true);
+  });
+});

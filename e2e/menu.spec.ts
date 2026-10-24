@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-test('타이틀 → 메인 → 레이스 설정 → 출발하면 신호등과 HUD가 보인다', async ({ page }) => {
+test('타이틀 → 메인 → 레이스 설정 → 출발하면 시네마틱(건너뛰기) 뒤 신호등과 HUD가 보인다', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.setViewportSize({ width: 1280, height: 720 });
@@ -12,7 +12,13 @@ test('타이틀 → 메인 → 레이스 설정 → 출발하면 신호등과 HU
   await expect(page.locator('.mn-head')).toHaveText('레이스 설정');
   await page.getByRole('button', { name: '출발', exact: true }).click();
   await expect(page.locator('.mn')).toBeHidden();
+  // 출발 전 시네마틱: 레터박스·타이틀 카드, 아무 키나 누르면 건너뛴다.
+  await expect(page.locator('html')).toHaveAttribute('data-phase', 'intro');
+  await expect(page.locator('.cine-title')).toContainText(/neo city circuit/i);
+  await page.keyboard.press('Space');
+  await expect(page.locator('html')).toHaveAttribute('data-phase', 'grid');
   await expect(page.locator('.hud-lights')).toBeVisible();
+  await expect(page.locator('.hud')).not.toHaveClass(/is-hidden/);
   expect(errors).toEqual([]);
 });
 

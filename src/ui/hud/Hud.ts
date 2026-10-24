@@ -5,14 +5,14 @@ import { DriftMeter } from './DriftMeter';
 import { LapPanel } from './LapPanel';
 import { Minimap } from './Minimap';
 import { PositionBadge } from './PositionBadge';
-import { Results, type ResultRow } from './Results';
+import { Results, type ResultInfo, type ResultRow } from './Results';
 import { StartLights } from './StartLights';
 import { Standings, type SectorColor, type StandingRow } from './Standings';
 import { SpeedCluster } from './SpeedCluster';
 import type { DriftHudEvent, HudState, MinimapMarker, MinimapTrack, NotifyKind } from './types';
 
 export type { DriftHudEvent, DriftHudState, HudState, MinimapMarker, MinimapTrack, NotifyKind } from './types';
-export type { ResultRow } from './Results';
+export type { ResultInfo, ResultRow } from './Results';
 export type { SectorColor, StandingRow } from './Standings';
 
 /** 레이스 HUD. 부모(위치 지정된 요소)를 가득 채우고 마우스 입력은 통과시킨다. */
@@ -46,13 +46,23 @@ export class Hud {
     this.standings.update(rows, sectors);
   }
 
-  /** 출발 신호등: 켜진 등 수와 카운트다운 중인지. */
-  setStart(lightsOn: number, counting: boolean, dt: number): void {
-    this.lights.update(lightsOn, counting, dt);
+  /** 출발 신호등: 켜진 등 수, 카운트다운 중인지, 3D 갠트리 신호등이 화면에 잘 보이는지(그러면 HUD 쪽은 숨김). */
+  setStart(lightsOn: number, counting: boolean, dt: number, gantryInView = false): void {
+    this.lights.update(lightsOn, counting, dt, gantryInView);
   }
 
-  showResults(rows: readonly ResultRow[], title: string): void {
-    this.results.show(rows, title);
+  /** 새 레이스: 남은 GO 글자 등을 지운다. */
+  resetStart(): void {
+    this.lights.reset();
+  }
+
+  showResults(rows: readonly ResultRow[], title: string, info?: ResultInfo): void {
+    this.results.show(rows, title, info);
+  }
+
+  /** 연출 중(결승 슬로모션·결과표): 주행 HUD를 걷고 결과표만 남긴다. */
+  setCinema(on: boolean): void {
+    this.root.classList.toggle('is-cinema', on);
   }
 
   hideResults(): void {

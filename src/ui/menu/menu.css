@@ -272,12 +272,36 @@
   font-size: calc(15 * var(--u));
 }
 
+/* 결과표(HUD, 화면 오른쪽) 아래에 오른쪽 끝을 맞춰 둔다. */
 .mn-results {
   position: absolute;
-  left: 50%;
-  bottom: calc(110 * var(--u));
-  transform: translateX(-50%);
+  right: calc(96 * var(--u));
+  bottom: calc(118 * var(--u));
   display: flex;
   gap: calc(14 * var(--u));
   pointer-events: auto;
+  animation: mn-results-in 0.5s 0.45s cubic-bezier(0.16, 0.84, 0.3, 1) both;
+}
+@keyframes mn-results-in {
+  from {
+    opacity: 0;
+    transform: translateY(calc(16 * var(--u)));
+  }
+}
+
+/* 일시정지: 조작 안내 전체(키캡) */
+.mn-keys {
+  position: absolute;
+  left: 50%;
+  bottom: calc(64 * var(--u));
+  width: min(94vw, calc(1180 * var(--u)));
+  transform: translateX(-50%);
+  text-align: center;
+}
+.mn-keys__k {
+  margin-bottom: calc(16 * var(--u));
+  font-size: max(10px, calc(13 * var(--u)));
+  font-weight: 600;
+  letter-spacing: 0.34em;
+  color: var(--text-dim);
 }
