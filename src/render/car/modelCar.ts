@@ -22,6 +22,7 @@ import { patchMaterial } from '../core/materialPatch';
 import type { BodyLights } from './bodyMaterial';
 import { bodyFrame, type WheelPlacement } from './bodyGeometry';
 import { contactShadowTexture, type CarModel } from './buildCar';
+import { createPartsMaterial } from './partsMaterial';
 import { forwardYaw, fitTransform, type ForwardAxis } from './modelFit';
 import { bodySpecFor } from './specs';
 
@@ -134,12 +135,112 @@ function mergeByMaterial(group: Object3D): void {
     if (!merged) continue;
     for (const g of geos) if (g !== merged) g.dispose();
     const m = new Mesh(merged, material);
-    m.castShadow = true;
+    // 작은 부품(배지·나사 등)과 투명 부품은 그림자를 드리우지 않는다.
+    merged.computeBoundingSphere();
+    m.castShadow = !material.transparent && (merged.boundingSphere?.radius ?? 0) > 0.25 / Math.max(1e-6, group.getWorldScale(new Vector3()).x);
     m.receiveShadow = true;
     group.add(m);
   }
 }
 
+
+/** 텍스처 평균색(작은 캔버스에 줄여 그려 읽는다). 가벼운 버전에서 텍스처 대신 정점 색으로 쓴다. */
+const avgColorCache = new WeakMap<object, Color>();
+function textureAverage(map: { image?: unknown } | null | undefined): Color | undefined {
+  const img = map?.image as CanvasImageSource | undefined;
+  if (!img || typeof document === 'undefined') return undefined;
+  const hit = avgColorCache.get(img as object);
+  if (hit) return hit;
+  try {
+    const c = document.createElement('canvas');
+    c.width = 8;
+    c.height = 8;
+    const g = c.getContext('2d', { willReadFrequently: true })!;
+    g.drawImage(img, 0, 0, 8, 8);
+    const d = g.getImageData(0, 0, 8, 8).data;
+    let r = 0;
+    let gg = 0;
+    let b = 0;
+    for (let i = 0; i < d.length; i += 4) {
+      r += d[i]!;
+      gg += d[i + 1]!;
+      b += d[i + 2]!;
+    }
+    const n = d.length / 4;
+    const col = new Color().setRGB(r / n / 255, gg / n / 255, b / n / 255).convertSRGBToLinear();
+    avgColorCache.set(img as object, col);
+    return col;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * 가벼운 버전(AI 차): group 아래(skip 묶음 제외) 불투명 메시의 재질 값(색·거칠기·금속성·클리어코트)을
+ * 정점에 구워 한 덩어리로 합친다. 투명(유리)·keep(불빛) 메시는 따로 남긴다.
+ */
+function mergeLite(group: Object3D, keep: (m: Material) => boolean, partsMat: Material, skip: readonly Object3D[] = []): void {
+  group.updateMatrixWorld(true);
+  const inv = new Matrix4().copy(group.matrixWorld).invert();
+  const meshes: Mesh[] = [];
+  const walk = (o: Object3D) => {
+    if (skip.includes(o)) return;
+    const mesh = o as Mesh;
+    if (mesh.isMesh && !Array.isArray(mesh.material) && !keep(mesh.material) && !mesh.material.transparent) meshes.push(mesh);
+    for (const c of o.children) walk(c);
+  };
+  walk(group);
+  if (meshes.length === 0) return;
+  const geos: BufferGeometry[] = [];
+  for (const mesh of meshes) {
+    const m = mesh.material as MeshPhysicalMaterial;
+    const g = toFloat(mesh.geometry.clone());
+    const bake = new Matrix4().multiplyMatrices(inv, mesh.matrixWorld);
+    g.applyMatrix4(bake);
+    for (const name of Object.keys(g.attributes)) if (name !== 'position' && name !== 'normal') g.deleteAttribute(name);
+    const flat = g.index ? g.toNonIndexed() : g;
+    if (bake.determinant() < 0) {
+      // 거울상 부품: 삼각형 감김을 뒤집어 바깥면 유지
+      for (const a of [flat.attributes['position'], flat.attributes['normal']]) {
+        if (!a) continue;
+        for (let i = 0; i < a.count; i += 3) {
+          const x = a.getX(i + 1);
+          const y = a.getY(i + 1);
+          const z = a.getZ(i + 1);
+          a.setXYZ(i + 1, a.getX(i + 2), a.getY(i + 2), a.getZ(i + 2));
+          a.setXYZ(i + 2, x, y, z);
+        }
+      }
+    }
+    if (!flat.attributes['normal']) flat.computeVertexNormals();
+    const base = (m.color ?? new Color(1, 1, 1)).clone();
+    const avg = textureAverage(m.map);
+    if (avg) base.multiply(avg);
+    const n = flat.attributes['position']!.count;
+    const col = new Float32Array(n * 3);
+    const pbr = new Float32Array(n * 4);
+    for (let i = 0; i < n; i++) {
+      col[i * 3] = base.r;
+      col[i * 3 + 1] = base.g;
+      col[i * 3 + 2] = base.b;
+      pbr[i * 4] = m.roughness ?? 0.6;
+      pbr[i * 4 + 1] = m.metalness ?? 0;
+      pbr[i * 4 + 2] = m.clearcoat ?? 0;
+      pbr[i * 4 + 3] = 0;
+    }
+    flat.setAttribute('color', new Float32BufferAttribute(col, 3));
+    flat.setAttribute('aPbr', new Float32BufferAttribute(pbr, 4));
+    geos.push(flat);
+    mesh.removeFromParent();
+  }
+  const merged = mergeGeometries(geos, false);
+  for (const g of geos) g.dispose();
+  if (!merged) return;
+  const lite = new Mesh(merged, partsMat);
+  lite.castShadow = true;
+  lite.receiveShadow = true;
+  group.add(lite);
+}
 
 interface WheelParts {
   /** 굴러가는 부품(타이어·림·디스크). */
@@ -271,7 +372,7 @@ function orderWheels(holder: Object3D, wheels: WheelParts[]): WheelParts[] {
  * 실사 glTF 차 → CarModel(직접 만든 차와 같은 인터페이스). 앞을 +Z로 돌리고, 길이를 스펙에 맞추고,
  * 바퀴는 회전·조향축(피벗)에 다시 매달고, 페인트·유리·불빛 재질을 게임에 맞게 손본다.
  */
-export async function loadModelCar(car: CarSpec, fit: ModelFit, paint?: number): Promise<CarModel> {
+export async function loadModelCar(car: CarSpec, fit: ModelFit, paint?: number, opts: { lite?: boolean } = {}): Promise<CarModel> {
   const gltf = await loader.loadAsync(fit.url);
   const scene = gltf.scene;
   const root = new Group();
@@ -337,7 +438,8 @@ export async function loadModelCar(car: CarSpec, fit: ModelFit, paint?: number):
   const replaced = new Map<Material, Material>();
   const materials = new Set<Material>();
   forEachMaterial(root, (m, mesh) => {
-    mesh.castShadow = true;
+    // 그림자는 불투명한 부품만 드리운다(유리·불빛 덮개는 그림자 패스에서 빼 그리기 횟수를 줄인다).
+    mesh.castShadow = !m.transparent;
     mesh.receiveShadow = true;
     const std = m as MeshStandardMaterial;
     if (paintRe.test(m.name) && !replaced.has(m)) {
@@ -373,8 +475,18 @@ export async function loadModelCar(car: CarSpec, fit: ModelFit, paint?: number):
   });
   forEachMaterial(root, (m) => materials.add(m));
   // 차체(바퀴 뺀 나머지)와 바퀴마다 같은 재질끼리 합쳐 그리기 횟수를 줄인다.
-  mergeByMaterial(holder);
-  for (const p of spinners) mergeByMaterial(p);
+  // 가벼운 버전(AI 차)은 재질 값을 정점에 구워 거의 한 덩어리로 합친다(불빛·유리만 따로).
+  if (opts.lite) {
+    const parts = createPartsMaterial();
+    const lights = new Set<Material>([...brakeMats, ...headMats]);
+    mergeLite(holder, (m) => lights.has(m), parts);
+    mergeByMaterial(holder);
+    for (const p of spinners) mergeLite(p, () => false, parts);
+    for (const p of pivots) mergeLite(p, () => false, parts, spinners);
+  } else {
+    mergeByMaterial(holder);
+    for (const p of spinners) mergeByMaterial(p);
+  }
   materials.clear();
   forEachMaterial(root, (m) => materials.add(m));
   for (const m of brakeMats) m.emissive?.set(0xff1a1a);

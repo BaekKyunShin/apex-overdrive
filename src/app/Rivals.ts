@@ -69,7 +69,8 @@ export class Rivals {
       const prev = { x: vehicle.x, y: vehicle.y, z: vehicle.z, yaw: vehicle.yaw };
       const view = new CarView(model);
       this.list.push({ id: `ai${i}`, spec, vehicle, view, prev, ai, input: emptyInput() });
-      void upgradeCarView(view, this.scene, spec, modelFitFor(spec, devModel), paint);
+      // AI 차는 가벼운 버전(재질을 정점에 구워 합침): 8대가 함께 보여도 그리기 횟수가 적다.
+      void upgradeCarView(view, this.scene, spec, modelFitFor(spec, devModel), paint, true);
     });
   }
 

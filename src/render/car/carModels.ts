@@ -53,11 +53,11 @@ export function modelFitFor(car: CarSpec, dev: boolean): ModelFit | undefined {
  * 직접 만든 차로 먼저 달리게 하고, 실사 모델이 있으면 받아서 같은 자리에 바꿔 끼운다.
  * 받는 사이 차가 바뀌었거나(다른 차로 교체) 장면에서 빠졌으면 받은 모델은 버린다. 실패하면 직접 만든 차를 그대로 쓴다.
  */
-export async function upgradeCarView(view: CarView, scene: Scene, car: CarSpec, fit: ModelFit | undefined, paint?: number): Promise<boolean> {
+export async function upgradeCarView(view: CarView, scene: Scene, car: CarSpec, fit: ModelFit | undefined, paint?: number, lite = false): Promise<boolean> {
   if (!fit) return false;
   const original = view.model;
   try {
-    const next = await loadModelCar(car, fit, paint);
+    const next = await loadModelCar(car, fit, paint, { lite });
     if (view.model !== original || !original.root.parent) {
       next.dispose();
       return false;
