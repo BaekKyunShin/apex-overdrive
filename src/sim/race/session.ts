@@ -13,7 +13,12 @@ export interface EntrantDef {
 export interface Entrant extends EntrantDef {
   progress: RaceProgress;
   finishedAtMs?: number;
+  /** 달린 거리 MARK m마다 처음 지난 레이스 시각(ms). 선두와의 시간 차 계산용. */
+  marks: number[];
 }
+
+/** 시간 차 기록 간격(m). */
+const MARK = 10;
 
 export interface SessionOptions {
   /** 신호등 5개가 다 켜질 때까지(초). */
@@ -52,7 +57,7 @@ export class RaceSession {
     this.entrants = defs.map((d) => {
       const progress = new RaceProgress(length, startS);
       progress.reset(d.s());
-      return { ...d, progress };
+      return { ...d, progress, marks: [] };
     });
   }
 
@@ -82,6 +87,7 @@ export class RaceSession {
     for (const e of this.entrants) {
       if (e.finishedAtMs !== undefined) continue;
       e.progress.update(e.s(), dt);
+      while (e.progress.distance >= e.marks.length * MARK) e.marks.push(this.timeMs);
       if (e.progress.lapsDone >= this.laps) {
         e.finishedAtMs = this.timeMs;
         if (e.isPlayer) this.phase = 'finished';
@@ -91,6 +97,32 @@ export class RaceSession {
 
   standings(): Standing[] {
     return standings(this.entrants.map((e) => ({ id: e.id, distance: e.progress.distance, finishedAtMs: e.finishedAtMs })));
+  }
+
+  /** 선두와의 시간 차(ms): 이 차가 지금 있는 지점을 선두가 지난 시각과 지금의 차. 선두면 0. */
+  gapToLeaderMs(id: string): number | undefined {
+    const order = this.standings();
+    const leader = this.entrants.find((e) => e.id === order[0]?.id);
+    const me = this.entrants.find((e) => e.id === id);
+    if (!leader || !me) return undefined;
+    if (leader === me) return 0;
+    const k = me.progress.distance / MARK;
+    if (k < 0 || leader.marks.length === 0) return undefined;
+    const i = Math.min(leader.marks.length - 1, Math.floor(k));
+    const j = Math.min(leader.marks.length - 1, i + 1);
+    const at = leader.marks[i]! + (leader.marks[j]! - leader.marks[i]!) * (k - Math.floor(k));
+    const now = me.finishedAtMs ?? this.timeMs;
+    return Math.max(0, now - at);
+  }
+
+  /** k번째 섹터의 전체(모든 차) 최고 기록(ms). */
+  bestSectorMs(k: number): number | undefined {
+    let best: number | undefined;
+    for (const e of this.entrants) {
+      const t = e.progress.bestSectorsMs[k];
+      if (t !== undefined && (best === undefined || t < best)) best = t;
+    }
+    return best;
   }
 
   positionOf(id: string): number {

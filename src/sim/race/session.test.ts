@@ -82,3 +82,36 @@ describe('RaceSession', () => {
     expect(session.positionOf('car0')).toBe(1);
   });
 });
+
+describe('선두와의 시간 차', () => {
+  it('뒤차가 지금 있는 지점을 선두가 지난 시각과 지금 시각의 차', () => {
+    const { session, s } = makeSession(2, 3);
+    session.update(5.6);
+    const dt = 1 / 60;
+    // 둘 다 30m/s, car1은 60m 뒤에서 출발 → 약 2초 차
+    s[1]! -= 52;
+    for (let t = 0; t < 20; t += dt) {
+      s[0]! += 30 * dt;
+      s[1]! += 30 * dt;
+      session.update(dt);
+    }
+    expect(session.gapToLeaderMs('car0')).toBe(0);
+    const gap = session.gapToLeaderMs('car1')!;
+    expect(gap).toBeGreaterThan(1800);
+    expect(gap).toBeLessThan(2200);
+  });
+
+  it('섹터별 전체 최고 기록(보라색 판단용)', () => {
+    const { session, s } = makeSession(2, 2);
+    session.update(5.6);
+    const dt = 1 / 60;
+    for (let t = 0; t < 80; t += dt) {
+      s[0]! += 30 * dt;
+      s[1]! += 36 * dt;
+      session.update(dt);
+    }
+    const best = session.bestSectorMs(0)!;
+    const mine = session.entrants[0]!.progress.bestSectorsMs[0]!;
+    expect(best).toBeLessThan(mine);
+  });
+});

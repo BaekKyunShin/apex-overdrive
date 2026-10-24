@@ -799,3 +799,64 @@
   font-size: calc(14 * var(--u));
   text-align: right;
 }
+
+/* 순위표 + 섹터 */
+.hud-stand {
+  position: absolute;
+  top: calc(196 * var(--u));
+  left: calc(46 * var(--u));
+  width: calc(300 * var(--u));
+  padding: calc(8 * var(--u)) calc(10 * var(--u));
+  border-radius: calc(4 * var(--u));
+  font-size: calc(15 * var(--u));
+}
+.hud-stand__sectors {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: calc(4 * var(--u));
+  margin-bottom: calc(6 * var(--u));
+}
+.hud-stand__sector {
+  text-align: center;
+  font-size: calc(11 * var(--u));
+  letter-spacing: 0.08em;
+  padding: calc(2 * var(--u)) 0;
+  color: var(--text-dim);
+  background: rgba(255, 255, 255, 0.06);
+  border-radius: calc(2 * var(--u));
+}
+.hud-stand__sector.is-purple {
+  background: var(--sector-purple);
+  color: #fff;
+}
+.hud-stand__sector.is-green {
+  background: var(--sector-green);
+  color: #062010;
+}
+.hud-stand__sector.is-yellow {
+  background: var(--sector-yellow);
+  color: #2a2000;
+}
+.hud-stand__row {
+  display: grid;
+  grid-template-columns: calc(26 * var(--u)) 1fr auto;
+  gap: calc(8 * var(--u));
+  padding: calc(3 * var(--u)) calc(4 * var(--u));
+  border-radius: calc(2 * var(--u));
+}
+.hud-stand__row.is-player {
+  background: rgba(255, 42, 60, 0.28);
+  color: #fff;
+}
+.hud-stand__pos {
+  text-align: right;
+  color: var(--text-dim);
+}
+.hud-stand__name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hud-stand__gap {
+  color: var(--text-dim);
+}

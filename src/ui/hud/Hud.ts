@@ -6,11 +6,13 @@ import { Minimap } from './Minimap';
 import { PositionBadge } from './PositionBadge';
 import { Results, type ResultRow } from './Results';
 import { StartLights } from './StartLights';
+import { Standings, type SectorColor, type StandingRow } from './Standings';
 import { SpeedCluster } from './SpeedCluster';
 import type { HudState, MinimapMarker, MinimapTrack, NotifyKind } from './types';
 
 export type { HudState, MinimapMarker, MinimapTrack, NotifyKind } from './types';
 export type { ResultRow } from './Results';
+export type { SectorColor, StandingRow } from './Standings';
 
 /** 레이스 HUD. 부모(위치 지정된 요소)를 가득 채우고 마우스 입력은 통과시킨다. */
 export class Hud {
@@ -22,6 +24,7 @@ export class Hud {
   private readonly banner: Banner;
   private readonly lights: StartLights;
   private readonly results: Results;
+  private readonly standings: Standings;
 
   constructor(parent: HTMLElement) {
     this.root = h('div', 'hud', parent);
@@ -32,6 +35,12 @@ export class Hud {
     this.banner = new Banner(this.root);
     this.lights = new StartLights(this.root);
     this.results = new Results(this.root);
+    this.standings = new Standings(this.root);
+  }
+
+  /** 순위표와 이번 랩 섹터 색. */
+  setStandings(rows: readonly StandingRow[], sectors: readonly SectorColor[]): void {
+    this.standings.update(rows, sectors);
   }
 
   /** 출발 신호등: 켜진 등 수와 카운트다운 중인지. */

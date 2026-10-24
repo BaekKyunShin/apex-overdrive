@@ -98,3 +98,19 @@ describe('RaceProgress', () => {
     expect(p.bestLapMs).toBeLessThan(first);
   });
 });
+
+describe('방금 끝난 섹터 시간', () => {
+  it('sectorDone인 프레임에 lastSectorMs가 그 섹터 시간', () => {
+    const p = new RaceProgress(LEN, START);
+    p.reset(START);
+    let s = START;
+    const got: number[] = [];
+    for (let i = 0; i < 3000 && got.length < 3; i++) {
+      s = (s + 0.5) % LEN;
+      p.update(s, 1 / 60);
+      if (p.sectorDone >= 0) got.push(p.lastSectorMs);
+    }
+    // 섹터 하나 = 400m / 30m/s ≈ 13.3초
+    for (const t of got) expect(Math.abs(t - 13_333)).toBeLessThan(60);
+  });
+});

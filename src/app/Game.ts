@@ -30,7 +30,7 @@ import { calibrate } from '../sim/vehicle/calibrate';
 import { FULL_ASSISTS, NO_ASSISTS, emptyInput, type Assists, type CarSpec } from '../sim/vehicle/types';
 import { Vehicle } from '../sim/vehicle/vehicle';
 import { formatLapTime } from '../ui/hud/format';
-import { Hud, type HudState, type MinimapMarker, type ResultRow } from '../ui/hud/Hud';
+import { Hud, type HudState, type MinimapMarker, type ResultRow, type SectorColor, type StandingRow } from '../ui/hud/Hud';
 import { DebugOverlay } from './DebugOverlay';
 import { FixedStepper } from './fixedStep';
 import type { LaunchParams } from './launchParams';
@@ -88,6 +88,8 @@ export class Game {
   private readonly pairContact = createContact();
   private readonly allVehicles: Vehicle[] = [];
   private wrongWayShown = false;
+  private standingsTimer = 0;
+  private readonly sectorColors: SectorColor[] = [null, null, null];
   private resultsShown = false;
   private readonly raceSeed: number;
   private readonly laps: number;
@@ -239,6 +241,7 @@ export class Game {
     if (this.autopilot) this.autoDriver = new AiDriver(this.track, this.line, v, { pace: 0.97, seed: 99, gripScale: this.conditions.grip });
     for (let i = 0; i < this.rivalCount; i++) this.markers.push({ x: 0, z: 0, yaw: 0, kind: 'rival' });
     this.drift.total = 0;
+    this.sectorColors.fill(null);
     this.wrongWayShown = false;
     this.resultsShown = false;
     this.hud.hideResults();
@@ -500,6 +503,24 @@ export class Game {
       this.showResults();
     }
     this.hud.setStart(session.lightsOn, session.phase === 'countdown', dt);
+    // 섹터 색: 보라 = 전체 최고, 초록 = 내 최고, 노랑 = 느림. 새 랩 첫 섹터에서 나머지는 지운다.
+    if (pp.sectorDone >= 0) {
+      const k = pp.sectorDone;
+      const t = pp.lastSectorMs;
+      const overall = session.bestSectorMs(k);
+      const mine = pp.bestSectorsMs[k];
+      if (k === 0) this.sectorColors.fill(null);
+      this.sectorColors[k] = overall !== undefined && t <= overall + 0.5 ? 'purple' : mine !== undefined && t <= mine + 0.5 ? 'green' : 'yellow';
+    }
+    this.standingsTimer -= dt;
+    if (this.standingsTimer <= 0) {
+      this.standingsTimer = 0.25;
+      const rows: StandingRow[] = session.standings().map((r) => {
+        const spec = r.id === 'player' ? CARS[this.carIndex]! : this.rivals.list.find((x) => x.id === r.id)?.spec;
+        return { position: r.position, name: spec ? spec.model : r.id, gapMs: session.gapToLeaderMs(r.id), isPlayer: r.id === 'player' };
+      });
+      this.hud.setStandings(rows, this.sectorColors);
+    }
     const e = v.params.engine;
     const st = this.hudState;
     st.speedKmh = Math.abs(v.speed) * 3.6;

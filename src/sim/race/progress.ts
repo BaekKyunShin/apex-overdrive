@@ -22,6 +22,8 @@ export class RaceProgress {
   bestSectorsMs: (number | undefined)[] = [undefined, undefined, undefined];
   /** 이번 update에서 끝난 섹터 번호(없으면 −1). */
   sectorDone = -1;
+  /** 마지막으로 끝난 섹터의 시간(ms). */
+  lastSectorMs = 0;
   lapDone = false;
   newBest = false;
   wrongWay = false;
@@ -116,6 +118,7 @@ export class RaceProgress {
   private finishSector(sector: number, atMs: number): void {
     const t = atMs - this.sectorStartMs;
     this.sectorsMs[sector] = t;
+    this.lastSectorMs = t;
     this.sectorStartMs = atMs;
     const best = this.bestSectorsMs[sector];
     if (best === undefined || t < best) this.bestSectorsMs[sector] = t;
