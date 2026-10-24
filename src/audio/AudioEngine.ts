@@ -87,9 +87,10 @@ export class AudioEngine {
     this.noise = noiseBuffer(this.ctx, 2);
   }
 
-  /** 일시정지 동안 소리를 멈춘다. */
+  /** 일시정지 동안 소리를 멈춘다(시험용 오프라인 렌더 컨텍스트는 건드리지 않는다). */
   suspend(): void {
-    if (this.ctx.state === 'running') void this.ctx.suspend();
+    if ('startRendering' in this.ctx || this.ctx.state !== 'running') return;
+    void (this.ctx as AudioContext).suspend();
   }
 
   resume(): void {
