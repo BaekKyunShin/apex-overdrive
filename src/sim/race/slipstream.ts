@@ -1,0 +1,35 @@
+export interface SlipCar {
+  x: number;
+  z: number;
+  yaw: number;
+  /** 전진 속도(m/s). */
+  speed: number;
+}
+
+const RANGE = 25;
+const HALF_ANGLE = 0.21; // 약 12°
+const MIN_SPEED = 60 / 3.6;
+
+/**
+ * 슬립스트림 세기(0~1): 앞차 바로 뒤 원뿔(25m, ±12°) 안에 있으면 가까울수록 크다.
+ * 호출하는 쪽에서 공기저항을 최대 30%까지 줄이고 니트로를 채우는 데 쓴다.
+ */
+export function slipstreamFactor(me: SlipCar, others: readonly SlipCar[]): number {
+  if (me.speed < MIN_SPEED) return 0;
+  let best = 0;
+  for (const o of others) {
+    if (o === me || o.speed < MIN_SPEED) continue;
+    // 앞차 기준 좌표: 앞차 진행 방향의 반대쪽(뒤)으로 얼마나, 옆으로 얼마나
+    const fx = Math.sin(o.yaw);
+    const fz = Math.cos(o.yaw);
+    const dx = me.x - o.x;
+    const dz = me.z - o.z;
+    const behind = -(dx * fx + dz * fz);
+    if (behind <= 2 || behind > RANGE) continue;
+    const side = Math.abs(dx * fz - dz * fx);
+    if (side > Math.tan(HALF_ANGLE) * behind + 0.8) continue;
+    const f = 1 - (behind - 2) / (RANGE - 2);
+    best = Math.max(best, f);
+  }
+  return best;
+}
