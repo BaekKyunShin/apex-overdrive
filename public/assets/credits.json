@@ -1,0 +1,151 @@
+[
+  {
+    "key": "facade-Facade001",
+    "title": "Facade001",
+    "authors": [
+      "ambientCG (Lennart Demes)"
+    ],
+    "source": "https://ambientcg.com/a/Facade001",
+    "license": "CC0"
+  },
+  {
+    "key": "facade-Facade006",
+    "title": "Facade006",
+    "authors": [
+      "ambientCG (Lennart Demes)"
+    ],
+    "source": "https://ambientcg.com/a/Facade006",
+    "license": "CC0"
+  },
+  {
+    "key": "facade-Facade018A",
+    "title": "Facade018A",
+    "authors": [
+      "ambientCG (Lennart Demes)"
+    ],
+    "source": "https://ambientcg.com/a/Facade018A",
+    "license": "CC0"
+  },
+  {
+    "key": "facade-Facade018C",
+    "title": "Facade018C",
+    "authors": [
+      "ambientCG (Lennart Demes)"
+    ],
+    "source": "https://ambientcg.com/a/Facade018C",
+    "license": "CC0"
+  },
+  {
+    "key": "facade-Facade019A",
+    "title": "Facade019A",
+    "authors": [
+      "ambientCG (Lennart Demes)"
+    ],
+    "source": "https://ambientcg.com/a/Facade019A",
+    "license": "CC0"
+  },
+  {
+    "key": "facade-Facade019C",
+    "title": "Facade019C",
+    "authors": [
+      "ambientCG (Lennart Demes)"
+    ],
+    "source": "https://ambientcg.com/a/Facade019C",
+    "license": "CC0"
+  },
+  {
+    "key": "facade-Facade020A",
+    "title": "Facade020A",
+    "authors": [
+      "ambientCG (Lennart Demes)"
+    ],
+    "source": "https://ambientcg.com/a/Facade020A",
+    "license": "CC0"
+  },
+  {
+    "key": "facade-Facade020C",
+    "title": "Facade020C",
+    "authors": [
+      "ambientCG (Lennart Demes)"
+    ],
+    "source": "https://ambientcg.com/a/Facade020C",
+    "license": "CC0"
+  },
+  {
+    "key": "sky-day",
+    "title": "kloofendal_48d_partly_cloudy_puresky",
+    "authors": [
+      "Greg Zaal",
+      "Jarod Guest"
+    ],
+    "source": "https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky",
+    "license": "CC0"
+  },
+  {
+    "key": "sky-night",
+    "title": "qwantani_night_puresky",
+    "authors": [
+      "Greg Zaal",
+      "Jarod Guest"
+    ],
+    "source": "https://polyhaven.com/a/qwantani_night_puresky",
+    "license": "CC0"
+  },
+  {
+    "key": "sky-overcast",
+    "title": "kloofendal_overcast_puresky",
+    "authors": [
+      "Greg Zaal"
+    ],
+    "source": "https://polyhaven.com/a/kloofendal_overcast_puresky",
+    "license": "CC0"
+  },
+  {
+    "key": "sky-snow",
+    "title": "snow_field_puresky",
+    "authors": [
+      "Jarod Guest",
+      "Sergej Majboroda"
+    ],
+    "source": "https://polyhaven.com/a/snow_field_puresky",
+    "license": "CC0"
+  },
+  {
+    "key": "sky-sunset",
+    "title": "qwantani_sunset_puresky",
+    "authors": [
+      "Greg Zaal",
+      "Jarod Guest"
+    ],
+    "source": "https://polyhaven.com/a/qwantani_sunset_puresky",
+    "license": "CC0"
+  },
+  {
+    "key": "texture-asphalt_02",
+    "title": "asphalt_02",
+    "authors": [
+      "Rob Tuytel"
+    ],
+    "source": "https://polyhaven.com/a/asphalt_02",
+    "license": "CC0"
+  },
+  {
+    "key": "texture-concrete_pavement",
+    "title": "concrete_pavement",
+    "authors": [
+      "Charlotte Baglioni"
+    ],
+    "source": "https://polyhaven.com/a/concrete_pavement",
+    "license": "CC0"
+  },
+  {
+    "key": "texture-concrete_wall_008",
+    "title": "concrete_wall_008",
+    "authors": [
+      "Dario Barresi",
+      "Charlotte Baglioni"
+    ],
+    "source": "https://polyhaven.com/a/concrete_wall_008",
+    "license": "CC0"
+  }
+]

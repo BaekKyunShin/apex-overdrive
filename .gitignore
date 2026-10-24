@@ -11,3 +11,7 @@ e2e/output
 .DS_Store
 .playwright-mcp
 .vitest
+
+# 에셋 원본 캐시·로컬 비밀값
+.assets-cache
+.env.local

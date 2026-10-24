@@ -78,7 +78,10 @@ function stripIndices(rings: number, perRing: number): Uint32BufferAttribute {
   return new Uint32BufferAttribute(idx, 1);
 }
 
-/** 도로 노면: 샘플마다 (오른쪽 끝, 중앙, 왼쪽 끝) 3개 정점. uv.v = 진행거리/8m. */
+/** 실사 아스팔트 텍스처 한 장이 덮는 크기(m). */
+export const ROAD_TILE = 3;
+
+/** 도로 노면: 샘플마다 (오른쪽 끝, 중앙, 왼쪽 끝) 3개 정점. uv = (가로 m, 진행거리 m) / ROAD_TILE. */
 export function buildRoadGeometry(track: Track): BufferGeometry {
   const rings = track.count + 1;
   const pos = new Float32Array(rings * 9);
@@ -98,8 +101,8 @@ export function buildRoadGeometry(track: Track): BufferGeometry {
       nor[v * 3] = track.nx[g.i]!;
       nor[v * 3 + 1] = track.ny[g.i]!;
       nor[v * 3 + 2] = track.nz[g.i]!;
-      uv[v * 2] = (d + g.hw) / (2 * g.hw);
-      uv[v * 2 + 1] = g.s / 8;
+      uv[v * 2] = d / ROAD_TILE;
+      uv[v * 2 + 1] = g.s / ROAD_TILE;
       road[v * 3] = g.s;
       road[v * 3 + 1] = d;
       road[v * 3 + 2] = g.hw;

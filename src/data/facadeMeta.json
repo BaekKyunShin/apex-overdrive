@@ -1,0 +1,67 @@
+[
+  {
+    "key": "glass",
+    "id": "Facade001",
+    "night": null,
+    "tile": [
+      26,
+      26
+    ],
+    "grid": [
+      8,
+      8
+    ]
+  },
+  {
+    "key": "office",
+    "id": "Facade006",
+    "night": null,
+    "tile": [
+      25,
+      25
+    ],
+    "grid": [
+      10,
+      7
+    ]
+  },
+  {
+    "key": "brick",
+    "id": "Facade018A",
+    "night": "Facade018C",
+    "tile": [
+      20,
+      20
+    ],
+    "grid": [
+      6,
+      6
+    ]
+  },
+  {
+    "key": "stone",
+    "id": "Facade019A",
+    "night": "Facade019C",
+    "tile": [
+      20,
+      20
+    ],
+    "grid": [
+      6,
+      6
+    ]
+  },
+  {
+    "key": "pillar",
+    "id": "Facade020A",
+    "night": "Facade020C",
+    "tile": [
+      20,
+      20
+    ],
+    "grid": [
+      6,
+      6
+    ]
+  }
+]

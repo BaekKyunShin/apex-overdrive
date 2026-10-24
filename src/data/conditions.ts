@@ -1,8 +1,24 @@
 import type { TimeOfDay, Weather } from '../app/launchParams';
+import skyMetaJson from './skyMeta.json';
 
 export type { TimeOfDay, Weather };
 export type Rgb = [number, number, number];
 export type Precipitation = 'none' | 'rain' | 'snow';
+
+/** 실사 하늘 사진(Poly Haven HDRI) 키. 변환: scripts/assets/skies.mjs */
+export type SkyKey = 'day' | 'sunset' | 'night' | 'overcast' | 'snow';
+
+export interface SkyMeta {
+  key: string;
+  id: string;
+  /** 8비트 저장 배율(텍스처 값 × scale = 원래 밝기). */
+  scale: number;
+  sun: { elevationDeg: number; azimuthDeg: number; peak: number };
+  horizon: Rgb;
+  zenith: Rgb;
+}
+
+export const SKY_META = skyMetaJson as unknown as Record<SkyKey, SkyMeta>;
 
 export const TIMES_OF_DAY: readonly TimeOfDay[] = ['day', 'sunset', 'night'];
 export const WEATHERS: readonly Weather[] = ['clear', 'rain', 'fog', 'snow'];
@@ -28,7 +44,15 @@ function luma(c: Rgb): number {
   return c[0] * 0.2126 + c[1] * 0.7152 + c[2] * 0.0722;
 }
 
+interface SkyChoice {
+  sky: SkyKey;
+  intensity: number;
+  tint: Rgb;
+}
+
 interface TimePreset {
+  /** 맑을 때 하늘 사진·밝기. 흐림·눈은 SKY_BY_WEATHER. */
+  clearSky: SkyChoice;
   sunElevationDeg: number;
   sunAzimuthDeg: number;
   sunColor: Rgb;
@@ -72,6 +96,7 @@ interface WeatherPreset {
 
 const TIMES: Record<TimeOfDay, TimePreset> = {
   day: {
+    clearSky: { sky: 'day', intensity: 1, tint: [1, 1, 1] },
     sunElevationDeg: 48,
     sunAzimuthDeg: 150,
     sunColor: lin(0xfff1df),
@@ -96,6 +121,7 @@ const TIMES: Record<TimeOfDay, TimePreset> = {
     headlights: false,
   },
   sunset: {
+    clearSky: { sky: 'sunset', intensity: 0.38, tint: [1, 1, 1] },
     sunElevationDeg: 7,
     sunAzimuthDeg: 255,
     sunColor: lin(0xffad62),
@@ -120,6 +146,7 @@ const TIMES: Record<TimeOfDay, TimePreset> = {
     headlights: true,
   },
   night: {
+    clearSky: { sky: 'night', intensity: 0.012, tint: [0.8, 0.9, 1.15] },
     // 밤의 방향광은 달빛.
     sunElevationDeg: 38,
     sunAzimuthDeg: 200,
@@ -153,11 +180,36 @@ const WEATHER: Record<Weather, WeatherPreset> = {
   snow: { cloudCover: 0.85, fogMul: 2.8, sunMul: 0.35, overcast: 0.75, overcastLevel: 0.9, wetness: 0.3, precipitation: 'snow', precipitationRate: 0.7, grip: 0.68, snowCover: 0.85, headlights: true },
 };
 
-export interface Conditions extends Omit<TimePreset, 'headlights'>, Omit<WeatherPreset, 'fogMul' | 'sunMul' | 'headlights' | 'overcastLevel'> {
+/** 흐림·눈 날씨의 하늘: 시간대별 밝기·색조. */
+const SKY_BY_WEATHER: Partial<Record<Weather, Record<TimeOfDay, SkyChoice>>> = {
+  rain: {
+    day: { sky: 'overcast', intensity: 0.62, tint: [1, 1, 1.02] },
+    sunset: { sky: 'overcast', intensity: 0.26, tint: [1.2, 0.86, 0.68] },
+    night: { sky: 'overcast', intensity: 0.01, tint: [0.75, 0.85, 1.2] },
+  },
+  fog: {
+    day: { sky: 'overcast', intensity: 0.8, tint: [1, 1, 1] },
+    sunset: { sky: 'overcast', intensity: 0.34, tint: [1.2, 0.88, 0.7] },
+    night: { sky: 'overcast', intensity: 0.012, tint: [0.75, 0.85, 1.2] },
+  },
+  snow: {
+    day: { sky: 'snow', intensity: 0.95, tint: [0.98, 1, 1.04] },
+    sunset: { sky: 'snow', intensity: 0.4, tint: [1.15, 0.9, 0.78] },
+    night: { sky: 'snow', intensity: 0.014, tint: [0.75, 0.85, 1.2] },
+  },
+};
+
+export interface Conditions extends Omit<TimePreset, 'headlights' | 'clearSky'>, Omit<WeatherPreset, 'fogMul' | 'sunMul' | 'headlights' | 'overcastLevel'> {
   time: TimeOfDay;
   weather: Weather;
   headlights: boolean;
   lightning: boolean;
+  skyMap: SkyKey;
+  /** 하늘 사진 밝기 배수(저장 배율과 별개). */
+  skyIntensity: number;
+  skyTint: Rgb;
+  /** 사진 속 태양이 sunAzimuthDeg에 오도록 하늘을 돌리는 각(도). */
+  skyRotationDeg: number;
 }
 
 /** 흐림 정도만큼 색을 같은 밝기의 회색 쪽으로 옮긴다. */
@@ -171,10 +223,20 @@ function overcastTint(c: Rgb, w: WeatherPreset): Rgb {
 export function resolveConditions(time: TimeOfDay, weather: Weather): Conditions {
   const t = TIMES[time];
   const w = WEATHER[weather];
-  const darker = w.overcast > 0 ? 1 - w.overcast * 0.12 : 1;
+  const choice = SKY_BY_WEATHER[weather]?.[time] ?? t.clearSky;
+  const meta = SKY_META[choice.sky];
+  // 맑은 낮·노을은 사진 속 태양 고도를 그대로 써서 그림자와 하늘이 맞게 한다.
+  const sunElevationDeg = weather === 'clear' && time !== 'night' ? meta.sun.elevationDeg : t.sunElevationDeg;
+  const skyHorizon: Rgb = [0, 1, 2].map((i) => meta.horizon[i]! * choice.intensity * choice.tint[i]!) as Rgb;
+  const { clearSky: _clearSky, ...preset } = t;
   return {
-    ...t,
+    ...preset,
     ...w,
+    sunElevationDeg,
+    skyMap: choice.sky,
+    skyIntensity: choice.intensity,
+    skyTint: choice.tint,
+    skyRotationDeg: t.sunAzimuthDeg - meta.sun.azimuthDeg,
     time,
     weather,
     sunColor: mix(t.sunColor, [0.85, 0.88, 0.92], w.overcast * 0.7),
@@ -183,7 +245,8 @@ export function resolveConditions(time: TimeOfDay, weather: Weather): Conditions
     skyHorizon: overcastTint(t.skyHorizon, w),
     hemiSky: overcastTint(t.hemiSky, w),
     hemiIntensity: t.hemiIntensity * (1 + w.overcast * 0.5),
-    fogColor: scale(overcastTint(t.fogColor, w), darker),
+    // 안개는 하늘 사진의 지평선 색을 따른다(먼 건물이 하늘에 녹아들게).
+    fogColor: scale(skyHorizon, 1),
     fogDensity: t.fogDensity * w.fogMul,
     saturation: t.saturation * (1 - w.overcast * 0.18),
     bloomIntensity: t.bloomIntensity * (w.precipitation === 'rain' ? 1.25 : 1),

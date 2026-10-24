@@ -1,0 +1,102 @@
+{
+  "day": {
+    "key": "day",
+    "id": "kloofendal_48d_partly_cloudy_puresky",
+    "scale": 3.9182,
+    "sun": {
+      "elevationDeg": 47.88,
+      "azimuthDeg": 55.74,
+      "peak": 591.83
+    },
+    "horizon": [
+      0.4417,
+      0.47472,
+      0.57598
+    ],
+    "zenith": [
+      0.50668,
+      0.55008,
+      0.70107
+    ]
+  },
+  "sunset": {
+    "key": "sunset",
+    "id": "qwantani_sunset_puresky",
+    "scale": 5.4931,
+    "sun": {
+      "elevationDeg": 6.09,
+      "azimuthDeg": 53.98,
+      "peak": 308.16
+    },
+    "horizon": [
+      2.6322,
+      1.908,
+      1.25028
+    ],
+    "zenith": [
+      0.22034,
+      0.35674,
+      0.6141
+    ]
+  },
+  "night": {
+    "key": "night",
+    "id": "qwantani_night_puresky",
+    "scale": 10.4264,
+    "sun": {
+      "elevationDeg": 50.3,
+      "azimuthDeg": 69.14,
+      "peak": 0.13
+    },
+    "horizon": [
+      1.63674,
+      2.13278,
+      2.13681
+    ],
+    "zenith": [
+      0.48422,
+      0.44536,
+      0.45366
+    ]
+  },
+  "overcast": {
+    "key": "overcast",
+    "id": "kloofendal_overcast_puresky",
+    "scale": 4.3197,
+    "sun": {
+      "elevationDeg": 22.96,
+      "azimuthDeg": 60.41,
+      "peak": 5.02
+    },
+    "horizon": [
+      0.68002,
+      0.72401,
+      0.81041
+    ],
+    "zenith": [
+      0.91979,
+      1.0676,
+      1.34811
+    ]
+  },
+  "snow": {
+    "key": "snow",
+    "id": "snow_field_puresky",
+    "scale": 2.2951,
+    "sun": {
+      "elevationDeg": 17.01,
+      "azimuthDeg": 46.81,
+      "peak": 1.74
+    },
+    "horizon": [
+      0.61382,
+      0.60602,
+      0.57709
+    ],
+    "zenith": [
+      0.72866,
+      0.72938,
+      0.71628
+    ]
+  }
+}

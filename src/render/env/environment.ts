@@ -1,4 +1,5 @@
 import {
+  ClampToEdgeWrapping,
   Color,
   DirectionalLight,
   FogExp2,
@@ -6,13 +7,17 @@ import {
   Matrix4,
   Object3D,
   PMREMGenerator,
+  RepeatWrapping,
   Scene,
+  SRGBColorSpace,
+  TextureLoader,
   Vector3,
   type Camera,
+  type Texture,
   type WebGLRenderer,
   type WebGLRenderTarget,
 } from 'three';
-import type { Conditions, Rgb } from '../../data/conditions';
+import { SKY_META, type Conditions, type Rgb, type SkyKey } from '../../data/conditions';
 import { DEG } from '../../core/math';
 import { GLOBAL_UNIFORMS } from '../core/materialPatch';
 import type { RenderPipeline } from '../core/pipeline';
@@ -56,6 +61,9 @@ export class Environment {
   private envTarget?: WebGLRenderTarget;
   private shadowHalf = 85;
   private lightningTimer = 3;
+  private readonly photoSkies = new Map<SkyKey, Promise<Texture | null>>();
+  private readonly loadedSkies = new Map<SkyKey, Texture>();
+  private bakeProps?: Object3D;
   private flashLevel = 0;
   private flashDecay = 0;
 
@@ -145,7 +153,44 @@ export class Environment {
       pipeline.bloom.intensity = c.bloomIntensity;
       pipeline.bloom.luminanceMaterial.threshold = c.bloomThreshold;
     }
+    this.bakeProps = opts.bakeProps;
+    this.applyPhotoSky(c);
     this.bake(c, opts.bakeProps);
+  }
+
+  /** 실사 하늘 사진을 적용한다. 아직 안 받았으면 받는 동안 계산 하늘을 쓰고, 도착하면 바꿔 끼우고 반사맵을 다시 굽는다. */
+  private applyPhotoSky(c: Conditions): void {
+    const meta = SKY_META[c.skyMap];
+    const tex = this.loadedSkies.get(c.skyMap);
+    const fog = rgb(c.fogColor);
+    const tint = new Color(c.skyTint[0], c.skyTint[1], c.skyTint[2]);
+    const fogBlend = Math.min(0.85, c.fogDensity / 0.006);
+    this.sky.setPhoto(tex ?? null, meta.scale * c.skyIntensity, tint, c.skyRotationDeg * DEG, fog, fogBlend);
+    if (tex) return;
+    void this.loadPhotoSky(c.skyMap).then((loaded) => {
+      if (!loaded || this.conditions !== c) return;
+      this.sky.setPhoto(loaded, meta.scale * c.skyIntensity, tint, c.skyRotationDeg * DEG, fog, fogBlend);
+      this.bake(c, this.bakeProps);
+    });
+  }
+
+  private loadPhotoSky(key: SkyKey): Promise<Texture | null> {
+    let p = this.photoSkies.get(key);
+    if (!p) {
+      p = new TextureLoader()
+        .loadAsync(`${import.meta.env.BASE_URL}assets/sky/${key}.webp`)
+        .then((t) => {
+          t.colorSpace = SRGBColorSpace;
+          t.wrapS = RepeatWrapping;
+          t.wrapT = ClampToEdgeWrapping;
+          t.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
+          this.loadedSkies.set(key, t);
+          return t;
+        })
+        .catch(() => null);
+      this.photoSkies.set(key, p);
+    }
+    return p;
   }
 
   /** 하늘 + 주변 실루엣을 PMREM 반사맵으로 굽는다(조건이 바뀔 때만). */
@@ -158,7 +203,7 @@ export class Environment {
     envScene.add(sun, new HemisphereLight(this.hemi.color, this.hemi.groundColor, this.hemi.intensity));
     if (props) envScene.add(props);
     const pmrem = new PMREMGenerator(this.renderer);
-    const target = pmrem.fromScene(envScene, 0, 0.5, 3000);
+    const target = pmrem.fromScene(envScene, 0, 0.5, 3000, { size: 512 });
     pmrem.dispose();
     if (props) envScene.remove(props);
     this.envTarget?.dispose();

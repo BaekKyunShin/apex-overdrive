@@ -1,0 +1,29 @@
+// 노면·벽 실사 텍스처(Poly Haven, CC0) → public/assets/textures/<key>_{color,normal,orm}.jpg
+// 실행: node scripts/assets/textures.mjs
+import { join } from 'node:path';
+import sharp from 'sharp';
+import { CACHE, OUT, addCredit, download, ensureDir, polyHavenAuthors } from './lib.mjs';
+
+/** 게임 키 → Poly Haven 텍스처, 결과 크기(px). */
+const TEXTURES = [
+  { key: 'asphalt', id: 'asphalt_02', size: 2048 },
+  { key: 'concrete', id: 'concrete_wall_008', size: 1024 },
+  { key: 'curb', id: 'concrete_pavement', size: 1024 },
+];
+
+const dir = ensureDir(join(OUT, 'textures'));
+for (const t of TEXTURES) {
+  const files = await (await fetch(`https://api.polyhaven.com/files/${t.id}`)).json();
+  const get = async (map) => {
+    const info = files[map]?.['2k']?.jpg;
+    if (!info) return null;
+    return download(info.url, join(CACHE, 'polyhaven', 'tex', t.id, `${map}.jpg`));
+  };
+  const base = join(dir, t.key);
+  await sharp(await get('Diffuse')).resize(t.size, t.size).jpeg({ quality: 86 }).toFile(`${base}_color.jpg`);
+  await sharp(await get('nor_gl')).resize(t.size, t.size).jpeg({ quality: 90 }).toFile(`${base}_normal.jpg`);
+  // arm = AO·거칠기·금속성(glTF ORM과 같은 채널 순서)
+  await sharp(await get('arm')).resize(t.size, t.size).jpeg({ quality: 90 }).toFile(`${base}_orm.jpg`);
+  addCredit({ key: `texture-${t.id}`, title: t.id, authors: await polyHavenAuthors(t.id), source: `https://polyhaven.com/a/${t.id}`, license: 'CC0' });
+  console.log(t.key, t.id);
+}

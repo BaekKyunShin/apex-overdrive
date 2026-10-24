@@ -16,11 +16,16 @@
   },
   "dependencies": {
     "@fontsource-variable/saira": "5.3.0",
+    "n8ao": "2.0.1",
     "postprocessing": "6.39.5",
     "pretendard": "1.3.9",
     "three": "0.186.1"
   },
   "devDependencies": {
+    "@gltf-transform/cli": "4.5.1",
+    "@gltf-transform/core": "4.5.1",
+    "@gltf-transform/extensions": "4.5.1",
+    "@gltf-transform/functions": "4.5.1",
     "@playwright/test": "1.64.1",
     "@types/node": "24.19.2",
     "@types/three": "0.186.0",
@@ -28,6 +33,8 @@
     "@vitest/browser-playwright": "5.0.5",
     "happy-dom": "21.0.4",
     "lil-gui": "0.21.0",
+    "meshoptimizer": "1.2.0",
+    "sharp": "0.35.5",
     "typescript": "6.0.3",
     "vite": "8.3.5",
     "vitest": "5.0.5"

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { resolveConditions, TIMES_OF_DAY, WEATHERS } from './conditions';
+import { resolveConditions, TIMES_OF_DAY, WEATHERS, SKY_META } from './conditions';
 
 describe('resolveConditions', () => {
   it('12가지 조합 모두 유효한 범위의 값을 낸다', () => {
@@ -77,5 +77,43 @@ describe('resolveConditions', () => {
         expect(x).toBeLessThanOrEqual(1);
       }
     }
+  });
+});
+
+describe('실사 하늘(HDRI) 선택', () => {
+  const combos = TIMES_OF_DAY.flatMap((t) => WEATHERS.map((w) => resolveConditions(t, w)));
+
+  it('모든 조합이 준비된 하늘 사진과 양수 밝기를 쓴다', () => {
+    for (const c of combos) {
+      expect(SKY_META[c.skyMap]).toBeDefined();
+      expect(c.skyIntensity).toBeGreaterThan(0);
+    }
+  });
+
+  it('맑으면 시간대 하늘, 비·안개는 흐린 하늘, 눈은 눈 하늘', () => {
+    expect(resolveConditions('day', 'clear').skyMap).toBe('day');
+    expect(resolveConditions('sunset', 'clear').skyMap).toBe('sunset');
+    expect(resolveConditions('night', 'clear').skyMap).toBe('night');
+    expect(resolveConditions('day', 'rain').skyMap).toBe('overcast');
+    expect(resolveConditions('sunset', 'fog').skyMap).toBe('overcast');
+    expect(resolveConditions('day', 'snow').skyMap).toBe('snow');
+  });
+
+  it('맑은 낮·노을은 햇빛 방향이 사진 속 태양과 같다(그림자와 하늘이 맞게)', () => {
+    for (const t of ['day', 'sunset'] as const) {
+      const c = resolveConditions(t, 'clear');
+      const meta = SKY_META[c.skyMap]!;
+      expect(Math.abs(c.sunElevationDeg - meta.sun.elevationDeg)).toBeLessThan(0.5);
+      const az = (((meta.sun.azimuthDeg + c.skyRotationDeg - c.sunAzimuthDeg) % 360) + 540) % 360 - 180;
+      expect(Math.abs(az)).toBeLessThan(0.5);
+    }
+  });
+
+  it('안개 색은 하늘 지평선 색을 따른다(먼 건물이 하늘에 자연스럽게 녹게)', () => {
+    const c = resolveConditions('day', 'clear');
+    const meta = SKY_META[c.skyMap]!;
+    const sky = meta.horizon.map((v, i) => v * c.skyIntensity * c.skyTint[i]!);
+    const ratio = (a: number[]) => a[2]! / Math.max(1e-6, a[0]!);
+    expect(Math.abs(ratio(c.fogColor) - ratio(sky))).toBeLessThan(0.15);
   });
 });

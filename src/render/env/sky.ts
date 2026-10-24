@@ -1,4 +1,4 @@
-import { BackSide, Color, Mesh, ShaderMaterial, SphereGeometry, Vector2, Vector3 } from 'three';
+import { BackSide, Color, Mesh, ShaderMaterial, SphereGeometry, Vector2, Vector3, type Texture } from 'three';
 
 /**
  * 하늘 돔: 고도 그라데이션 + 태양(또는 달) 원반·후광 + 구름층 + 별.
@@ -30,7 +30,26 @@ uniform vec2 cloudOffset;
 uniform float stars;
 uniform float time;
 uniform float flash;
+uniform sampler2D skyMap;
+uniform float skyMix;
+uniform float skyScale;
+uniform vec3 skyTint;
+uniform float skyRot;
+uniform vec3 skyFog;
+uniform float skyFogBlend;
 varying vec3 vDir;
+
+// 실사 하늘 사진(위쪽 반구 정방형). 이음매(u=0/1)에서 밉맵이 튀지 않게 미분을 감싸서 쓴다.
+vec3 photoSky(vec3 dir) {
+  float u = atan(dir.z, dir.x) * 0.15915494 + 0.5 + skyRot * 0.15915494;
+  float v = asin(clamp(dir.y, 0.0, 1.0)) * 0.63661977;
+  vec2 uv = vec2(u, max(v, 0.002));
+  vec2 dx = dFdx(uv);
+  vec2 dy = dFdy(uv);
+  dx.x -= floor(dx.x + 0.5);
+  dy.x -= floor(dy.x + 0.5);
+  return textureGrad(skyMap, vec2(fract(uv.x), uv.y), dx, dy).rgb * skyScale * skyTint;
+}
 
 float hash12(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -104,6 +123,13 @@ void main() {
 
   vec3 cloudCol = mix(cloudShade, cloudLit, 0.35 + 0.65 * pow(mu, 3.0));
   col = mix(col, cloudCol, cloud * 0.92);
+  if (skyMix > 0.0) {
+    vec3 photo = photoSky(dir);
+    // 지평선 아래는 지평선 색을 어둡게 이어 붙이고, 지평선 근처는 안개색으로 살짝 녹인다.
+    photo = mix(photo, skyFog * 0.55, smoothstep(0.0, -0.12, h));
+    photo = mix(photo, skyFog, skyFogBlend * (1.0 - smoothstep(0.0, 0.35, max(h, 0.0))));
+    col = mix(col, photo, skyMix);
+  }
   col += vec3(0.6, 0.65, 0.9) * flash * (0.4 + cloud);
   gl_FragColor = vec4(col, 1.0);
 }
@@ -153,6 +179,13 @@ export class Sky {
         stars: { value: 0 },
         time: { value: 0 },
         flash: { value: 0 },
+        skyMap: { value: null },
+        skyMix: { value: 0 },
+        skyScale: { value: 1 },
+        skyTint: { value: new Color(1, 1, 1) },
+        skyRot: { value: 0 },
+        skyFog: { value: new Color() },
+        skyFogBlend: { value: 0 },
       },
     });
     this.mesh = new Mesh(new SphereGeometry(radius, 48, 24), material);
@@ -177,6 +210,18 @@ export class Sky {
     (u['cloudLit']!.value as Color).copy(p.cloudLit);
     (u['cloudShade']!.value as Color).copy(p.cloudShade);
     u['stars']!.value = p.stars;
+  }
+
+  /** 실사 하늘 사진을 쓴다(null이면 계산 하늘). scale = 저장 배율 × 밝기, rotation = 방위 회전(rad). */
+  setPhoto(map: Texture | null, scale: number, tint: Color, rotation: number, fog: Color, fogBlend: number): void {
+    const u = this.u;
+    u['skyMap']!.value = map;
+    u['skyMix']!.value = map ? 1 : 0;
+    u['skyScale']!.value = scale;
+    (u['skyTint']!.value as Color).copy(tint);
+    u['skyRot']!.value = rotation;
+    (u['skyFog']!.value as Color).copy(fog);
+    u['skyFogBlend']!.value = fogBlend;
   }
 
   update(dt: number, cameraX: number, cameraY: number, cameraZ: number, flash: number): void {

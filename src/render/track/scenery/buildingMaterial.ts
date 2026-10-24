@@ -1,9 +1,38 @@
-import { BoxGeometry, InstancedBufferAttribute, InstancedMesh, Matrix4, MeshStandardMaterial, Quaternion, Vector3 } from 'three';
+import { BoxGeometry, InstancedBufferAttribute, InstancedMesh, Matrix4, MeshStandardMaterial, Quaternion, Vector3, Vector4, type DataArrayTexture } from 'three';
+import facadeMeta from '../../../data/facadeMeta.json';
 import { patchMaterial } from '../../core/materialPatch';
+import { loadTextureArray } from '../../core/textureArray';
 import type { BuildingSpot } from './cityPlan';
+
+/** 실사 외벽(ambientCG) 층 순서 = facadeMeta.json 순서. */
+export const FACADES = facadeMeta as unknown as { key: string; tile: [number, number]; grid: [number, number] }[];
+const FACADE_INDEX = Object.fromEntries(FACADES.map((f, i) => [f.key, i])) as Record<string, number>;
+
+/** 건물 양식·시드 → 외벽 층 번호(무작위 상태를 더 쓰지 않아 도시 배치는 그대로). */
+export function facadeFor(style: number, seed: number): number {
+  const r = (seed * 7.31) % 1;
+  const pick = (...keys: [string, number][]): number => {
+    for (const [k, p] of keys) if (r < p) return FACADE_INDEX[k] ?? 0;
+    return FACADE_INDEX[keys[keys.length - 1]![0]] ?? 0;
+  };
+  switch (style) {
+    case 0:
+      return pick(['glass', 0.7], ['office', 1]);
+    case 1:
+      return pick(['office', 0.45], ['stone', 0.75], ['glass', 1]);
+    case 2:
+      return pick(['brick', 0.4], ['pillar', 0.75], ['stone', 1]);
+    case 3:
+      return pick(['brick', 0.6], ['pillar', 1]);
+    default:
+      return FACADE_INDEX['office'] ?? 0;
+  }
+}
 
 const VERTEX_HEADER = /* glsl */ `
 attribute vec4 aStyle;
+varying vec3 vFacT;
+varying vec3 vFacB;
 attribute vec3 aTint;
 varying vec3 vLocal;
 varying vec3 vLocalN;
@@ -19,6 +48,10 @@ vLocalN = normal;
 vSize = bSize;
 vStyle = aStyle;
 vTint = aTint;
+// 외벽 노멀맵용 접선(뷰 공간): u = 벽면 가로(bF.x), v = 위
+vec3 fTanL = abs(normal.x) > 0.5 ? vec3(0.0, 0.0, sign(normal.x)) : vec3(-sign(normal.z), 0.0, 0.0);
+vFacT = normalize(mat3(modelViewMatrix) * (mat3(instanceMatrix) * fTanL));
+vFacB = normalize(mat3(modelViewMatrix) * (mat3(instanceMatrix) * vec3(0.0, 1.0, 0.0)));
 `;
 
 const FRAGMENT_HEADER = /* glsl */ `
@@ -27,6 +60,14 @@ varying vec3 vLocalN;
 varying vec3 vSize;
 varying vec4 vStyle;
 varying vec3 vTint;
+varying vec3 vFacT;
+varying vec3 vFacB;
+uniform highp sampler2DArray uFacadeColor;
+uniform highp sampler2DArray uFacadeNormal;
+uniform highp sampler2DArray uFacadeOrm;
+uniform highp sampler2DArray uFacadeEmit;
+uniform vec4 uFacadeTile[${Math.max(1, FACADES.length)}];
+uniform float uFacadeReady;
 float bHash(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx) * 0.1031);
   p3 += dot(p3, p3.yzx + 33.33);
@@ -76,6 +117,23 @@ bCol = mix(bCol, bRoofCol, bRoof);
 bCol *= 0.8 + 0.2 * smoothstep(0.0, 14.0, bF.y);
 bCol = mix(bCol, vec3(0.86, 0.89, 0.93), bRoof * uSnow);
 bCol *= 1.0 - uWetness * 0.25 * (1.0 - bWin);
+// 실사 외벽: 1층(상가 띠) 위쪽 벽면은 사진 텍스처로 덮는다.
+float fLayer = floor(vStyle.w + 0.5);
+vec4 fTile = uFacadeTile[int(fLayer)];
+vec2 fUv = vec2((bF.x + bFaceW * 0.5) / fTile.x, (bF.y - 4.4) / fTile.y);
+float fMask = uFacadeReady * (1.0 - bRoof) * step(4.4, bF.y) * step(bF.y, vSize.y - 0.6);
+vec3 fOrm = vec3(1.0, 0.8, 0.0);
+vec3 fEmit = vec3(0.0);
+if (fMask > 0.0) {
+  vec3 fCol = texture(uFacadeColor, vec3(fUv, fLayer)).rgb;
+  fOrm = texture(uFacadeOrm, vec3(fUv, fLayer)).rgb;
+  fEmit = texture(uFacadeEmit, vec3(fUv, fLayer)).rgb;
+  fCol *= 0.82 + 0.3 * fract(bSeed * 17.3);
+  fCol *= mix(1.0, fOrm.r, 0.8);
+  fCol = mix(fCol, vec3(0.86, 0.89, 0.93), uSnow * 0.15);
+  fCol *= 1.0 - uWetness * 0.2;
+  bCol = mix(bCol, fCol, fMask);
+}
 diffuseColor.rgb = bCol;
 
 float bH = bHash(bCell + vec2(bSeed * 173.0, (sideX ? 3.0 : 7.0) + sign(bN.x + bN.z) * 11.0));
@@ -89,17 +147,30 @@ bLit = mix(bLit, bWin * uWindowLights * 0.16 * bOcc, bFar);
 vec3 bWarm = mix(vec3(1.0, 0.68, 0.38), vec3(0.7, 0.84, 1.0), step(0.72, fract(bH * 7.31)));
 float bShopOn = step(0.35, bHash(vec2(floor((bF.x + bFaceW * 0.5) / 5.0), bSeed * 91.0)));
 vec3 bShopCol = mix(vec3(1.0, 0.8, 0.55), mix(vec3(0.3, 0.85, 1.0), vec3(1.0, 0.3, 0.55), step(0.5, fract(bSeed * 3.7 + bH))), step(0.8, fract(bSeed * 13.1 + floor(bF.x / 5.0) * 0.37)));
-vec3 bLight = (bWarm * bLit * (0.45 + 1.1 * fract(bH * 13.7)) * 1.7 + bShopCol * bShop * bShopOn * 1.25) * uWindowLights;
+vec3 bLight = (bWarm * bLit * (0.45 + 1.1 * fract(bH * 13.7)) * 1.7 * (1.0 - fMask) + bShopCol * bShop * bShopOn * 1.25) * uWindowLights;
+// 실사 외벽 밤 불빛: 창 칸마다 켜짐/꺼짐을 섞는다(건물마다 켜진 비율이 다름).
+vec2 fCell = floor(fUv * fTile.zw);
+float fOn = step(bHash(fCell + vec2(bSeed * 57.0, fLayer * 13.0)), smoothstep(0.25, 1.0, uWindowLights) * 0.38 * bOcc);
+bLight += fEmit * fMask * fOn * uWindowLights * (0.35 + 0.65 * fract(bHash(fCell * 1.7 + bSeed) * 9.1)) * 0.9;
 `;
 
 const ROUGHNESS = /* glsl */ `
 roughnessFactor = mix(bStyle == 0.0 ? 0.12 : 0.86, 0.04 + 0.08 * bPane, bWin);
+roughnessFactor = mix(roughnessFactor, fOrm.g, fMask);
 roughnessFactor = mix(roughnessFactor, 0.95, bRoof);
 roughnessFactor = mix(roughnessFactor, 0.12, uWetness * 0.5 * (1.0 - bRoof));
 `;
 
 const METALNESS = /* glsl */ `
 metalnessFactor = mix(bStyle == 0.0 ? 0.85 : 0.0, 0.88, bWin) * (1.0 - bRoof);
+metalnessFactor = mix(metalnessFactor, fOrm.b, fMask);
+`;
+
+const NORMAL = /* glsl */ `
+if (fMask > 0.0) {
+  vec3 fN = texture(uFacadeNormal, vec3(fUv, fLayer)).xyz * 2.0 - 1.0;
+  normal = normalize(mix(normal, mat3(normalize(vFacT), normalize(vFacB), normal) * fN, fMask));
+}
 `;
 
 const EMISSIVE = /* glsl */ `
@@ -108,8 +179,36 @@ totalEmissiveRadiance += bLight;
 
 export function createBuildingMaterial(): MeshStandardMaterial {
   const m = new MeshStandardMaterial({ color: 0xffffff, roughness: 0.8, metalness: 0 });
+  const uniforms = {
+    uFacadeColor: { value: null as DataArrayTexture | null },
+    uFacadeNormal: { value: null as DataArrayTexture | null },
+    uFacadeOrm: { value: null as DataArrayTexture | null },
+    uFacadeEmit: { value: null as DataArrayTexture | null },
+    uFacadeTile: { value: FACADES.map((f) => new Vector4(f.tile[0], f.tile[1], f.grid[0], f.grid[1])) },
+    uFacadeReady: { value: 0 },
+  };
+  // 사진 텍스처는 비동기로 받고, 오기 전에는 계산 외벽을 그린다.
+  if (typeof document !== 'undefined' && FACADES.length > 0) {
+    const url = (k: string, map: string) => `${import.meta.env.BASE_URL}assets/facades/${k}_${map}.jpg`;
+    const keys = FACADES.map((f) => f.key);
+    void Promise.all([
+      loadTextureArray(keys.map((k) => url(k, 'color')), 1024, true),
+      loadTextureArray(keys.map((k) => url(k, 'normal')), 1024, false),
+      loadTextureArray(keys.map((k) => url(k, 'orm')), 1024, false),
+      loadTextureArray(keys.map((k) => url(k, 'emit')), 512, true),
+    ])
+      .then(([color, normal, orm, emit]) => {
+        uniforms.uFacadeColor.value = color;
+        uniforms.uFacadeNormal.value = normal;
+        uniforms.uFacadeOrm.value = orm;
+        uniforms.uFacadeEmit.value = emit;
+        uniforms.uFacadeReady.value = 1;
+      })
+      .catch(() => undefined);
+  }
   return patchMaterial(m, {
     key: 'apex-building',
+    uniforms,
     vertexHeader: VERTEX_HEADER,
     fragmentHeader: FRAGMENT_HEADER,
     vertexAfter: [['#include <begin_vertex>', VERTEX]],
@@ -117,6 +216,7 @@ export function createBuildingMaterial(): MeshStandardMaterial {
       ['#include <color_fragment>', COLOR],
       ['#include <roughnessmap_fragment>', ROUGHNESS],
       ['#include <metalnessmap_fragment>', METALNESS],
+      ['#include <normal_fragment_maps>', NORMAL],
       ['#include <emissivemap_fragment>', EMISSIVE],
     ],
   });
@@ -140,7 +240,7 @@ export function buildingInstances(spots: readonly BuildingSpot[], material: Mesh
     s.set(b.w, b.h, b.d);
     m4.compose(p, q, s);
     mesh.setMatrixAt(i, m4);
-    style.set([b.style, b.seed, b.floorH, 0], i * 4);
+    style.set([b.style, b.seed, b.floorH, facadeFor(b.style, b.seed)], i * 4);
     tint.set(b.tint, i * 3);
   });
   mesh.count = spots.length;

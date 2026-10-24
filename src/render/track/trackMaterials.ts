@@ -1,6 +1,29 @@
-import { CanvasTexture, Color, DataTexture, DoubleSide, MeshStandardMaterial, RGFormat, RepeatWrapping, SRGBColorSpace, UnsignedByteType, type Texture } from 'three';
+import {
+  CanvasTexture,
+  Color,
+  DataTexture,
+  DoubleSide,
+  MeshStandardMaterial,
+  RGFormat,
+  RepeatWrapping,
+  SRGBColorSpace,
+  TextureLoader,
+  UnsignedByteType,
+  Vector2,
+  type Texture,
+} from 'three';
 import { patchMaterial } from '../core/materialPatch';
 import { makeAsphaltTexture } from './textures';
+
+/** 실사 텍스처(public/assets/textures). 그림이 오기 전에도 재질 구성이 같도록 바로 Texture를 만든다. */
+export function photoTexture(key: string, map: 'color' | 'normal' | 'orm'): Texture {
+  const t = new TextureLoader().load(`${import.meta.env.BASE_URL}assets/textures/${key}_${map}.jpg`);
+  t.wrapS = RepeatWrapping;
+  t.wrapT = RepeatWrapping;
+  t.anisotropy = 8;
+  if (map === 'color') t.colorSpace = SRGBColorSpace;
+  return t;
+}
 
 const NOISE = /* glsl */ `
 float rHash(vec2 p) {
@@ -31,8 +54,19 @@ export interface LampLayout {
  * 눈(가장자리부터 쌓임), 밤 가로등 불빛 웅덩이(광원 대신 진행거리 기준으로 계산).
  */
 export function createRoadMaterial(startS: number, lamps?: LampLayout): MeshStandardMaterial {
-  const map = makeAsphaltTexture();
-  const m = new MeshStandardMaterial({ map, roughness: 0.82, metalness: 0 });
+  // 실사 아스팔트(Poly Haven asphalt_track, 2m 한 장). 노드 테스트 환경에서는 계산 텍스처.
+  const photo = typeof document !== 'undefined';
+  const orm = photo ? photoTexture('asphalt', 'orm') : null;
+  const m = new MeshStandardMaterial({
+    map: photo ? photoTexture('asphalt', 'color') : makeAsphaltTexture(),
+    normalMap: photo ? photoTexture('asphalt', 'normal') : null,
+    normalScale: new Vector2(0.9, 0.9),
+    roughnessMap: orm,
+    aoMap: orm,
+    aoMapIntensity: 0.6,
+    roughness: 1,
+    metalness: 0,
+  });
   const present = lamps?.present ?? [false];
   const maskData = new Uint8Array(present.length * 2);
   present.forEach((p, k) => {
@@ -107,6 +141,12 @@ float rhw = vRoad.z;
 vec2 rw = vRoadW.xz;
 float big = rNoise(rw * 0.035) * 0.6 + rNoise(rw * 0.11) * 0.4;
 diffuseColor.rgb *= 0.82 + 0.3 * big;
+// 차선: 양쪽 가장자리 실선 + 가운데 점선(12m 주기)
+float rLw = fwidth(rl) + 1e-4;
+float rEdge = 1.0 - smoothstep(0.1 - rLw, 0.1 + rLw, abs(abs(rl) - (rhw - 0.55)));
+float rCenter = (1.0 - smoothstep(0.075 - rLw, 0.075 + rLw, abs(rl))) * step(fract(rs / 12.0), 0.5);
+float rPaint = max(rEdge, rCenter) * (0.7 + 0.3 * rNoise(rw * 2.3));
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.6, 0.6, 0.58), rPaint);
 // 출발선(체크무늬)과 그리드 칸
 float ds0 = rs - uStartS;
 float chk = mod(floor(rl / 0.55) + floor(ds0 / 0.55), 2.0);
@@ -131,7 +171,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.82, 0.85, 0.9), clamp(rSnow, 0.0
       ],
       [
         '#include <roughnessmap_fragment>',
-        'roughnessFactor = mix(roughnessFactor, 0.17, uWetness); roughnessFactor = mix(roughnessFactor, 0.035, rPuddle); roughnessFactor = mix(roughnessFactor, 0.9, clamp(rSnow, 0.0, 1.0));',
+        'roughnessFactor = mix(roughnessFactor, 0.55, rPaint); roughnessFactor = mix(roughnessFactor, 0.17, uWetness); roughnessFactor = mix(roughnessFactor, 0.035, rPuddle); roughnessFactor = mix(roughnessFactor, 0.9, clamp(rSnow, 0.0, 1.0));',
       ],
       [
         '#include <normal_fragment_maps>',
