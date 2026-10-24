@@ -96,7 +96,13 @@ export function buildRacingLine(track: Track, opts: RacingLineOptions): RacingLi
     curvature[i] = curvature3(lx(a), lz(a), lx(i), lz(i), lx(b), lz(b));
   }
 
-  // 목표 속도: 코너 한계 → 뒤에서 앞으로 제동 한계(한 바퀴를 두 번 돌아 이음매도 맞춘다)
+  const speed = speedProfile(track, curvature, opts);
+  return { offset, curvature, speed };
+}
+
+/** 곡률 → 목표 속도: 코너 한계(√(a/κ))를 구하고 뒤에서 앞으로 제동 한계를 이어 붙인다(한 바퀴를 두 번 돌아 이음매도 맞춘다). */
+export function speedProfile(track: Track, curvature: Float32Array, opts: Pick<RacingLineOptions, 'lateralAccel' | 'brakeAccel' | 'topSpeed'>): Float32Array {
+  const n = track.count;
   const speed = new Float32Array(n);
   for (let i = 0; i < n; i++) {
     const k = Math.abs(curvature[i]!);
@@ -109,7 +115,7 @@ export function buildRacingLine(track: Track, opts: RacingLineOptions): RacingLi
       if (speed[i]! > reach) speed[i] = reach;
     }
   }
-  return { offset, curvature, speed };
+  return speed;
 }
 
 /** 샘플 i의 주행선 위 점(월드 x, z). */
