@@ -1,5 +1,10 @@
 # APEX OVERDRIVE — 3D 웹 레이싱 게임 제작 계획
 
+
+> **2026-10-24 변경(사용자 요청):** "실사와 같은 사실적 디자인"을 위해 직접 만든 차·배경 대신 외부 실사 에셋을 쓴다.
+> 차 12종은 Sketchfab 실사 모델(주로 Ddiaz Design, CC-BY·CC-BY-NC 허용, 크레딧 표기), 하늘은 Poly Haven HDRI(CC0),
+> 건물 외벽은 ambientCG(CC0), 노면·벽은 Poly Haven 텍스처(CC0). 내려받기·변환 스크립트는 `scripts/assets/`, 출처는 `public/assets/credits.json`.
+
 ## 1. 배경
 - 빈 폴더 `~/Desktop/Racing`에서 새로 만든다. 요청: Three.js(WebGL) 기반, 유료 게임 수준 3D 레이싱 게임.
 - 목표: 설치 없이 브라우저(크롬·사파리)에서 바로 실행되는, 웹 레이싱 게임 중 최고 수준의 완성도.
