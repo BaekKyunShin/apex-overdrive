@@ -130,12 +130,30 @@
     "license": "CC0"
   },
   {
+    "key": "texture-blue_metal_plate",
+    "title": "blue_metal_plate",
+    "authors": [
+      "Rob Tuytel"
+    ],
+    "source": "https://polyhaven.com/a/blue_metal_plate",
+    "license": "CC0"
+  },
+  {
     "key": "texture-concrete_pavement",
     "title": "concrete_pavement",
     "authors": [
       "Charlotte Baglioni"
     ],
     "source": "https://polyhaven.com/a/concrete_pavement",
+    "license": "CC0"
+  },
+  {
+    "key": "texture-concrete_slab_wall",
+    "title": "concrete_slab_wall",
+    "authors": [
+      "Dimitrios Savva"
+    ],
+    "source": "https://polyhaven.com/a/concrete_slab_wall",
     "license": "CC0"
   },
   {
@@ -146,6 +164,27 @@
       "Charlotte Baglioni"
     ],
     "source": "https://polyhaven.com/a/concrete_wall_008",
+    "license": "CC0"
+  },
+  {
+    "key": "texture-corrugated_iron_02",
+    "title": "corrugated_iron_02",
+    "authors": [
+      "Jenelle van Heerden",
+      "Sergej Majboroda"
+    ],
+    "source": "https://polyhaven.com/a/corrugated_iron_02",
+    "license": "CC0"
+  },
+  {
+    "key": "texture-painted_metal_shutter",
+    "title": "painted_metal_shutter",
+    "authors": [
+      "Dario Barresi",
+      "Rico Cilliers",
+      "Charlotte Baglioni"
+    ],
+    "source": "https://polyhaven.com/a/painted_metal_shutter",
     "license": "CC0"
   }
 ]
