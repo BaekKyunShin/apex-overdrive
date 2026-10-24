@@ -1,0 +1,74 @@
+import { Matrix4, Vector3, type InstancedMesh, type Mesh } from 'three';
+import { describe, expect, it } from 'vitest';
+import { CITY_CIRCUIT, CITY_OVERPASS } from '../../../data/tracks/city';
+import { buildTrack } from '../../../sim/track/track';
+import { planCity } from './cityPlan';
+import { TrackField } from './placement';
+import { buildVenue } from './venue';
+import { sideStrip, standDepth } from './venueLayout';
+
+const track = buildTrack(CITY_CIRCUIT.layout);
+const field = new TrackField(track);
+const plan = planCity(track, CITY_CIRCUIT, CITY_OVERPASS, 7, 1);
+const venue = buildVenue(track, CITY_CIRCUIT, plan, CITY_OVERPASS, 7);
+const byName = (n: string) => venue.meshes.find((m) => m.name === n)!;
+const tris = (m: Mesh | InstancedMesh) => (m.geometry.index ? m.geometry.index.count : m.geometry.getAttribute('position').count) / 3;
+
+describe('buildVenue', () => {
+  it('메시 4개: 구조물 2(그림자 드리움) + 디테일 1 + 관중 1(그림자 받기만)', () => {
+    expect(venue.meshes.map((m) => m.name).sort()).toEqual(['venue:crowd', 'venue:detail', 'venue:overpass', 'venue:start']);
+    expect(byName('venue:start').castShadow).toBe(true);
+    expect(byName('venue:overpass').castShadow).toBe(true);
+    expect(byName('venue:detail').castShadow).toBe(false);
+    expect(byName('venue:crowd').castShadow).toBe(false);
+    for (const m of venue.meshes) expect(m.receiveShadow).toBe(true);
+  });
+
+  it('삼각형 예산: 본 패스 + 그림자 패스 합이 14만 개 이하', () => {
+    const total = tris(byName('venue:start')) * 2 + tris(byName('venue:overpass')) * 2 + tris(byName('venue:detail')) + tris(byName('venue:crowd')) * (byName('venue:crowd') as InstancedMesh).count;
+    expect(total).toBeLessThan(140_000);
+    expect((byName('venue:crowd') as InstancedMesh).count).toBeGreaterThan(1500);
+  });
+
+  it('정점 좌표에 NaN이 없다', () => {
+    for (const m of venue.meshes) {
+      const p = m.geometry.getAttribute('position');
+      for (let i = 0; i < p.count; i++) expect(Number.isFinite(p.getX(i) + p.getY(i) + p.getZ(i))).toBe(true);
+    }
+  });
+
+  it('도로·런오프·벽 위에는 높은 곳(빔·고가 상판)만 있다: 노면 + 6m(고가는 기존 밑면 deckY − 1.6) 아래로 들어오지 않는다', () => {
+    const floorOver = (y: number) => Math.min(y + 6, CITY_OVERPASS.deckY - 1.6 - 0.01);
+    for (const name of ['venue:start', 'venue:overpass', 'venue:detail']) {
+      const p = byName(name).geometry.getAttribute('position');
+      let bad = 0;
+      for (let i = 0; i < p.count; i++) {
+        const x = p.getX(i);
+        const z = p.getZ(i);
+        if (field.clear(x, z, 0.3)) continue;
+        const k = field.nearest(x, z);
+        if (p.getY(i) < floorOver(track.py[k]!)) bad++;
+      }
+      expect(bad, name).toBe(0);
+    }
+  });
+
+  it('관중은 관중석 부지 안(벽 바깥 ~ 뒷벽)에 앉는다', () => {
+    const crowd = byName('venue:crowd') as InstancedMesh;
+    const st = plan.grandstands[0]!;
+    const f = sideStrip(track, st.index0, st.index1, st.side);
+    const m = new Matrix4();
+    const p = new Vector3();
+    for (let i = 0; i < crowd.count; i++) {
+      crowd.getMatrixAt(i, m);
+      p.setFromMatrixPosition(m);
+      const x = (p.x - f.ox) * f.ux + (p.z - f.oz) * f.uz;
+      const z = (p.x - f.ox) * f.vx + (p.z - f.oz) * f.vz;
+      expect(x).toBeGreaterThan(0);
+      expect(x).toBeLessThan(f.length);
+      expect(z).toBeGreaterThan(2);
+      expect(z).toBeLessThan(standDepth());
+      expect(field.clear(p.x, p.z, 1)).toBe(true);
+    }
+  });
+});

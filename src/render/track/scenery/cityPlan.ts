@@ -72,6 +72,8 @@ export interface CityPlan {
   trees: TreeSpot[];
   piers: PierSpot[];
   grandstands: StandSpot[];
+  /** 피트 건물(메인 직선 왼쪽). 건물 인스턴싱이 아니라 전용 모형(venue.ts)으로 그린다. */
+  pit?: BuildingSpot;
   lampSpacing: number;
   lampOffset: number;
   isSea(x: number, z: number): boolean;
@@ -276,7 +278,9 @@ export function planCity(track: Track, def: TrackDef, overpass: Overpass, seed: 
       buildings.push(makeBuilding(rng, px, pz, yaw, w, d, 1));
     }
   }
-  // 피트 건물(메인 직선 왼쪽).
+  // 피트 건물(메인 직선 왼쪽). 줄지어 세운 블록이 먼저 자리를 차지하므로 겹치는 건물은 비우고 세운다.
+  // 무작위 상태를 쓰지 않아 나머지 배치(스카이라인·나무)는 그대로다.
+  let pit: BuildingSpot | undefined;
   {
     const i0 = idx(def.startS - 120);
     const i1 = idx(def.startS + 60);
@@ -286,9 +290,15 @@ export function planCity(track: Track, def: TrackDef, overpass: Overpass, seed: 
     const x = track.px[im]! + track.lx[im]! * off;
     const z = track.pz[im]! + track.lz[im]! * off;
     const yaw = Math.atan2(track.tx[im]!, track.tz[im]!);
-    if (field.rectClear(x, z, yaw, 22, len, 2) && !taken.overlaps(x, z, yaw, 22, len)) {
-      taken.tryAdd(x, z, yaw, 22, len);
-      buildings.push({ x, z, y: groundAt(x, z) - 0.6, yaw, w: 22, d: len, h: 10.5, style: BUILDING_STYLE.pit, seed: rng.next(), tint: TINTS[4]![0]!, floorH: 4.5 });
+    if (field.rectClear(x, z, yaw, 22, len, 2)) {
+      const site = new Footprints();
+      site.add(x, z, yaw, 22, len);
+      for (let k = buildings.length - 1; k >= 0; k--) {
+        const b = buildings[k]!;
+        if (site.overlaps(b.x, b.z, b.yaw, b.w, b.d, 1.5)) buildings.splice(k, 1);
+      }
+      taken.add(x, z, yaw, 22, len);
+      pit = { x, z, y: groundAt(x, z) - 0.6, yaw, w: 22, d: len, h: 10.5, style: BUILDING_STYLE.pit, seed: 0.5, tint: TINTS[4]![0]!, floorH: 4.5 };
     }
   }
 
@@ -387,6 +397,7 @@ export function planCity(track: Track, def: TrackDef, overpass: Overpass, seed: 
     trees,
     piers,
     grandstands,
+    pit,
     lampSpacing: LAMP_SPACING,
     lampOffset: LAMP_OFFSET,
     isSea,

@@ -1,7 +1,6 @@
 import {
   BoxGeometry,
   BufferGeometry,
-  CanvasTexture,
   CircleGeometry,
   Color,
   CylinderGeometry,
@@ -14,8 +13,6 @@ import {
   Mesh,
   MeshStandardMaterial,
   Quaternion,
-  RepeatWrapping,
-  SRGBColorSpace,
   Vector3,
   type Material,
 } from 'three';
@@ -28,6 +25,7 @@ import type { QualitySettings } from '../../core/quality';
 import { buildTerrainGeometry, buildWater, createPavementMaterial } from '../terrain';
 import { buildingInstances, createBuildingMaterial } from './buildingMaterial';
 import { planCity, type CityPlan, type LampSpot } from './cityPlan';
+import { buildVenue } from './venue';
 
 export interface Scenery {
   group: Group;
@@ -62,91 +60,6 @@ function merge(parts: BufferGeometry[]): BufferGeometry {
   if (!m) throw new Error('city: 지오메트리 병합 실패');
   m.computeBoundingSphere();
   return m;
-}
-
-/** 관중 텍스처: 줄지어 앉은 사람들(셔츠 색 무작위). */
-function crowdTexture(): CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 128;
-  const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#2a2d33';
-  ctx.fillRect(0, 0, 512, 128);
-  const shirts = ['#e8e8e8', '#d61f2c', '#1d4ed8', '#ffc542', '#111317', '#2fe07a', '#ff7a12', '#7b2cbf', '#34e0ff', '#f2f2f2'];
-  const skin = ['#f1c9a5', '#d9a57b', '#a8754f', '#6b4429', '#f5d5bc'];
-  for (let row = 0; row < 2; row++) {
-    for (let x = -10; x < 530; x += 15 + Math.random() * 6) {
-      const y = 20 + row * 56 + Math.random() * 8;
-      ctx.fillStyle = shirts[Math.floor(Math.random() * shirts.length)]!;
-      ctx.beginPath();
-      ctx.roundRect(x, y + 14, 14, 30, 5);
-      ctx.fill();
-      ctx.fillStyle = skin[Math.floor(Math.random() * skin.length)]!;
-      ctx.beginPath();
-      ctx.arc(x + 7, y + 8, 6, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
-  const t = new CanvasTexture(c);
-  t.wrapS = RepeatWrapping;
-  t.colorSpace = SRGBColorSpace;
-  t.anisotropy = 8;
-  return t;
-}
-
-/** 출발 게이트 LED 배너 텍스처. */
-function ledBannerTexture(): CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = 1024;
-  c.height = 128;
-  const ctx = c.getContext('2d')!;
-  const grad = ctx.createLinearGradient(0, 0, 1024, 0);
-  grad.addColorStop(0, '#05070b');
-  grad.addColorStop(0.5, '#10141c');
-  grad.addColorStop(1, '#05070b');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 1024, 128);
-  ctx.fillStyle = '#ff2a3c';
-  ctx.fillRect(0, 108, 1024, 6);
-  ctx.font = 'italic 800 74px "Saira Variable", "Arial Black", sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillStyle = '#ffffff';
-  ctx.fillText('APEX OVERDRIVE', 512, 58);
-  const t = new CanvasTexture(c);
-  t.colorSpace = SRGBColorSpace;
-  return t;
-}
-
-/** 진행거리 s를 따라 단면 띠를 만든다(관중석 계단 등). profile: (횡오프셋, 높이) 점들. */
-function stripAlong(track: Track, i0: number, i1: number, side: number, profile: [number, number][], uScale: number): BufferGeometry {
-  const n = track.count;
-  const span = (i1 - i0 + n) % n;
-  const steps = Math.max(2, Math.floor(span / 4));
-  const pos: number[] = [];
-  const uv: number[] = [];
-  const idx: number[] = [];
-  for (let k = 0; k <= steps; k++) {
-    const i = (i0 + Math.round((span * k) / steps)) % n;
-    const wall = side > 0 ? track.wallLeft[i]! : track.wallRight[i]!;
-    for (let p = 0; p < profile.length; p++) {
-      const [lat, h] = profile[p]!;
-      const off = side * (wall + lat);
-      pos.push(track.px[i]! + track.lx[i]! * off, track.py[i]! + h, track.pz[i]! + track.lz[i]! * off);
-      uv.push((k * span * track.spacing) / steps / uScale, p % 2);
-    }
-    if (k < steps) {
-      const a = k * profile.length;
-      const b = a + profile.length;
-      for (let p = 0; p < profile.length - 1; p += 2) idx.push(a + p, b + p, a + p + 1, a + p + 1, b + p, b + p + 1);
-    }
-  }
-  const g = new BufferGeometry();
-  g.setAttribute('position', new Float32BufferAttribute(pos, 3));
-  g.setAttribute('uv', new Float32BufferAttribute(uv, 2));
-  g.setIndex(idx);
-  g.computeVertexNormals();
-  return g;
 }
 
 export function buildCityScenery(track: Track, def: TrackDef, quality: QualitySettings, seed: number): Scenery {
@@ -271,95 +184,10 @@ export function buildCityScenery(track: Track, def: TrackDef, quality: QualitySe
     add(crowns);
   }
 
-  // 고가도로: 상판 + 난간 + 교각 + 상판 조명
-  {
-    const o = CITY_OVERPASS;
-    const len = Math.hypot(o.x1 - o.x0, o.z1 - o.z0);
-    const yaw = Math.atan2(o.x1 - o.x0, o.z1 - o.z0);
-    const mx = (o.x0 + o.x1) / 2;
-    const mz = (o.z0 + o.z1) / 2;
-    const parts: BufferGeometry[] = [
-      placed(new BoxGeometry(o.width, 1.6, len), mx, o.deckY - 0.8, mz, yaw),
-      placed(new BoxGeometry(0.45, 1.05, len).translate(o.width / 2 - 0.3, 0, 0), mx, o.deckY + 0.5, mz, yaw),
-      placed(new BoxGeometry(0.45, 1.05, len).translate(-o.width / 2 + 0.3, 0, 0), mx, o.deckY + 0.5, mz, yaw),
-    ];
-    for (const p of plan.piers) {
-      parts.push(placed(new BoxGeometry(7, p.h, 2.6), p.x, p.y + p.h / 2, p.z, p.yaw));
-      parts.push(placed(new BoxGeometry(o.width - 2, 1.1, 3.2), p.x, o.deckY - 2.1, p.z, p.yaw));
-    }
-    const deck = new Mesh(merge(parts), new MeshStandardMaterial({ color: 0x92959a, roughness: 0.88 }));
-    materials.push(deck.material as Material);
-    add(deck);
-    const lights: BufferGeometry[] = [];
-    for (let a = 10; a < len; a += 28) {
-      for (const sx of [1, -1]) {
-        const x = o.x0 + ((o.x1 - o.x0) * a) / len;
-        const z = o.z0 + ((o.z1 - o.z0) * a) / len;
-        lights.push(placed(new BoxGeometry(0.3, 0.12, 0.8).translate(sx * (o.width / 2 - 0.3), 0, 0), x, o.deckY + 1.1, z, yaw));
-      }
-    }
-    add(new Mesh(merge(lights), lampHead), false, false);
-  }
-
-  // 관중석(계단 + 관중 + 지붕)
-  const crowdMat = new MeshStandardMaterial({ map: crowdTexture(), roughness: 0.9 });
-  materials.push(crowdMat);
-  for (const st of plan.grandstands) {
-    const rows = 11;
-    const risers: [number, number][] = [];
-    const treads: [number, number][] = [];
-    for (let r = 0; r < rows; r++) {
-      const lat = 1.4 + r * 0.95;
-      const h = 0.4 + r * 0.55;
-      risers.push([lat, h - 0.55], [lat, h + 0.45]);
-      treads.push([lat, h], [lat + 0.95, h]);
-    }
-    const riserGeo = stripAlong(track, st.index0, st.index1, st.side, risers, 6);
-    const treadGeo = stripAlong(track, st.index0, st.index1, st.side, treads, 6);
-    const roofH = 0.4 + rows * 0.55 + 4.2;
-    const roofGeo = stripAlong(track, st.index0, st.index1, st.side, [[0.6, roofH], [1.4 + rows * 0.95 + 1.5, roofH + 1.2]], 6);
-    const backGeo = stripAlong(track, st.index0, st.index1, st.side, [[1.4 + rows * 0.95, -0.5], [1.4 + rows * 0.95, roofH + 1.2]], 6);
-    add(new Mesh(riserGeo, crowdMat), false, true);
-    add(new Mesh(treadGeo, concrete), false, true);
-    const roofMat = new MeshStandardMaterial({ color: 0xd8dadd, roughness: 0.5, metalness: 0.3, side: DoubleSide });
-    materials.push(roofMat);
-    add(new Mesh(roofGeo, roofMat), true, true);
-    add(new Mesh(backGeo, concrete), true, true);
-    const cols: BufferGeometry[] = [];
-    const span = (st.index1 - st.index0 + track.count) % track.count;
-    for (let k = 0; k <= span; k += 24) {
-      const i = (st.index0 + k) % track.count;
-      for (const lat of [1.0, 1.4 + rows * 0.95]) {
-        const wall = st.side > 0 ? track.wallLeft[i]! : track.wallRight[i]!;
-        const off = st.side * (wall + lat);
-        cols.push(new BoxGeometry(0.3, roofH, 0.3).translate(track.px[i]! + track.lx[i]! * off, track.py[i]! + roofH / 2, track.pz[i]! + track.lz[i]! * off));
-      }
-    }
-    add(new Mesh(merge(cols), metal), true, false);
-  }
-
-  // 출발 게이트: 기둥 둘 + 빔 + LED 배너 + 출발 신호등 자리
-  const ledMat = new MeshStandardMaterial({ color: 0x050608, emissive: new Color(1, 1, 1), emissiveMap: ledBannerTexture(), emissiveIntensity: 1.6, roughness: 0.4 });
-  materials.push(ledMat);
-  {
-    const i = Math.round(def.startS / track.spacing) % track.count;
-    const yaw = Math.atan2(track.tx[i]!, track.tz[i]!);
-    const span = track.wallLeft[i]! + track.wallRight[i]! + 1.6;
-    const mid = (track.wallLeft[i]! - track.wallRight[i]!) / 2;
-    const cx = track.px[i]! + track.lx[i]! * mid;
-    const cz = track.pz[i]! + track.lz[i]! * mid;
-    const y = track.py[i]!;
-    const frame: BufferGeometry[] = [
-      placed(new BoxGeometry(0.9, 8.4, 0.9).translate(span / 2, 4.2, 0), cx, y, cz, yaw),
-      placed(new BoxGeometry(0.9, 8.4, 0.9).translate(-span / 2, 4.2, 0), cx, y, cz, yaw),
-      placed(new BoxGeometry(span + 0.9, 1.0, 1.2).translate(0, 8.1, 0), cx, y, cz, yaw),
-      placed(new BoxGeometry(3.2, 0.7, 0.35).translate(0, 7.2, -0.5), cx, y, cz, yaw),
-    ];
-    add(new Mesh(merge(frame), metal), true, false);
-    const banner = new BoxGeometry(Math.min(span - 2, 16), 1.6, 0.2);
-    const bannerMesh = new Mesh(placed(banner.translate(0, 9.5, 0), cx, y, cz, yaw), ledMat);
-    add(bannerMesh, false, false);
-  }
+  // 고가도로·관중석·출발 게이트·피트 건물: 실사 재질 구조물(venue.ts). 재질 하나로 그리기 3회 + 관중 인스턴싱 1회.
+  const venue = buildVenue(track, def, plan, CITY_OVERPASS, seed);
+  for (const m of venue.meshes) add(m, m.castShadow, m.receiveShadow);
+  materials.push(...venue.materials);
 
   // 반사맵용 주변 실루엣(원점 둘레의 건물 고리 + 바닥)
   const bakeProps = new Group();
@@ -387,13 +215,13 @@ export function buildCityScenery(track: Track, def: TrackDef, quality: QualitySe
     plan,
     applyConditions(c: Conditions) {
       lampHead.emissiveIntensity = c.streetLights * 9;
-      ledMat.emissiveIntensity = 0.9 + c.streetLights * 1.2;
       bakeWin.emissiveIntensity = c.windowLights * 0.16;
       bakeWin.color.set(c.time === 'night' ? 0x15181d : 0x4a5160);
     },
     dispose() {
       for (const g of geometries) g.dispose();
       for (const m of materials) m.dispose();
+      venue.dispose();
     },
   };
 }

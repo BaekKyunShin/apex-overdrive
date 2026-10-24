@@ -136,8 +136,13 @@ export class Footprints {
 
   tryAdd(cx: number, cz: number, yaw: number, w: number, d: number, margin = 0): boolean {
     if (this.overlaps(cx, cz, yaw, w, d, margin)) return false;
-    this.boxes.push(Footprints.box(cx, cz, yaw, w, d));
+    this.add(cx, cz, yaw, w, d);
     return true;
+  }
+
+  /** 겹침 검사 없이 더한다(먼저 선 것을 비우고 그 자리를 차지할 때). */
+  add(cx: number, cz: number, yaw: number, w: number, d: number): void {
+    this.boxes.push(Footprints.box(cx, cz, yaw, w, d));
   }
 
   get count(): number {
