@@ -16,7 +16,7 @@ APEX OVERDRIVE — Three.js(WebGL) 기반 브라우저 3D 레이싱 게임. 순�
 | `npm run test:e2e` | Playwright. 직접 `vite build && vite preview`(4173)를 띄운다. 크로미움 전체 + WebKit은 `@smoke`만 |
 | `npm run typecheck` / `npm run build` | 타입 검사 / 타입 검사 + 빌드 |
 
-개발용 페이지(배포 빌드엔 안 들어감): `lab/{car,city,hud,props,track,trees}.html` — dev 서버에서 `/lab/car.html` 식으로 연다.
+개발용 페이지(배포 빌드엔 안 들어감): `lab/{car,city,facade,hud,props,track,trees}.html` — dev 서버에서 `/lab/car.html` 식으로 연다.
 
 ## URL 파라미터 (`src/app/launchParams.ts`)
 
@@ -35,6 +35,7 @@ APEX OVERDRIVE — Three.js(WebGL) 기반 브라우저 3D 레이싱 게임. 순�
 | `debug` | 플래그 | 디버그 오버레이(F3로도 토글) |
 | `quality` | `low`·`medium`·`high`(기본) | 그래픽 품질(`src/render/core/quality.ts`). E2E는 `low` |
 | `comfort` | 0~1 | 속도감 번짐·흔들림 배수(멀미 방지, `src/app/speedFeel.ts`) |
+| `cine` | `0`·`1` | 출발 전 시네마틱 강제 끔/켬(기본: 자동 주행·배속이면 생략, `src/app/showtime.ts`) |
 | `devmodel` | 플래그 | 모든 차를 개발 확인용 모델로(`public/dev-assets`, 배포 안 함) |
 | `screen` | 문자열 | 파싱만 되고 아직 쓰이는 곳이 없다 |
 
