@@ -1,0 +1,115 @@
+import { smoothstep } from '../core/math';
+
+/** 속도(m/s) 구간에서 0 → max로 부드럽게 오르는 세기. */
+export interface Ramp {
+  from: number;
+  to: number;
+  max: number;
+}
+
+/**
+ * 속도감 효과의 세기 표(조절 손잡이를 한곳에 모음). 멀미가 나면 여기 값이나 comfort 배수를 낮춘다.
+ * 속도 단위는 m/s(시속 70km ≈ 19.4).
+ */
+export interface SpeedFeelTuning {
+  /** 방사형 블러 + 니트로 가산. */
+  radial: Ramp & { nitro: number };
+  /** 가장자리 색수차 + 니트로 가산. */
+  aberration: Ramp & { nitro: number };
+  /** 속도선 + 니트로 가산. */
+  lines: Ramp & { nitro: number };
+  /** 카메라 모션 블러 셔터(1이면 60fps 한 프레임 이동만큼). 시속 70km 아래는 0. */
+  motionBlur: Ramp;
+  /** 비네트를 조이는 정도(0~1). */
+  vignette: Ramp;
+  /** 화면 가장자리 채도 빼기(0~1). */
+  desaturate: Ramp;
+  /** 카메라 앞을 스치는 공기·먼지 줄무늬(0~1). */
+  air: Ramp;
+  /** 니트로를 켜는 순간 한 번 몰아치는 효과: 감쇠(1/s)와 각 효과에 더하는 최대치. */
+  burst: { decay: number; radial: number; aberration: number; motionBlur: number; fov: number; shake: number };
+}
+
+export const SPEED_FEEL: SpeedFeelTuning = {
+  radial: { from: 20, to: 75, max: 0.65, nitro: 0.35 },
+  aberration: { from: 30, to: 80, max: 0.5, nitro: 0.45 },
+  lines: { from: 38, to: 80, max: 0.6, nitro: 0.6 },
+  motionBlur: { from: 70 / 3.6, to: 230 / 3.6, max: 0.85 },
+  vignette: { from: 25, to: 80, max: 1 },
+  desaturate: { from: 30, to: 85, max: 1 },
+  air: { from: 100 / 3.6, to: 220 / 3.6, max: 1 },
+  burst: { decay: 4.5, radial: 0.5, aberration: 0.7, motionBlur: 0.35, fov: 5, shake: 0.45 },
+};
+
+export interface SpeedFeelState {
+  radial: number;
+  aberration: number;
+  lines: number;
+  motionBlur: number;
+  vignette: number;
+  desaturate: number;
+  air: number;
+  /** 0~1: 니트로 켠 순간 1에서 빠르게 줄어드는 값. */
+  burst: number;
+  /** 폭발로 더하는 시야각(도). */
+  fov: number;
+  /** 폭발로 더하는 카메라 흔들림. */
+  shake: number;
+  /** 이번 프레임에 니트로가 막 켜졌다(소리 한 번). */
+  boostStarted: boolean;
+}
+
+function ramp(r: Ramp, speed: number): number {
+  return smoothstep(r.from, r.to, speed) * r.max;
+}
+
+/** 속도·니트로 → 속도감 효과 세기(순수 계산). */
+export class SpeedFeel {
+  readonly state: SpeedFeelState = {
+    radial: 0,
+    aberration: 0,
+    lines: 0,
+    motionBlur: 0,
+    vignette: 0,
+    desaturate: 0,
+    air: 0,
+    burst: 0,
+    fov: 0,
+    shake: 0,
+    boostStarted: false,
+  };
+  private readonly t: SpeedFeelTuning;
+  /** 0~1: 번짐·흔들림 계열(모션 블러, 방사형 블러, 폭발 시야각·흔들림)만 함께 줄이는 배수. */
+  private readonly comfort: number;
+  private wasNitro = false;
+  private burstLevel = 0;
+
+  constructor(tuning: SpeedFeelTuning = SPEED_FEEL, comfort = 1) {
+    this.t = tuning;
+    this.comfort = Math.max(0, Math.min(1, comfort));
+  }
+
+  update(dt: number, speed: number, nitro: boolean): SpeedFeelState {
+    const t = this.t;
+    const s = this.state;
+    const sp = Math.abs(speed);
+    const n = nitro ? 1 : 0;
+    s.boostStarted = nitro && !this.wasNitro;
+    this.wasNitro = nitro;
+    this.burstLevel = s.boostStarted ? 1 : this.burstLevel * Math.exp(-t.burst.decay * dt);
+    if (this.burstLevel < 1e-4) this.burstLevel = 0;
+    const b = this.burstLevel;
+    const c = this.comfort;
+    s.burst = b;
+    s.radial = (ramp(t.radial, sp) + n * t.radial.nitro + b * t.burst.radial) * c;
+    s.aberration = ramp(t.aberration, sp) + n * t.aberration.nitro + b * t.burst.aberration;
+    s.lines = ramp(t.lines, sp) + n * t.lines.nitro;
+    s.motionBlur = (ramp(t.motionBlur, sp) + (sp > t.motionBlur.from ? b * t.burst.motionBlur : 0)) * c;
+    s.vignette = ramp(t.vignette, sp);
+    s.desaturate = ramp(t.desaturate, sp);
+    s.air = ramp(t.air, sp);
+    s.fov = b * t.burst.fov * c;
+    s.shake = b * t.burst.shake * c;
+    return s;
+  }
+}

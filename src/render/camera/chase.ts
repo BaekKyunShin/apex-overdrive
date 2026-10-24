@@ -65,6 +65,8 @@ export interface CameraTarget {
   nitro: boolean;
   /** 추가 흔들림 세기(연석·충돌·착지, 0~1.5). */
   shake: number;
+  /** 순간 시야각 반동(도, 니트로 켜는 순간). 빠르게 따라가고 0이 되면 돌아온다. */
+  fovKick?: number;
 }
 
 function noise(t: number): number {
@@ -83,6 +85,7 @@ export class ChaseCamera {
   private nitroBlend = 0;
   private latG = 0;
   private pull = 0;
+  private kick = 0;
   /** 차 기준 카메라 오프셋(감쇠 대상). 절대 위치를 감쇠하면 속도만큼 지연이 쌓인다. */
   private readonly offset = { x: 0, z: 0 };
   private time = 0;
@@ -106,6 +109,7 @@ export class ChaseCamera {
     this.latG = 0;
     this.roll = 0;
     this.pull = 0;
+    this.kick = 0;
     const d = this.cfg.distance + this.cfg.distancePerSpeed * Math.abs(t.speed);
     this.offset.x = -Math.sin(this.camYaw) * d;
     this.offset.z = -Math.cos(this.camYaw) * d;
@@ -142,7 +146,8 @@ export class ChaseCamera {
 
     this.roll = damp(this.roll, -this.latG * cfg.rollPerG, 6, dt);
     this.nitroBlend = damp(this.nitroBlend, t.nitro ? 1 : 0, 4, dt);
-    this.fov = cfg.fovBase + (cfg.fovMax - cfg.fovBase) * smoothstep(0, cfg.fovSpeed, sp) + cfg.nitroKick * this.nitroBlend;
+    this.kick = damp(this.kick, t.fovKick ?? 0, 25, dt);
+    this.fov = cfg.fovBase + (cfg.fovMax - cfg.fovBase) * smoothstep(0, cfg.fovSpeed, sp) + cfg.nitroKick * this.nitroBlend + this.kick;
 
     const intensity = clamp(t.shake + smoothstep(55, 95, sp) * 0.25, 0, 1.5);
     if (intensity <= 0) {

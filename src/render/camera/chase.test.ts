@@ -116,3 +116,25 @@ describe('상용 레이싱 게임 같은 속도감', () => {
     expect(DEFAULT_CHASE.rollPerG).toBeGreaterThan((1.5 * Math.PI) / 180);
   });
 });
+
+describe('니트로 순간 반동(fovKick)', () => {
+  it('반동이 들어오면 0.1초 안에 시야각이 대부분 넓어지고, 반동이 0이 되면 원래대로 돌아온다', () => {
+    const cam = new ChaseCamera(DEFAULT_CHASE);
+    const base = target({ speed: 40, vz: 40 });
+    settle(cam, base, 2);
+    const before = cam.fov;
+    settle(cam, { ...base, fovKick: 5 }, 0.1);
+    expect(cam.fov - before).toBeGreaterThan(3.5);
+    expect(cam.fov - before).toBeLessThanOrEqual(5 + 1e-9);
+    settle(cam, base, 1);
+    expect(Math.abs(cam.fov - before)).toBeLessThan(0.05);
+  });
+
+  it('반동을 주지 않으면 시야각은 그대로다(기존 동작 유지)', () => {
+    const a = new ChaseCamera(DEFAULT_CHASE);
+    const b = new ChaseCamera(DEFAULT_CHASE);
+    settle(a, target({ speed: 50, vz: 50 }), 1);
+    settle(b, target({ speed: 50, vz: 50, fovKick: 0 }), 1);
+    expect(a.fov).toBe(b.fov);
+  });
+});

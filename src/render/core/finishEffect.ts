@@ -5,8 +5,9 @@ export const TONE_MODES = { aces: 0, agx: 1 } as const;
 export type ToneMode = keyof typeof TONE_MODES;
 
 /**
- * 마무리 효과 하나로 노출 → 화이트밸런스 → 톤매핑 → 색 보정(대비·채도·리프트) → 비네트 → 그레인 → 번쩍임.
+ * 마무리 효과 하나로 노출 → 화이트밸런스 → 톤매핑 → 색 보정(대비·채도·리프트) → 가장자리 채도 빼기 → 비네트 → 그레인 → 번쩍임.
  * 입력은 HDR 선형, 출력은 0~1 선형(sRGB 변환은 효과 패스가 마지막에 한다).
+ * 속도 비네트(speedVignette·speedDesaturate)는 빨라질수록 가장자리를 조이고 채도를 빼 시선을 가운데로 모은다. 0이면 원래와 같다.
  */
 const fragmentShader = /* glsl */ `
 uniform float exposure;
@@ -15,6 +16,8 @@ uniform float saturation;
 uniform float temperature;
 uniform vec3 lift;
 uniform float vignette;
+uniform float speedVignette;
+uniform float speedDesaturate;
 uniform float grain;
 uniform vec3 flash;
 
@@ -66,8 +69,9 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
   float l = dot(g, vec3(0.2126, 0.7152, 0.0722));
   g = mix(vec3(l), g, saturation);
   g += lift * (1.0 - clamp(g, 0.0, 1.0));
-  vec2 d = (uv - 0.5) * vec2(aspect, 1.0);
-  g *= 1.0 - vignette * smoothstep(0.32, 1.05, length(d));
+  float r = length((uv - 0.5) * vec2(aspect, 1.0));
+  g = mix(g, vec3(dot(g, vec3(0.2126, 0.7152, 0.0722))), smoothstep(0.4, 0.95, r) * speedDesaturate * 0.5);
+  g *= 1.0 - (vignette + 0.14 * speedVignette) * smoothstep(0.32 - 0.08 * speedVignette, 1.05 - 0.17 * speedVignette, r);
   g += (grainHash(uv * resolution + fract(time) * 1000.0) - 0.5) * grain;
   g += flash;
   g = clamp(g, 0.0, 1.0);
@@ -86,6 +90,8 @@ export class FinishEffect extends Effect {
         ['temperature', new Uniform(0)],
         ['lift', new Uniform(new Vector3())],
         ['vignette', new Uniform(0.35)],
+        ['speedVignette', new Uniform(0)],
+        ['speedDesaturate', new Uniform(0)],
         ['grain', new Uniform(0.025)],
         ['flash', new Uniform(new Vector3())],
       ]),
@@ -114,6 +120,16 @@ export class FinishEffect extends Effect {
 
   set vignette(v: number) {
     this.u<number>('vignette').value = v;
+  }
+
+  /** 0~1: 속도에 따라 비네트를 안쪽으로 조이고 조금 더 진하게. */
+  set speedVignette(v: number) {
+    this.u<number>('speedVignette').value = v;
+  }
+
+  /** 0~1: 화면 가장자리 채도 빼기. */
+  set speedDesaturate(v: number) {
+    this.u<number>('speedDesaturate').value = v;
   }
 
   set grain(v: number) {

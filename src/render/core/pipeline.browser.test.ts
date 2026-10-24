@@ -52,6 +52,32 @@ describe('RenderPipeline', () => {
     expect(maxDiff(base.px, fast.px)).toBeGreaterThan(20);
   });
 
+  it('속도 비네트: 가장자리는 더 어둡고 채도가 빠지며, 가운데는 그대로다', () => {
+    const base = renderPixels({});
+    const fast = renderPixels({}, (p) => {
+      p.finish.speedVignette = 1;
+      p.finish.speedDesaturate = 1;
+    });
+    const rgb = (px: Uint8Array, x: number, y: number): number[] => [...px.subarray((y * SIZE + x) * 4, (y * SIZE + x) * 4 + 3)];
+    const sum = (c: number[]): number => c[0]! + c[1]! + c[2]!;
+    const spread = (c: number[]): number => Math.max(...c) - Math.min(...c);
+    const cornerBase = rgb(base.px, 3, 3);
+    const cornerFast = rgb(fast.px, 3, 3);
+    expect(sum(cornerFast)).toBeLessThan(sum(cornerBase) - 3);
+    expect(spread(cornerFast)).toBeLessThan(spread(cornerBase));
+    const mid = (px: Uint8Array): number[] => rgb(px, SIZE / 2, SIZE / 2);
+    for (let k = 0; k < 3; k++) expect(Math.abs(mid(fast.px)[k]! - mid(base.px)[k]!)).toBeLessThanOrEqual(1);
+  });
+
+  it('속도 비네트 세기를 0으로 되돌리면 원래 화면과 같다', () => {
+    const base = renderPixels({});
+    const back = renderPixels({}, (p) => {
+      p.finish.speedVignette = 0;
+      p.finish.speedDesaturate = 0;
+    });
+    expect(maxDiff(base.px, back.px)).toBeLessThanOrEqual(1);
+  });
+
   it('톤매핑 결과는 0~255 안에서 어둡지도 하얗게 날아가지도 않는다', () => {
     const { px } = renderPixels({});
     let sum = 0;

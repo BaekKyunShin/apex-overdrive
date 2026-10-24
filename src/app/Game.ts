@@ -35,6 +35,7 @@ import { DebugOverlay } from './DebugOverlay';
 import { FixedStepper } from './fixedStep';
 import type { LaunchParams } from './launchParams';
 import { Rivals, rivalSpecs } from './Rivals';
+import { SpeedFeel } from './speedFeel';
 import { openTuningPanel } from './TuningPanel';
 
 const STEP = 1 / 120;
@@ -119,6 +120,10 @@ export class Game {
   private assistLevel = 0;
   private cameraMode: CameraMode = 'chase';
   private shake = 0;
+  /** 속도감 세기(표는 speedFeel.ts). */
+  private readonly feel = new SpeedFeel();
+  /** 모션 블러가 따로 계산할 차들(0번 = 플레이어). */
+  private readonly blurBodies: Object3D[] = [];
 
   constructor(canvas: HTMLCanvasElement, uiRoot: HTMLElement, params: LaunchParams) {
     this.quality = qualitySettings(new URLSearchParams(location.search).get('quality') ?? undefined);
@@ -328,6 +333,7 @@ export class Game {
       accelLong: v.accelLong,
       nitro: v.nitroActive,
       shake: this.shake,
+      fovKick: 0,
     };
   }
 
@@ -457,9 +463,11 @@ export class Game {
     this.engineVoice?.update(v.rpm, v.throttle, v.limiter, v.gearbox.shifting, dt);
     this.roadVoice?.update(v.airborne ? 0 : skid, v.airborne ? 0 : rumble, v.speed);
     this.shake = damp(this.shake, 0, 3.5, dt);
+    const feel = this.feel.update(dt, v.speed, v.nitroActive);
     const target = this.cameraTarget();
-    // 고속 바람 떨림(시속 150km부터) + 노면 진동
-    target.shake = this.shake + rumble * Math.min(1, Math.abs(v.speed) / 25) * 0.6 + smoothstep(40, 80, Math.abs(v.speed)) * 0.22;
+    // 고속 바람 떨림(시속 150km부터) + 노면 진동 + 니트로 켜는 순간 반동
+    target.shake = this.shake + rumble * Math.min(1, Math.abs(v.speed) / 25) * 0.6 + smoothstep(40, 80, Math.abs(v.speed)) * 0.22 + feel.shake;
+    target.fovKick = feel.fov;
     this.chase.update(dt, target);
     this.far.update(dt, target);
     this.applyCamera(target);
@@ -473,16 +481,23 @@ export class Game {
     this.headRig.quaternion.copy(root.quaternion);
     for (const l of this.headLights) l.intensity = this.conditions.headlights ? 320 : 0;
 
-    // 속도감: 방사형 블러·색수차·속도선(니트로 때 더 강하게).
-    const speed = Math.abs(v.speed);
-    const nitro = v.nitroActive ? 1 : 0;
+    // 속도감: 방사형 블러·색수차·속도선·카메라 모션 블러·속도 비네트(세기 표는 speedFeel.ts).
     const fx = this.pipeline.speed;
     if (fx) {
-      // 상용 게임처럼 시속 70km부터 서서히, 200km 넘으면 확실하게.
-      fx.strength = smoothstep(20, 75, speed) * 0.65 + nitro * 0.35;
-      fx.aberration = smoothstep(30, 80, speed) * 0.5 + nitro * 0.45;
-      fx.lines = smoothstep(38, 80, speed) * 0.6 + nitro * 0.6;
+      fx.strength = feel.radial;
+      fx.aberration = feel.aberration;
+      fx.lines = feel.lines;
     }
+    const blur = this.pipeline.motionBlur;
+    if (blur) {
+      blur.strength = feel.motionBlur;
+      this.blurBodies.length = 0;
+      this.blurBodies.push(root);
+      for (const r of this.rivals.list) this.blurBodies.push(r.view.model.root);
+      blur.setBodies(this.blurBodies);
+    }
+    this.pipeline.finish.speedVignette = feel.vignette;
+    this.pipeline.finish.speedDesaturate = feel.desaturate;
     this.pipeline.finish.setFlash(this.env.flash * 0.35, this.env.flash * 0.38, this.env.flash * 0.45);
 
     this.pipeline.render(dt);
@@ -571,7 +586,7 @@ export class Game {
       const c = Math.cos(target.yaw);
       cam.position.set(target.x + s * 0.6, target.y + 1.15, target.z + c * 0.6);
       cam.lookAt(target.x + s * 30, target.y + 0.9, target.z + c * 30);
-      cam.fov = 70 + Math.min(12, Math.abs(target.speed) * 0.12);
+      cam.fov = 70 + Math.min(12, Math.abs(target.speed) * 0.12) + target.fovKick;
     } else {
       const ch = this.cameraMode === 'far' ? this.far : this.chase;
       cam.position.set(ch.position.x, ch.position.y, ch.position.z);
