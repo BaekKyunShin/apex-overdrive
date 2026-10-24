@@ -71,6 +71,8 @@ export class Menu {
 
   constructor(parent: HTMLElement, save: SaveStore, handlers: MenuHandlers) {
     this.root = el('div', 'mn', parent);
+    // 필요할 때 show()로 띄운다. 주소로 바로 레이스를 열면 끝까지 숨어 있어야 장면을 덮지 않는다.
+    this.root.hidden = true;
     this.save = save;
     this.on = handlers;
     this.carIndex = Math.max(0, CARS.findIndex((c) => c.id === save.data.last.carId));
