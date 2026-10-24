@@ -1,5 +1,6 @@
 import { Group, Object3D, PerspectiveCamera, Scene, SpotLight, Timer, Vector3, type WebGLRenderer } from 'three';
 import { AudioEngine, EngineVoice, RoadVoice } from '../audio/AudioEngine';
+import { PassBySounds, wallJoints, type PassByListener, type WhooshShape } from '../audio/passBy';
 import { damp, smoothstep } from '../core/math';
 import { CARS } from '../data/cars';
 import { resolveConditions, type Conditions, type TimeOfDay, type Weather } from '../data/conditions';
@@ -124,6 +125,12 @@ export class Game {
   private readonly feel = new SpeedFeel();
   /** 모션 블러가 따로 계산할 차들(0번 = 플레이어). */
   private readonly blurBodies: Object3D[] = [];
+  /** 가로등·벽 이음매·상대 차를 스칠 때 휙 소리(듣는 위치 = 카메라). */
+  private readonly passBy: PassBySounds;
+  private readonly listener: PassByListener = { x: 0, z: 0, fx: 0, fz: 1 };
+  private readonly rivalXs: number[] = [];
+  private readonly rivalZs: number[] = [];
+  private readonly playWhoosh = (s: WhooshShape): void => this.audio?.whoosh(s);
 
   constructor(canvas: HTMLCanvasElement, uiRoot: HTMLElement, params: LaunchParams) {
     this.quality = qualitySettings(new URLSearchParams(location.search).get('quality') ?? undefined);
@@ -144,6 +151,8 @@ export class Game {
     this.devModel = params.devModel;
     this.trackScene = buildTrackScene(this.track, this.def, this.quality, params.seed ?? 7);
     this.scene.add(this.trackScene.group);
+    const lamps = this.trackScene.lamps;
+    this.passBy = new PassBySounds({ xs: lamps.map((l) => l.x), zs: lamps.map((l) => l.z) }, wallJoints(this.track));
     this.lampLights = new LampLights(this.scene, this.trackScene.lamps, this.quality.level === 'high' ? 4 : this.quality.level === 'medium' ? 3 : 2);
     this.precipitation = new Precipitation(this.scene, this.quality.maxParticles * 3);
     this.fx = new CarFx(this.scene, this.quality.maxParticles);
@@ -471,6 +480,8 @@ export class Game {
     this.chase.update(dt, target);
     this.far.update(dt, target);
     this.applyCamera(target);
+    this.updatePassBy(dt);
+    if (feel.boostStarted) this.audio?.boost();
 
     const root = this.carView.model.root;
     this.focus.copy(root.position);
@@ -577,6 +588,26 @@ export class Game {
     g.__apex.calls = info.calls;
     g.__apex.triangles = info.triangles;
     g.__apex.frames++;
+  }
+
+  /** 카메라 위치·수평 전방을 듣는 위치로 삼아 스치는 물체를 찾는다. */
+  private updatePassBy(dt: number): void {
+    const e = this.camera.matrixWorld.elements;
+    const l = this.listener;
+    const fx = -e[8]!;
+    const fz = -e[10]!;
+    const n = Math.hypot(fx, fz) || 1;
+    l.x = e[12]!;
+    l.z = e[14]!;
+    l.fx = fx / n;
+    l.fz = fz / n;
+    this.rivalXs.length = 0;
+    this.rivalZs.length = 0;
+    for (const r of this.rivals.list) {
+      this.rivalXs.push(r.view.model.root.position.x);
+      this.rivalZs.push(r.view.model.root.position.z);
+    }
+    this.passBy.update(dt, l, { xs: this.rivalXs, zs: this.rivalZs }, this.playWhoosh);
   }
 
   private applyCamera(target: ReturnType<Game['cameraTarget']>): void {

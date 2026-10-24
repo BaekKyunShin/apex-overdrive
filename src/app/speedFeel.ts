@@ -26,8 +26,8 @@ export interface SpeedFeelTuning {
   desaturate: Ramp;
   /** 카메라 앞을 스치는 공기·먼지 줄무늬(0~1). */
   air: Ramp;
-  /** 니트로를 켜는 순간 한 번 몰아치는 효과: 감쇠(1/s)와 각 효과에 더하는 최대치. */
-  burst: { decay: number; radial: number; aberration: number; motionBlur: number; fov: number; shake: number };
+  /** 니트로를 켜는 순간 한 번 몰아치는 효과: 감쇠(1/s), 다시 터지기까지 최소 간격(초), 각 효과에 더하는 최대치. */
+  burst: { decay: number; cooldown: number; radial: number; aberration: number; motionBlur: number; fov: number; shake: number };
 }
 
 export const SPEED_FEEL: SpeedFeelTuning = {
@@ -38,7 +38,7 @@ export const SPEED_FEEL: SpeedFeelTuning = {
   vignette: { from: 25, to: 80, max: 1 },
   desaturate: { from: 30, to: 85, max: 1 },
   air: { from: 100 / 3.6, to: 220 / 3.6, max: 1 },
-  burst: { decay: 4.5, radial: 0.5, aberration: 0.7, motionBlur: 0.35, fov: 5, shake: 0.45 },
+  burst: { decay: 4.5, cooldown: 1.2, radial: 0.5, aberration: 0.7, motionBlur: 0.35, fov: 5, shake: 0.45 },
 };
 
 export interface SpeedFeelState {
@@ -83,6 +83,8 @@ export class SpeedFeel {
   private readonly comfort: number;
   private wasNitro = false;
   private burstLevel = 0;
+  /** 마지막 폭발 뒤 지난 시간(초). */
+  private sinceBurst = Infinity;
 
   constructor(tuning: SpeedFeelTuning = SPEED_FEEL, comfort = 1) {
     this.t = tuning;
@@ -94,8 +96,11 @@ export class SpeedFeel {
     const s = this.state;
     const sp = Math.abs(speed);
     const n = nitro ? 1 : 0;
-    s.boostStarted = nitro && !this.wasNitro;
+    this.sinceBurst += dt;
+    // 짧게 여러 번 눌러도(AI·연타) 쿨다운 안에서는 한 번만 터진다.
+    s.boostStarted = nitro && !this.wasNitro && this.sinceBurst >= t.burst.cooldown;
     this.wasNitro = nitro;
+    if (s.boostStarted) this.sinceBurst = 0;
     this.burstLevel = s.boostStarted ? 1 : this.burstLevel * Math.exp(-t.burst.decay * dt);
     if (this.burstLevel < 1e-4) this.burstLevel = 0;
     const b = this.burstLevel;

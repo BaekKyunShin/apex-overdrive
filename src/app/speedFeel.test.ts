@@ -77,11 +77,21 @@ describe('SpeedFeel 니트로 순간 폭발', () => {
     expect(feel.update(1 / 60, 40, true).burst).toBeLessThan(0.05);
   });
 
-  it('니트로를 껐다가 다시 켜면 또 터진다', () => {
+  it('니트로를 껐다가 잠시 뒤 다시 켜면 또 터진다', () => {
     const feel = new SpeedFeel();
     feel.update(1 / 60, 40, true);
-    run(feel, 0.5, 40, false);
+    run(feel, 1.5, 40, false);
     expect(feel.update(1 / 60, 40, true).boostStarted).toBe(true);
+  });
+
+  it('짧게 여러 번 눌러도 쿨다운(약 1초) 안에서는 한 번만 터진다', () => {
+    const feel = new SpeedFeel();
+    let count = 0;
+    for (let k = 0; k < 4; k++) {
+      for (let t = 0; t < 0.15; t += 1 / 60) count += feel.update(1 / 60, 40, true).boostStarted ? 1 : 0;
+      for (let t = 0; t < 0.1; t += 1 / 60) count += feel.update(1 / 60, 40, false).boostStarted ? 1 : 0;
+    }
+    expect(count).toBe(1);
   });
 
   it('폭발 순간 방사형 블러·색수차가 니트로를 계속 누를 때보다 세다', () => {
