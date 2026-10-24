@@ -7,22 +7,36 @@ import {
   type BufferGeometry,
   Mesh,
   MeshBasicMaterial,
-  MeshPhysicalMaterial,
   PlaneGeometry,
+  Vector2,
   Vector3,
   type Material,
+  type MeshPhysicalMaterial,
   type MeshStandardMaterial,
   type Object3D,
+  type Texture,
 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import type { CarSpec } from '../../sim/vehicle/types';
-import { patchMaterial } from '../core/materialPatch';
 import type { BodyLights } from './bodyMaterial';
 import { bodyFrame, type WheelPlacement } from './bodyGeometry';
-import { contactShadowTexture, type CarModel } from './buildCar';
-import { createPartsMaterial } from './partsMaterial';
+import { applyEnvironment, contactShadowTexture, type CarModel } from './buildCar';
+import {
+  bakeLampSide,
+  bakeWheelRadial,
+  classifyMaterial,
+  createLampUniforms,
+  isRubber,
+  lampLevels,
+  materialInfo,
+  tuneMaterial,
+  type KindRules,
+  type LampUniforms,
+  type MaterialKind,
+} from './carMaterials';
+import { createPartsMaterial, PATTERN } from './partsMaterial';
 import { forwardYaw, fitTransform, type ForwardAxis } from './modelFit';
 import { bodySpecFor } from './specs';
 
@@ -41,16 +55,6 @@ export interface ModelFit {
 }
 
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-
-/** 페인트 반사 강조(직접 만든 차체와 같은 방식). */
-const ENV_BOOST = /* glsl */ `
-#if defined( USE_ENVMAP ) && defined( RE_IndirectSpecular )
-  radiance *= 1.6;
-  #ifdef USE_CLEARCOAT
-    clearcoatRadiance *= 1.6;
-  #endif
-#endif
-`;
 
 function forEachMaterial(root: Object3D, fn: (m: Material, mesh: Mesh) => void): void {
   root.traverse((o) => {
@@ -82,6 +86,31 @@ function toFloat(g: BufferGeometry): BufferGeometry {
   return g;
 }
 
+/** 메시 지오메트리를 group 좌표로 구운 복사본(색인 있음). 거울상(음수 배율)이면 감김을 뒤집어 바깥면을 유지한다. */
+function bakeMesh(mesh: Mesh, toGroup: Matrix4): BufferGeometry {
+  const g = toFloat(mesh.geometry.clone());
+  const bake = new Matrix4().multiplyMatrices(toGroup, mesh.matrixWorld);
+  g.applyMatrix4(bake);
+  if (!g.index) g.setIndex(Array.from({ length: g.attributes['position']!.count }, (_, i) => i));
+  if (bake.determinant() < 0) {
+    const idx = g.index!;
+    for (let i = 0; i < idx.count; i += 3) {
+      const b = idx.getX(i + 1);
+      idx.setX(i + 1, idx.getX(i + 2));
+      idx.setX(i + 2, b);
+    }
+  }
+  for (const name of Object.keys(g.attributes)) if (!['position', 'normal', 'uv', 'tangent', 'color'].includes(name)) g.deleteAttribute(name);
+  g.morphAttributes = {};
+  return g;
+}
+
+/** 작은 부품(배지·나사 등)과 투명 부품은 그림자를 드리우지 않는다. */
+function castsShadow(g: BufferGeometry, material: Material, unitsPerMeter: number): boolean {
+  if (!g.boundingSphere) g.computeBoundingSphere();
+  return !material.transparent && (g.boundingSphere?.radius ?? 0) > 0.25 * unitsPerMeter;
+}
+
 /**
  * 그리기 횟수 줄이기: group 아래 메시들을 같은 재질·같은 속성 구성끼리 하나로 합친다(위치는 group 기준으로 굽는다).
  * 합친 메시는 group 바로 아래에 두고, 원래 노드는 지운다.
@@ -97,30 +126,17 @@ function mergeByMaterial(group: Object3D): void {
     meshes.push(mesh);
   });
   for (const mesh of meshes) {
-    const g = toFloat(mesh.geometry.clone());
-    const bake = new Matrix4().multiplyMatrices(inv, mesh.matrixWorld);
-    g.applyMatrix4(bake);
-    // 거울상(음수 배율) 부품은 three가 그릴 때 앞면 방향을 뒤집어 주는데, 위치를 구워 넣으면 그 정보가 사라진다.
-    // 삼각형 감김 순서를 직접 뒤집어 바깥면이 계속 앞면이 되게 한다.
-    if (bake.determinant() < 0) {
-      if (!g.index) g.setIndex(Array.from({ length: g.attributes['position']!.count }, (_, i) => i));
-      const idx = g.index!;
-      for (let i = 0; i < idx.count; i += 3) {
-        const b = idx.getX(i + 1);
-        idx.setX(i + 1, idx.getX(i + 2));
-        idx.setX(i + 2, b);
-      }
-    }
-    for (const name of Object.keys(g.attributes)) if (!['position', 'normal', 'uv', 'tangent', 'color'].includes(name)) g.deleteAttribute(name);
-    g.morphAttributes = {};
+    const g = bakeMesh(mesh, inv);
     const mat = mesh.material as Material;
-    const key = `${mat.uuid}|${Object.keys(g.attributes).sort().join(',')}|${g.index ? 'i' : 'n'}`;
-    if (!g.index) g.setIndex(Array.from({ length: g.attributes['position']!.count }, (_, i) => i));
+    const key = `${mat.uuid}|${Object.keys(g.attributes).sort().join(',')}`;
     let b = buckets.get(key);
     if (!b) buckets.set(key, (b = { material: mat, geos: [] }));
     b.geos.push(g);
   }
-  if (meshes.length <= buckets.size) return;
+  if (meshes.length <= buckets.size) {
+    for (const b of buckets.values()) for (const g of b.geos) g.dispose();
+    return;
+  }
   for (const mesh of meshes) mesh.removeFromParent();
   // 비어 버린 묶음 노드 정리
   for (const child of [...group.children]) {
@@ -130,119 +146,68 @@ function mergeByMaterial(group: Object3D): void {
     });
     if (empty) child.removeFromParent();
   }
+  const unitsPerMeter = 1 / Math.max(1e-6, group.getWorldScale(new Vector3()).x);
   for (const { material, geos } of buckets.values()) {
     const merged = geos.length === 1 ? geos[0]! : mergeGeometries(geos, false);
     if (!merged) continue;
     for (const g of geos) if (g !== merged) g.dispose();
     const m = new Mesh(merged, material);
-    // 작은 부품(배지·나사 등)과 투명 부품은 그림자를 드리우지 않는다.
-    merged.computeBoundingSphere();
-    m.castShadow = !material.transparent && (merged.boundingSphere?.radius ?? 0) > 0.25 / Math.max(1e-6, group.getWorldScale(new Vector3()).x);
+    m.castShadow = castsShadow(merged, material, unitsPerMeter);
     m.receiveShadow = true;
     group.add(m);
   }
 }
 
-
-/** 텍스처 평균색(작은 캔버스에 줄여 그려 읽는다). 가벼운 버전에서 텍스처 대신 정점 색으로 쓴다. */
-const avgColorCache = new WeakMap<object, Color>();
-function textureAverage(map: { image?: unknown } | null | undefined): Color | undefined {
-  const img = map?.image as CanvasImageSource | undefined;
-  if (!img || typeof document === 'undefined') return undefined;
-  const hit = avgColorCache.get(img as object);
-  if (hit) return hit;
+/** 텍스처 픽셀(작은 캔버스로 줄여 읽는다). 가벼운 버전에서 정점마다 텍스처 색을 굽는 데 쓴다. */
+interface Pixels {
+  w: number;
+  h: number;
+  data: Uint8ClampedArray;
+}
+const pixelCache = new WeakMap<object, Pixels | null>();
+function texturePixels(map: Texture | null | undefined, max = 256): Pixels | null {
+  const img = map?.image as (CanvasImageSource & { width: number; height: number }) | undefined;
+  if (!img || typeof document === 'undefined') return null;
+  const hit = pixelCache.get(img as object);
+  if (hit !== undefined) return hit;
+  let out: Pixels | null = null;
   try {
+    const w = Math.max(1, Math.min(max, img.width));
+    const h = Math.max(1, Math.min(max, img.height));
     const c = document.createElement('canvas');
-    c.width = 8;
-    c.height = 8;
+    c.width = w;
+    c.height = h;
     const g = c.getContext('2d', { willReadFrequently: true })!;
-    g.drawImage(img, 0, 0, 8, 8);
-    const d = g.getImageData(0, 0, 8, 8).data;
-    let r = 0;
-    let gg = 0;
-    let b = 0;
-    for (let i = 0; i < d.length; i += 4) {
-      r += d[i]!;
-      gg += d[i + 1]!;
-      b += d[i + 2]!;
-    }
-    const n = d.length / 4;
-    const col = new Color().setRGB(r / n / 255, gg / n / 255, b / n / 255).convertSRGBToLinear();
-    avgColorCache.set(img as object, col);
-    return col;
+    g.drawImage(img, 0, 0, w, h);
+    out = { w, h, data: g.getImageData(0, 0, w, h).data };
   } catch {
-    return undefined;
+    out = null;
   }
+  pixelCache.set(img as object, out);
+  return out;
 }
 
-/**
- * 가벼운 버전(AI 차): group 아래(skip 묶음 제외) 불투명 메시의 재질 값(색·거칠기·금속성·클리어코트)을
- * 정점에 구워 한 덩어리로 합친다. 투명(유리)·keep(불빛) 메시는 따로 남긴다.
- */
-function mergeLite(group: Object3D, keep: (m: Material) => boolean, partsMat: Material, skip: readonly Object3D[] = []): void {
-  group.updateMatrixWorld(true);
-  const inv = new Matrix4().copy(group.matrixWorld).invert();
-  const meshes: Mesh[] = [];
-  const walk = (o: Object3D) => {
-    if (skip.includes(o)) return;
-    const mesh = o as Mesh;
-    if (mesh.isMesh && !Array.isArray(mesh.material) && !keep(mesh.material) && !mesh.material.transparent) meshes.push(mesh);
-    for (const c of o.children) walk(c);
-  };
-  walk(group);
-  if (meshes.length === 0) return;
-  const geos: BufferGeometry[] = [];
-  for (const mesh of meshes) {
-    const m = mesh.material as MeshPhysicalMaterial;
-    const g = toFloat(mesh.geometry.clone());
-    const bake = new Matrix4().multiplyMatrices(inv, mesh.matrixWorld);
-    g.applyMatrix4(bake);
-    for (const name of Object.keys(g.attributes)) if (name !== 'position' && name !== 'normal') g.deleteAttribute(name);
-    const flat = g.index ? g.toNonIndexed() : g;
-    if (bake.determinant() < 0) {
-      // 거울상 부품: 삼각형 감김을 뒤집어 바깥면 유지
-      for (const a of [flat.attributes['position'], flat.attributes['normal']]) {
-        if (!a) continue;
-        for (let i = 0; i < a.count; i += 3) {
-          const x = a.getX(i + 1);
-          const y = a.getY(i + 1);
-          const z = a.getZ(i + 1);
-          a.setXYZ(i + 1, a.getX(i + 2), a.getY(i + 2), a.getZ(i + 2));
-          a.setXYZ(i + 2, x, y, z);
-        }
-      }
-    }
-    if (!flat.attributes['normal']) flat.computeVertexNormals();
-    const base = (m.color ?? new Color(1, 1, 1)).clone();
-    const avg = textureAverage(m.map);
-    if (avg) base.multiply(avg);
-    const n = flat.attributes['position']!.count;
-    const col = new Float32Array(n * 3);
-    const pbr = new Float32Array(n * 4);
-    for (let i = 0; i < n; i++) {
-      col[i * 3] = base.r;
-      col[i * 3 + 1] = base.g;
-      col[i * 3 + 2] = base.b;
-      pbr[i * 4] = m.roughness ?? 0.6;
-      pbr[i * 4 + 1] = m.metalness ?? 0;
-      pbr[i * 4 + 2] = m.clearcoat ?? 0;
-      pbr[i * 4 + 3] = 0;
-    }
-    flat.setAttribute('color', new Float32BufferAttribute(col, 3));
-    flat.setAttribute('aPbr', new Float32BufferAttribute(pbr, 4));
-    geos.push(flat);
-    mesh.removeFromParent();
+/** 텍스처 평균색(선형). */
+function averageColor(px: Pixels): Color {
+  let r = 0;
+  let g = 0;
+  let b = 0;
+  const d = px.data;
+  for (let i = 0; i < d.length; i += 4) {
+    r += d[i]!;
+    g += d[i + 1]!;
+    b += d[i + 2]!;
   }
-  const merged = mergeGeometries(geos, false);
-  for (const g of geos) g.dispose();
-  if (!merged) return;
-  const lite = new Mesh(merged, partsMat);
-  lite.castShadow = true;
-  lite.receiveShadow = true;
-  group.add(lite);
+  const n = d.length / 4;
+  return new Color().setRGB(r / n / 255, g / n / 255, b / n / 255).convertSRGBToLinear();
 }
 
-interface WheelParts {
+const SRGB_TO_LINEAR = Array.from({ length: 256 }, (_, i) => {
+  const c = i / 255;
+  return c < 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+});
+
+interface WheelRig {
   /** 굴러가는 부품(타이어·림·디스크). */
   spin: Object3D[];
   /** 조향만 따라가는 부품(캘리퍼). */
@@ -265,7 +230,7 @@ function groupSize(parts: readonly Object3D[]): Vector3 {
   return groupBox(parts).getSize(new Vector3());
 }
 
-function namedWheels(scene: Object3D, names: readonly string[], id: string): { wheels: WheelParts[]; forward?: ForwardAxis } {
+function namedWheels(scene: Object3D, names: readonly string[], id: string): { wheels: WheelRig[]; forward?: ForwardAxis } {
   const wheels = names.map((name) => {
     const n = scene.getObjectByName(name);
     if (!n) throw new Error(`${id}: 바퀴 노드 '${name}' 없음`);
@@ -275,7 +240,7 @@ function namedWheels(scene: Object3D, names: readonly string[], id: string): { w
   return { wheels, forward: frontFromNamed(scene, wheels) };
 }
 
-function frontFromNamed(scene: Object3D, w: WheelParts[]): ForwardAxis {
+function frontFromNamed(scene: Object3D, w: WheelRig[]): ForwardAxis {
   scene.updateMatrixWorld(true);
   const c = w.map((x) => groupBox(x.spin).getCenter(new Vector3()));
   const dx = (c[0]!.x + c[1]!.x - c[2]!.x - c[3]!.x) / 2;
@@ -287,7 +252,7 @@ function frontFromNamed(scene: Object3D, w: WheelParts[]): ForwardAxis {
  * 타이어 재질 메시 4개를 바퀴로 보고, 각 타이어 원통 안에 중심이 있는 부품을 그 바퀴에 묶는다.
  * 캘리퍼(재질 이름 calip)는 돌지 않는 부품으로 따로 둔다. 앞뒤는 불빛 재질(빨강 = 뒤)로 정한다.
  */
-function autoWheels(holder: Object3D, scene: Object3D, tireRe: RegExp, id: string): { wheels: WheelParts[]; forward?: ForwardAxis } {
+function autoWheels(holder: Object3D, scene: Object3D, tireRe: RegExp, id: string): { wheels: WheelRig[]; forward?: ForwardAxis } {
   holder.updateMatrixWorld(true);
   const meshes: Mesh[] = [];
   scene.traverse((o) => {
@@ -314,7 +279,7 @@ function autoWheels(holder: Object3D, scene: Object3D, tireRe: RegExp, id: strin
     groups.set(key, g);
   });
   if (groups.size !== 4) throw new Error(`${id}: 바퀴 4개로 나누지 못함`);
-  const wheels: WheelParts[] = [];
+  const wheels: WheelRig[] = [];
   for (const idx of groups.values()) {
     const box = new Box3();
     for (const i of idx) box.union(boxes[i]!);
@@ -350,16 +315,15 @@ function autoWheels(holder: Object3D, scene: Object3D, tireRe: RegExp, id: strin
 }
 
 /** 앞 방향 단서가 없으면 바퀴 배치의 긴 축을 앞으로 본다(앞뒤는 알 수 없으니 +쪽). */
-function frontFromWheels(holder: Object3D, wheels: WheelParts[]): ForwardAxis {
+function frontFromWheels(wheels: WheelRig[]): ForwardAxis {
   const box = new Box3();
   for (const w of wheels) box.union(groupBox(w.spin));
   const s = box.getSize(new Vector3());
-  void holder;
   return s.z >= s.x ? '+z' : '+x';
 }
 
 /** 회전을 마친 holder 좌표에서 앞왼쪽·앞오른쪽·뒤왼쪽·뒤오른쪽 순서로 정렬(+Z 앞, +X 왼쪽). */
-function orderWheels(holder: Object3D, wheels: WheelParts[]): WheelParts[] {
+function orderWheels(holder: Object3D, wheels: WheelRig[]): WheelRig[] {
   holder.updateMatrixWorld(true);
   const withC = wheels.map((w) => ({ w, c: groupCenter(holder, w.spin) }));
   withC.sort((a, b) => b.c.z - a.c.z);
@@ -368,11 +332,22 @@ function orderWheels(holder: Object3D, wheels: WheelParts[]): WheelParts[] {
   return [...fronts, ...rears].map((x) => x.w);
 }
 
-/**
- * 실사 glTF 차 → CarModel(직접 만든 차와 같은 인터페이스). 앞을 +Z로 돌리고, 길이를 스펙에 맞추고,
- * 바퀴는 회전·조향축(피벗)에 다시 매달고, 페인트·유리·불빛 재질을 게임에 맞게 손본다.
- */
-export async function loadModelCar(car: CarSpec, fit: ModelFit, paint?: number, opts: { lite?: boolean } = {}): Promise<CarModel> {
+/** 불러와 맞춘 모델(재질은 아직 원본): 차체 → holder(모델), 바퀴는 조향 피벗 → 회전 피벗에 다시 매단다. */
+interface Rig {
+  root: Group;
+  body: Group;
+  holder: Group;
+  pivots: Group[];
+  spinners: Group[];
+  placements: WheelPlacement[];
+  baseY: number[];
+  zFront: number;
+  zRear: number;
+  /** 모델 좌표 1이 몇 m인가. */
+  scale: number;
+}
+
+async function loadRig(car: CarSpec, fit: ModelFit): Promise<Rig> {
   const gltf = await loader.loadAsync(fit.url);
   const scene = gltf.scene;
   const root = new Group();
@@ -384,8 +359,7 @@ export async function loadModelCar(car: CarSpec, fit: ModelFit, paint?: number, 
   holder.updateMatrixWorld(true);
   // 바퀴 찾기: 이름이 주어지면 그 노드, 아니면 타이어 재질 메시 4개와 그 원통 안의 부품(림·디스크·캘리퍼)
   const rig = fit.wheels ? namedWheels(scene, fit.wheels, car.id) : autoWheels(holder, scene, fit.tire ? new RegExp(fit.tire, 'i') : /tire|tyre/i, car.id);
-  let forward = fit.forward;
-  if (!forward) forward = rig.forward ?? frontFromWheels(holder, rig.wheels);
+  const forward = fit.forward ?? rig.forward ?? frontFromWheels(rig.wheels);
   holder.rotation.y = forwardYaw(forward);
   holder.updateMatrixWorld(true);
   // 회전 뒤 좌표로 앞왼쪽·앞오른쪽·뒤왼쪽·뒤오른쪽 순서를 다시 정한다(+Z 앞, +X 왼쪽).
@@ -427,85 +401,125 @@ export async function loadModelCar(car: CarSpec, fit: ModelFit, paint?: number, 
     const size = groupSize(w.spin);
     placements.push({ x: c.x, y: c.y, z: c.z, radius: Math.max(size.y, size.z) / 2, width: size.x, front: i < 2 });
   });
-  const baseY = pivots.map((p) => p.position.y);
+  return { root, body, holder, pivots, spinners, placements, baseY: pivots.map((p) => p.position.y), zFront: f.zFront, zRear: f.zRear, scale: t.scale };
+}
 
-  // 재질 손보기
-  const paintRe = fit.paint ? new RegExp(fit.paint, 'i') : /paint|body/i;
-  const brakeRe = fit.brake ? new RegExp(fit.brake, 'i') : /tail|brake|rear.?light/i;
-  const headRe = fit.head ? new RegExp(fit.head, 'i') : /head.?light|projector|front.?light|drl/i;
-  const brakeMats: MeshStandardMaterial[] = [];
-  const headMats: MeshStandardMaterial[] = [];
+function kindRules(fit: ModelFit): KindRules {
+  return {
+    paint: fit.paint ? new RegExp(fit.paint, 'i') : /paint|body/i,
+    brake: fit.brake ? new RegExp(fit.brake, 'i') : /tail|brake|rear.?light/i,
+    head: fit.head ? new RegExp(fit.head, 'i') : /head.?light|projector|front.?light|drl/i,
+  };
+}
+
+interface Tuned {
+  kinds: Map<Material, MaterialKind>;
+  lamp: LampUniforms;
+}
+
+/** 모든 재질을 종류별로 손본다(도장은 새 재질로 바꿔 끼운다). paint: 도장색(없으면 모델 색). */
+function tuneModel(root: Object3D, fit: ModelFit, rig: Rig, paint: Color | undefined, lamp = createLampUniforms()): Tuned {
+  const rules = kindRules(fit);
+  const kinds = new Map<Material, MaterialKind>();
   const replaced = new Map<Material, Material>();
-  const materials = new Set<Material>();
-  forEachMaterial(root, (m, mesh) => {
-    // 그림자는 불투명한 부품만 드리운다(유리·불빛 덮개는 그림자 패스에서 빼 그리기 횟수를 줄인다).
-    mesh.castShadow = !m.transparent;
-    mesh.receiveShadow = true;
-    const std = m as MeshStandardMaterial;
-    if (paintRe.test(m.name) && !replaced.has(m)) {
-      const p = new MeshPhysicalMaterial({
-        name: m.name,
-        color: paint !== undefined ? new Color(paint) : std.color?.clone() ?? new Color(0xffffff),
-        metalness: 0.45,
-        roughness: 0.32,
-        clearcoat: 1,
-        clearcoatRoughness: 0.03,
-        normalMap: std.normalMap ?? null,
-      });
-      patchMaterial(p, { key: 'apex-model-paint', fragmentAfter: [['#include <lights_fragment_maps>', ENV_BOOST]] });
-      replaced.set(m, p);
-    }
-    const phys = m as MeshPhysicalMaterial;
-    if (phys.transmission > 0 || (/window|windshield/i.test(m.name) && !/surround|frame/i.test(m.name))) {
-      // 투과(굴절) 재질은 화면을 한 번 더 그려 무거우므로 반투명 반사 유리로 바꾼다.
-      phys.transmission = 0;
-      phys.transparent = true;
-      phys.opacity = Math.min(phys.opacity, 0.42);
-      phys.roughness = 0.04;
-      phys.depthWrite = false;
-    }
-    if (brakeRe.test(m.name)) brakeMats.push(std);
-    else if (headRe.test(m.name)) headMats.push(std);
+  forEachMaterial(root, (m) => {
+    if (kinds.has(m) || replaced.has(m)) return;
+    const kind = classifyMaterial(materialInfo(m), rules);
+    const out = tuneMaterial(m, kind, { paint, metersPerUnit: rig.scale, lamp });
+    kinds.set(out, kind);
+    if (out !== m) replaced.set(m, out);
   });
   root.traverse((o) => {
     const mesh = o as Mesh;
     if (!mesh.isMesh) return;
     if (Array.isArray(mesh.material)) mesh.material = mesh.material.map((m) => replaced.get(m) ?? m);
     else mesh.material = replaced.get(mesh.material) ?? mesh.material;
+    const mat = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material)!;
+    // 그림자는 불투명한 부품만 드리운다(유리·불빛 덮개는 그림자 패스에서 빼 그리기 횟수를 줄인다).
+    mesh.castShadow = !mat.transparent;
+    mesh.receiveShadow = true;
   });
-  forEachMaterial(root, (m) => materials.add(m));
+  for (const m of replaced.keys()) m.dispose();
+  return { kinds, lamp };
+}
+
+/** 차 기준(루트 좌표) 앞뒤 위치로 램프 앞/뒤 표시를 굽는다. */
+function bakeLamps(root: Object3D, kinds: Map<Material, MaterialKind>, zCenter: number): void {
+  root.updateMatrixWorld(true);
+  const toRoot = new Matrix4();
+  const inv = new Matrix4().copy(root.matrixWorld).invert();
+  const v = new Vector3();
+  root.traverse((o) => {
+    const mesh = o as Mesh;
+    if (!mesh.isMesh || Array.isArray(mesh.material) || kinds.get(mesh.material) !== 'lamp') return;
+    toRoot.multiplyMatrices(inv, mesh.matrixWorld);
+    const pos = mesh.geometry.getAttribute('position');
+    bakeLampSide(mesh.geometry, (i) => v.fromBufferAttribute(pos, i).applyMatrix4(toRoot).z, zCenter);
+  });
+}
+
+/** 바퀴(타이어+휠 한 재질) 메시에 반지름 비율을 굽는다(바퀴 좌표, 축 = x). */
+function bakeWheels(spinners: readonly Group[], placements: readonly WheelPlacement[], kinds: Map<Material, MaterialKind>): void {
+  spinners.forEach((spin, i) => {
+    spin.updateMatrixWorld(true);
+    const inv = new Matrix4().copy(spin.matrixWorld).invert();
+    spin.traverse((o) => {
+      const mesh = o as Mesh;
+      if (!mesh.isMesh || Array.isArray(mesh.material) || kinds.get(mesh.material) !== 'wheel') return;
+      // 합친 메시는 회전 피벗 좌표 그대로다. 아니면(합칠 것이 없던 경우) 피벗 좌표로 옮겨 계산한다.
+      const toSpin = new Matrix4().multiplyMatrices(inv, mesh.matrixWorld);
+      const g = mesh.geometry;
+      if (!toSpin.equals(new Matrix4())) {
+        const tmp = g.clone().applyMatrix4(toSpin);
+        bakeWheelRadial(tmp, placements[i]!.radius);
+        g.setAttribute('aRadial', tmp.getAttribute('aRadial'));
+        tmp.dispose();
+      } else bakeWheelRadial(g, placements[i]!.radius);
+    });
+  });
+}
+
+function contactShadow(root: Group, car: CarSpec, zFront: number, zRear: number): { geo?: PlaneGeometry; mat?: MeshBasicMaterial } {
+  const tex = contactShadowTexture();
+  if (!tex) return {};
+  const mat = new MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, opacity: 0.82, color: 0x000000 });
+  const geo = new PlaneGeometry(car.dims.width + 0.45, car.dims.length + 0.5).rotateX(-Math.PI / 2);
+  const shadow = new Mesh(geo, mat);
+  shadow.position.set(0, 0.025, (zFront + zRear) / 2);
+  shadow.renderOrder = 1;
+  root.add(shadow);
+  return { geo, mat };
+}
+
+function lensLists(kinds: Map<Material, MaterialKind>, materials: Iterable<Material>): { tail: MeshStandardMaterial[]; head: MeshStandardMaterial[] } {
+  const tail: MeshStandardMaterial[] = [];
+  const head: MeshStandardMaterial[] = [];
+  for (const m of materials) {
+    const k = kinds.get(m);
+    if (k === 'tailLens') tail.push(m as MeshStandardMaterial);
+    else if (k === 'headLens') head.push(m as MeshStandardMaterial);
+  }
+  return { tail, head };
+}
+
+/**
+ * 실사 glTF 차 → CarModel(직접 만든 차와 같은 인터페이스). 앞을 +Z로 돌리고, 길이를 스펙에 맞추고,
+ * 바퀴는 회전·조향축(피벗)에 다시 매달고, 재질을 종류별로 손본 뒤(도장·유리·램프·고무 등) 같은 재질끼리 합친다.
+ */
+export async function loadModelCar(car: CarSpec, fit: ModelFit, paint?: number): Promise<CarModel> {
+  const rig = await loadRig(car, fit);
+  const { root, body, holder, pivots, spinners, placements, baseY } = rig;
+  const { kinds, lamp } = tuneModel(root, fit, rig, paint !== undefined ? new Color(paint) : undefined);
   // 차체(바퀴 뺀 나머지)와 바퀴마다 같은 재질끼리 합쳐 그리기 횟수를 줄인다.
-  // 가벼운 버전(AI 차)은 재질 값을 정점에 구워 거의 한 덩어리로 합친다(불빛·유리만 따로).
-  if (opts.lite) {
-    const parts = createPartsMaterial();
-    const lights = new Set<Material>([...brakeMats, ...headMats]);
-    mergeLite(holder, (m) => lights.has(m), parts);
-    mergeByMaterial(holder);
-    for (const p of spinners) mergeLite(p, () => false, parts);
-    for (const p of pivots) mergeLite(p, () => false, parts, spinners);
-  } else {
-    mergeByMaterial(holder);
-    for (const p of spinners) mergeByMaterial(p);
-  }
-  materials.clear();
+  mergeByMaterial(holder);
+  for (const p of spinners) mergeByMaterial(p);
+  bakeLamps(root, kinds, (rig.zFront + rig.zRear) / 2);
+  bakeWheels(spinners, placements, kinds);
+  const materials = new Set<Material>();
   forEachMaterial(root, (m) => materials.add(m));
-  for (const m of brakeMats) m.emissive?.set(0xff1a1a);
-  for (const m of headMats) m.emissive?.set(0xf2f6ff);
-
-  // 접지 그림자
-  const shadowTex = contactShadowTexture();
-  let shadowGeo: PlaneGeometry | undefined;
-  let shadowMat: MeshBasicMaterial | undefined;
-  if (shadowTex) {
-    shadowMat = new MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false, opacity: 0.82, color: 0x000000 });
-    shadowGeo = new PlaneGeometry(car.dims.width + 0.45, car.dims.length + 0.5).rotateX(-Math.PI / 2);
-    const shadow = new Mesh(shadowGeo, shadowMat);
-    shadow.position.set(0, 0.025, (f.zFront + f.zRear) / 2);
-    shadow.renderOrder = 1;
-    root.add(shadow);
-  }
-
-  const exhausts = [new Vector3(0.22, 0.32, f.zRear + 0.05), new Vector3(-0.22, 0.32, f.zRear + 0.05)];
+  const { tail, head } = lensLists(kinds, materials);
+  const shadow = contactShadow(root, car, rig.zFront, rig.zRear);
+  const exhausts = [new Vector3(0.22, 0.32, rig.zRear + 0.05), new Vector3(-0.22, 0.32, rig.zRear + 0.05)];
   return {
     root,
     body,
@@ -522,14 +536,374 @@ export async function loadModelCar(car: CarSpec, fit: ModelFit, paint?: number, 
       }
     },
     setLights(l: BodyLights) {
-      for (const m of brakeMats) m.emissiveIntensity = 0.5 + l.brake * 3 + l.headlights * 0.6;
-      for (const m of headMats) m.emissiveIntensity = l.drl * 0.4 + l.headlights * 4;
+      const lv = lampLevels(l);
+      lamp.uLampHead.value = lv.head;
+      lamp.uLampTail.value = lv.tail;
+      for (const m of tail) m.emissiveIntensity = lv.tail;
+      for (const m of head) m.emissiveIntensity = lv.head;
+    },
+    setEnvironment(map, intensity) {
+      applyEnvironment(materials, map, intensity);
     },
     dispose() {
       root.traverse((o) => (o as Mesh).geometry?.dispose());
       for (const m of materials) m.dispose();
-      shadowGeo?.dispose();
-      shadowMat?.dispose();
+      shadow.geo?.dispose();
+      shadow.mat?.dispose();
     },
   };
+}
+
+// ───────────────────────── AI 차: 차종별로 한 번 만들어 같이 쓰는 원본 ─────────────────────────
+
+interface PartGeo {
+  geometry: BufferGeometry;
+  material: Material;
+  kind: MaterialKind;
+  castShadow: boolean;
+}
+
+/** 한 묶음(차체·바퀴 하나·캘리퍼 하나)의 지오메트리. 모두 차종별로 한 번만 GPU에 올리고 차들이 같이 쓴다. */
+interface PartSet {
+  /** 가벼운 버전: 불투명 전부를 정점(색·거칠기·금속성·무늬)에 구워 한 덩어리. */
+  lite?: BufferGeometry;
+  /** 가까운 버전의 구운 부분: lite와 정점 버퍼를 같이 쓰고 앞부분(텍스처 없는 재질)만 그린다. */
+  liteU?: BufferGeometry;
+  /** 가까운 버전: 텍스처를 그대로 쓰는 재질(로고·램프 속·휠·번호판 등), 재질별로 합침. */
+  full: PartGeo[];
+  /** 둘 다: 유리·렌즈(재질별로 합침). */
+  kept: PartGeo[];
+  liteCastsShadow: boolean;
+}
+
+export interface CarTemplate {
+  readonly id: string;
+  readonly body: PartSet;
+  readonly wheels: readonly { position: Vector3; spin: PartSet; fixed: PartSet }[];
+  readonly placements: readonly WheelPlacement[];
+  readonly zFront: number;
+  readonly zRear: number;
+}
+
+/** 가까운 버전에서 진짜 텍스처로 그릴 재질: 큰 텍스처(256px 이상)를 가진 로고·램프·휠 등(색 팔레트·실내·카본은 정점 굽기로 충분). */
+function keepsTexture(m: Material, kind: MaterialKind): boolean {
+  const map = (m as MeshStandardMaterial).map;
+  const img = map?.image as { width?: number; height?: number } | undefined;
+  if (!img || kind === 'paint' || kind === 'interior' || kind === 'carbon' || /colou?red/i.test(m.name)) return false;
+  return Math.max(img.width ?? 0, img.height ?? 0) >= 256;
+}
+
+interface BakeCtx {
+  kinds: Map<Material, MaterialKind>;
+  /** group 좌표 → 차 루트 좌표(램프 앞뒤 판정). */
+  toRoot: Matrix4;
+  zCenter: number;
+  /** 바퀴 묶음이면 바퀴 반지름(m)(타이어+휠 재질의 고무 띠 판정). */
+  wheelRadius?: number;
+}
+
+const uvTmp = new Vector2();
+const vTmp = new Vector3();
+
+/** 메시 하나를 가벼운 버전 정점(위치·법선·색·aPbr)으로 굽는다(색인 없음). */
+function liteGeometry(mesh: Mesh, toGroup: Matrix4, ctx: BakeCtx): BufferGeometry {
+  const m = mesh.material as MeshPhysicalMaterial;
+  const kind = ctx.kinds.get(m) ?? 'other';
+  const indexed = bakeMesh(mesh, toGroup);
+  const g = indexed.toNonIndexed();
+  indexed.dispose();
+  if (!g.getAttribute('normal')) g.computeVertexNormals();
+  const n = g.getAttribute('position').count;
+  const pos = g.getAttribute('position');
+  const uv = g.getAttribute('uv');
+  const base = (m.color ?? new Color(1, 1, 1)).clone();
+  const px = kind === 'paint' ? null : texturePixels(m.map);
+  // 반복 무늬(카본·그릴 망 등) 텍스처는 정점마다 읽으면 얼룩지므로 평균색을 쓴다.
+  let tiled = !uv;
+  if (uv && px) {
+    let u0 = Infinity;
+    let u1 = -Infinity;
+    let w0 = Infinity;
+    let w1 = -Infinity;
+    for (let i = 0; i < n; i++) {
+      u0 = Math.min(u0, uv.getX(i));
+      u1 = Math.max(u1, uv.getX(i));
+      w0 = Math.min(w0, uv.getY(i));
+      w1 = Math.max(w1, uv.getY(i));
+    }
+    tiled = u1 - u0 > 1.6 || w1 - w0 > 1.6;
+  }
+  const avg = px ? averageColor(px) : undefined;
+  const pattern =
+    kind === 'paint' ? PATTERN.paint : kind === 'lamp' ? PATTERN.lamp : kind === 'carbon' ? PATTERN.carbon : /grille/i.test(m.name) ? PATTERN.grille : PATTERN.none;
+  const col = new Float32Array(n * 3);
+  const pbr = new Float32Array(n * 4);
+  const map = m.map;
+  // KHR_texture_transform 등 텍스처 변환을 정점 좌표에도 똑같이 적용한다.
+  if (map?.matrixAutoUpdate) map.updateMatrix();
+  for (let i = 0; i < n; i++) {
+    let r = base.r;
+    let gg = base.g;
+    let b = base.b;
+    if (kind === 'paint') {
+      r = gg = b = 1;
+    } else if (px && uv && !tiled && map) {
+      uvTmp.set(uv.getX(i), uv.getY(i));
+      map.transformUv(uvTmp);
+      const x = Math.min(px.w - 1, Math.max(0, Math.floor(uvTmp.x * px.w)));
+      const y = Math.min(px.h - 1, Math.max(0, Math.floor(uvTmp.y * px.h)));
+      const k = (y * px.w + x) * 4;
+      r *= SRGB_TO_LINEAR[px.data[k]!]!;
+      gg *= SRGB_TO_LINEAR[px.data[k + 1]!]!;
+      b *= SRGB_TO_LINEAR[px.data[k + 2]!]!;
+    } else if (avg) {
+      r *= avg.r;
+      gg *= avg.g;
+      b *= avg.b;
+    }
+    col[i * 3] = r;
+    col[i * 3 + 1] = gg;
+    col[i * 3 + 2] = b;
+    let rough = m.roughness ?? 0.6;
+    let metal = m.metalness ?? 0;
+    let coat = m.clearcoat ?? 0;
+    if (kind === 'wheel' && ctx.wheelRadius && isRubber(Math.hypot(pos.getY(i), pos.getZ(i)) / ctx.wheelRadius)) {
+      rough = 0.82;
+      metal = 0;
+      coat = 0;
+    }
+    if (kind === 'lamp') coat = vTmp.fromBufferAttribute(pos, i).applyMatrix4(ctx.toRoot).z > ctx.zCenter ? 1 : -1;
+    pbr[i * 4] = rough;
+    pbr[i * 4 + 1] = metal;
+    pbr[i * 4 + 2] = coat;
+    pbr[i * 4 + 3] = pattern;
+  }
+  for (const name of Object.keys(g.attributes)) if (name !== 'position' && name !== 'normal') g.deleteAttribute(name);
+  g.setAttribute('color', new Float32BufferAttribute(col, 3));
+  g.setAttribute('aPbr', new Float32BufferAttribute(pbr, 4));
+  return g;
+}
+
+/** group 아래(skip 묶음 제외) 메시를 가벼운/가까운/공통 지오메트리로 나눠 굽는다. */
+function buildPartSet(group: Object3D, ctx: BakeCtx, skip: readonly Object3D[], unitsPerMeter: number): PartSet {
+  group.updateMatrixWorld(true);
+  const toGroup = new Matrix4().copy(group.matrixWorld).invert();
+  const meshes: Mesh[] = [];
+  const walk = (o: Object3D) => {
+    if (skip.includes(o)) return;
+    const mesh = o as Mesh;
+    if (mesh.isMesh && !Array.isArray(mesh.material)) meshes.push(mesh);
+    for (const c of o.children) walk(c);
+  };
+  walk(group);
+  const untextured: BufferGeometry[] = [];
+  const textured: BufferGeometry[] = [];
+  const full = new Map<string, { material: Material; kind: MaterialKind; geos: BufferGeometry[] }>();
+  const kept = new Map<string, { material: Material; kind: MaterialKind; geos: BufferGeometry[] }>();
+  for (const mesh of meshes) {
+    const mat = mesh.material as Material;
+    const kind = ctx.kinds.get(mat) ?? 'other';
+    if (mat.transparent) {
+      const g = bakeMesh(mesh, toGroup);
+      const key = `${mat.uuid}|${Object.keys(g.attributes).sort().join(',')}`;
+      const b = kept.get(key) ?? { material: mat, kind, geos: [] };
+      b.geos.push(g);
+      kept.set(key, b);
+      continue;
+    }
+    const lite = liteGeometry(mesh, toGroup, ctx);
+    if (keepsTexture(mat, kind)) {
+      textured.push(lite);
+      const g = bakeMesh(mesh, toGroup);
+      if (kind === 'lamp') {
+        const v = new Vector3();
+        const pos = g.getAttribute('position');
+        bakeLampSide(g, (i) => v.fromBufferAttribute(pos, i).applyMatrix4(ctx.toRoot).z, ctx.zCenter);
+      }
+      if (kind === 'wheel' && ctx.wheelRadius) bakeWheelRadial(g, ctx.wheelRadius);
+      const key = `${mat.uuid}|${Object.keys(g.attributes).sort().join(',')}`;
+      const b = full.get(key) ?? { material: mat, kind, geos: [] };
+      b.geos.push(g);
+      full.set(key, b);
+    } else untextured.push(lite);
+  }
+  const merge = (geos: BufferGeometry[]): BufferGeometry | undefined => {
+    if (geos.length === 0) return undefined;
+    const m = geos.length === 1 ? geos[0]! : mergeGeometries(geos, false);
+    if (m && geos.length > 1) for (const g of geos) g.dispose();
+    m?.computeBoundingSphere();
+    return m ?? undefined;
+  };
+  const parts = (map: Map<string, { material: Material; kind: MaterialKind; geos: BufferGeometry[] }>): PartGeo[] => {
+    const out: PartGeo[] = [];
+    for (const { material, kind, geos } of map.values()) {
+      const geometry = merge(geos);
+      if (geometry) out.push({ geometry, material, kind, castShadow: castsShadow(geometry, material, 1 / unitsPerMeter) });
+    }
+    return out;
+  };
+  const countU = untextured.reduce((s, g) => s + g.getAttribute('position').count, 0);
+  const lite = merge([...untextured, ...textured]);
+  let liteU: BufferGeometry | undefined;
+  if (lite && textured.length > 0 && countU > 0) {
+    // 정점 버퍼는 lite와 같이 쓰고 앞부분(텍스처 없는 재질)만 그린다.
+    liteU = new (lite.constructor as new () => BufferGeometry)();
+    for (const [name, attr] of Object.entries(lite.attributes)) liteU.setAttribute(name, attr);
+    liteU.setDrawRange(0, countU);
+    liteU.boundingSphere = lite.boundingSphere;
+  }
+  return { lite, liteU: textured.length > 0 ? liteU : lite, full: parts(full), kept: parts(kept), liteCastsShadow: true };
+}
+
+const templates = new Map<string, Promise<CarTemplate>>();
+
+/**
+ * 차종별 원본(한 번만 불러와 손보고 굽는다): 가벼운 버전(정점 굽기 한 덩어리)과 가까운 버전(텍스처 재질)을
+ * 같이 들고 있어, 차들이 GPU 지오메트리·텍스처를 같이 쓰고 거리에 따라 그리는 쪽만 바꾼다.
+ */
+export function loadCarTemplate(car: CarSpec, fit: ModelFit): Promise<CarTemplate> {
+  const key = `${car.id}|${fit.url}`;
+  let p = templates.get(key);
+  if (!p) {
+    p = buildTemplate(car, fit);
+    templates.set(key, p);
+    p.catch(() => templates.delete(key));
+  }
+  return p;
+}
+
+async function buildTemplate(car: CarSpec, fit: ModelFit): Promise<CarTemplate> {
+  const rig = await loadRig(car, fit);
+  const { root, body, pivots, spinners, placements } = rig;
+  // 도장색은 차마다 유니폼(uPaint)으로 준다: 원본에는 흰색 표시만.
+  const { kinds } = tuneModel(root, fit, rig, new Color(1, 1, 1));
+  root.updateMatrixWorld(true);
+  const zCenter = (rig.zFront + rig.zRear) / 2;
+  const toRoot = (g: Object3D) => new Matrix4().copy(root.matrixWorld).invert().multiply(g.matrixWorld);
+  const bodySet = buildPartSet(body, { kinds, toRoot: toRoot(body), zCenter }, pivots, 1);
+  const wheels = pivots.map((steer, i) => {
+    const spin = spinners[i]!;
+    const spinSet = buildPartSet(spin, { kinds, toRoot: toRoot(spin), zCenter, wheelRadius: placements[i]!.radius }, [], 1);
+    const fixedSet = buildPartSet(steer, { kinds, toRoot: toRoot(steer), zCenter }, [spin], 1);
+    fixedSet.liteCastsShadow = false;
+    return { position: steer.position.clone(), spin: spinSet, fixed: fixedSet };
+  });
+  // 원본 노드의 지오메트리는 다 구웠으니 버린다(재질·텍스처는 가까운 버전이 쓴다).
+  root.traverse((o) => (o as Mesh).geometry?.dispose());
+  return { id: car.id, body: bodySet, wheels, placements, zFront: rig.zFront, zRear: rig.zRear };
+}
+
+/** 거리 단계(가벼운/가까운)를 바꿀 수 있는 AI 차 모델. */
+export interface AiCarModel extends CarModel {
+  /** 가까운 버전(텍스처 재질)으로 그리는 중인가. */
+  readonly near: boolean;
+  setNear(near: boolean): void;
+}
+
+/** 원본을 같이 쓰는 차 한 대: 도장색·불빛·램프 재질만 차마다 따로. */
+export function createAiCar(t: CarTemplate, car: CarSpec, paint: number): AiCarModel {
+  const root = new Group();
+  root.name = `car:${car.id}:model`;
+  const body = new Group();
+  root.add(body);
+  const lamp = createLampUniforms();
+  const parts = createPartsMaterial({ paint: { value: new Color(paint) }, lampHead: lamp.uLampHead, lampTail: lamp.uLampTail });
+  const own: Material[] = [parts];
+  const shared = new Set<Material>();
+  const tail: MeshStandardMaterial[] = [];
+  const head: MeshStandardMaterial[] = [];
+  const nearOnly: Object3D[] = [];
+  const liteOnly: Object3D[] = [];
+  const cloned = new Map<Material, Material>();
+  const instanceMaterial = (m: Material, kind: MaterialKind): Material => {
+    if (kind !== 'lamp' && kind !== 'tailLens' && kind !== 'headLens') {
+      shared.add(m);
+      return m;
+    }
+    let c = cloned.get(m);
+    if (!c) {
+      c = tuneMaterial(m.clone(), kind, { metersPerUnit: 1, lamp });
+      cloned.set(m, c);
+      own.push(c);
+      if (kind === 'tailLens') tail.push(c as MeshStandardMaterial);
+      if (kind === 'headLens') head.push(c as MeshStandardMaterial);
+    }
+    return c;
+  };
+  const add = (parent: Object3D, set: PartSet): void => {
+    const mk = (geometry: BufferGeometry, material: Material, cast: boolean): Mesh => {
+      const mesh = new Mesh(geometry, material);
+      mesh.castShadow = cast;
+      mesh.receiveShadow = true;
+      parent.add(mesh);
+      return mesh;
+    };
+    if (set.lite && set.liteU === set.lite) mk(set.lite, parts, set.liteCastsShadow);
+    else {
+      if (set.lite) liteOnly.push(mk(set.lite, parts, set.liteCastsShadow));
+      if (set.liteU) nearOnly.push(mk(set.liteU, parts, set.liteCastsShadow));
+    }
+    for (const p of set.full) nearOnly.push(mk(p.geometry, instanceMaterial(p.material, p.kind), p.castShadow));
+    for (const p of set.kept) mk(p.geometry, instanceMaterial(p.material, p.kind), false);
+  };
+  add(body, t.body);
+  const pivots: Group[] = [];
+  const spinners: Group[] = [];
+  for (const w of t.wheels) {
+    const steer = new Group();
+    steer.position.copy(w.position);
+    root.add(steer);
+    const spin = new Group();
+    steer.add(spin);
+    add(spin, w.spin);
+    add(steer, w.fixed);
+    pivots.push(steer);
+    spinners.push(spin);
+  }
+  const baseY = pivots.map((p) => p.position.y);
+  const shadow = contactShadow(root, car, t.zFront, t.zRear);
+  let near = true;
+  const model: AiCarModel = {
+    root,
+    body,
+    spec: bodySpecFor(car),
+    wheels: t.placements,
+    exhausts: [new Vector3(0.22, 0.32, t.zRear + 0.05), new Vector3(-0.22, 0.32, t.zRear + 0.05)],
+    get near() {
+      return near;
+    },
+    setNear(v: boolean) {
+      if (v === near) return;
+      near = v;
+      for (const o of nearOnly) o.visible = v;
+      for (const o of liteOnly) o.visible = !v;
+    },
+    updateWheels(spin, steer, drop) {
+      for (let i = 0; i < 4; i++) {
+        const p = pivots[i]!;
+        p.rotation.y = steer[i]!;
+        p.position.y = baseY[i]! + drop[i]!;
+        spinners[i]!.rotation.x = spin[i]!;
+      }
+    },
+    setLights(l: BodyLights) {
+      const lv = lampLevels(l);
+      lamp.uLampHead.value = lv.head;
+      lamp.uLampTail.value = lv.tail;
+      for (const m of tail) m.emissiveIntensity = lv.tail;
+      for (const m of head) m.emissiveIntensity = lv.head;
+    },
+    setEnvironment(map, intensity) {
+      applyEnvironment(own, map, intensity);
+      applyEnvironment(shared, map, intensity);
+    },
+    dispose() {
+      // 지오메트리·공용 재질은 차종 원본 몫이라 남긴다.
+      for (const m of own) m.dispose();
+      shadow.geo?.dispose();
+      shadow.mat?.dispose();
+    },
+  };
+  model.setNear(false);
+  return model;
 }

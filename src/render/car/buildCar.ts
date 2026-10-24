@@ -10,6 +10,8 @@ import {
   Quaternion,
   Vector3,
   type Material,
+  type MeshStandardMaterial,
+  type Texture,
 } from 'three';
 import type { CarSpec } from '../../sim/vehicle/types';
 import { bodySampler, buildBodyGeometry, wheelPlacements, type WheelPlacement } from './bodyGeometry';
@@ -35,7 +37,23 @@ export interface CarModel {
    */
   updateWheels(spin: readonly number[], steer: readonly number[], drop: readonly number[], spinRate?: readonly number[]): void;
   setLights(l: BodyLights): void;
+  /**
+   * 반사맵을 정한다: map이 있으면(실시간 반사 프로브) 모든 재질에 그것을, null이면 장면 기본 반사맵을 쓴다.
+   * intensity는 장면 반사 세기(scene.environmentIntensity)를 그대로 받는다.
+   */
+  setEnvironment(map: Texture | null, intensity: number): void;
   dispose(): void;
+}
+
+/** 재질 목록에 반사맵을 준다(바뀔 때만 손대 셰이더 교체가 반복되지 않게). */
+export function applyEnvironment(materials: Iterable<Material>, map: Texture | null, intensity: number): void {
+  for (const m of materials) {
+    const s = m as MeshStandardMaterial;
+    if (!s.isMeshStandardMaterial) continue;
+    if (s.envMap !== map) s.envMap = map;
+    // envMap이 없으면 three가 장면 세기를 쓰므로 그대로 둔다.
+    if (map) s.envMapIntensity = intensity;
+  }
 }
 
 let shadowTexture: CanvasTexture | undefined;
@@ -171,6 +189,9 @@ export function buildCar(car: CarSpec, paintOverride?: number): CarModel {
     },
     setLights(l) {
       bodyMat.setLights(l);
+    },
+    setEnvironment(map, intensity) {
+      applyEnvironment(mats, map, intensity);
     },
     dispose() {
       for (const g of geos) g.dispose();

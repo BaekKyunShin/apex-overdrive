@@ -1,0 +1,136 @@
+import {
+  BoxGeometry,
+  Color,
+  DataTexture,
+  DirectionalLight,
+  Float32BufferAttribute,
+  HemisphereLight,
+  Mesh,
+  MeshBasicMaterial,
+  MeshPhysicalMaterial,
+  OrthographicCamera,
+  PlaneGeometry,
+  RGBAFormat,
+  Scene,
+  SRGBColorSpace,
+  WebGLRenderer,
+  type BufferGeometry,
+  type Material,
+} from 'three';
+import { describe, expect, it } from 'vitest';
+import { bakeLampSide, bakeWheelRadial, createLampUniforms, createPaintMaterial, tuneMaterial } from './carMaterials';
+import { createPartsMaterial, PATTERN } from './partsMaterial';
+
+const SIZE = 32;
+
+function renderer(): { r: WebGLRenderer; errors: string[] } {
+  const r = new WebGLRenderer({ canvas: document.createElement('canvas'), antialias: false, preserveDrawingBuffer: true });
+  r.setSize(SIZE, SIZE, false);
+  const errors: string[] = [];
+  r.debug.onShaderError = (gl, program, vs, fs) => {
+    errors.push(`${gl.getShaderInfoLog(vs) ?? ''}${gl.getShaderInfoLog(fs) ?? ''}${gl.getProgramInfoLog(program) ?? ''}`);
+  };
+  return { r, errors };
+}
+
+function whiteTexture(): DataTexture {
+  const t = new DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1, RGBAFormat);
+  t.colorSpace = SRGBColorSpace;
+  t.needsUpdate = true;
+  return t;
+}
+
+function center(r: WebGLRenderer): [number, number, number] {
+  const gl = r.getContext();
+  const px = new Uint8Array(4);
+  gl.readPixels(SIZE / 2, SIZE / 2, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+  return [px[0]!, px[1]!, px[2]!];
+}
+
+/** 화면을 꽉 채우는 판 하나를 그 재질로 그린다(뒤에는 background 색 판). */
+function drawQuad(material: Material, geo: BufferGeometry = new PlaneGeometry(2, 2), background?: number): [number, number, number] {
+  const { r, errors } = renderer();
+  const scene = new Scene();
+  // 화면 정면 반사(거울 하이라이트)가 생기지 않게 옆에서 약하게 비춘다.
+  scene.add(new HemisphereLight(0xffffff, 0x444444, 0.35));
+  const sun = new DirectionalLight(0xffffff, 0.6);
+  sun.position.set(1, 1, 0.4);
+  scene.add(sun);
+  if (background !== undefined) {
+    const back = new Mesh(new PlaneGeometry(2, 2), new MeshBasicMaterial({ color: background }));
+    back.position.z = -1;
+    scene.add(back);
+  }
+  scene.add(new Mesh(geo, material));
+  const cam = new OrthographicCamera(-1, 1, 1, -1, 0.1, 10);
+  cam.position.z = 2;
+  r.render(scene, cam);
+  expect(errors).toEqual([]);
+  const c = center(r);
+  r.dispose();
+  return c;
+}
+
+describe('차 재질 셰이더(컴파일·결과)', () => {
+  it('도장(클리어코트·플레이크·반사 강조)이 컴파일된다', () => {
+    const c = drawQuad(createPaintMaterial(new Color(0.8, 0.1, 0.1), null, 1));
+    expect(c[0]).toBeGreaterThan(c[2]);
+  });
+
+  it('유리: 뒤가 비치되(완전히 가리지 않음) 틴트로 어두워진다', () => {
+    const glass = new MeshPhysicalMaterial({ color: 0x000000, transparent: true, opacity: 0.25, transmission: 1 });
+    glass.name = 'Window_Material';
+    tuneMaterial(glass, 'glass', { metersPerUnit: 1, lamp: createLampUniforms() });
+    const c = drawQuad(glass, new PlaneGeometry(2, 2), 0xff0000);
+    // 빨간 배경이 (1−알파)만큼 비친다: 원래 255에서 확실히 어두워졌지만 사라지지 않았다.
+    expect(c[0]).toBeGreaterThan(90);
+    expect(c[0]).toBeLessThan(235);
+  });
+
+  it('브레이크등 렌즈: 발광이 투명도로 줄지 않는다', () => {
+    const lens = new MeshPhysicalMaterial({ color: 0x800000, transparent: true, opacity: 0.25, transmission: 1 });
+    tuneMaterial(lens, 'tailLens', { metersPerUnit: 1, lamp: createLampUniforms() });
+    lens.emissiveIntensity = 4;
+    const c = drawQuad(lens, new PlaneGeometry(2, 2), 0x000000);
+    expect(c[0]).toBeGreaterThan(200);
+    expect(c[1]).toBeLessThan(80);
+  });
+
+  it('램프 속: 뒤쪽(aLamp<0)은 미등 세기만큼 붉게 빛난다', () => {
+    const lamp = createLampUniforms();
+    const m = new MeshPhysicalMaterial({ map: whiteTexture(), roughness: 0.5 });
+    tuneMaterial(m, 'lamp', { metersPerUnit: 1, lamp });
+    lamp.uLampTail.value = 5;
+    const g = new PlaneGeometry(2, 2);
+    bakeLampSide(g, () => -1, 0);
+    const c = drawQuad(m, g);
+    expect(c[0]).toBeGreaterThan(200);
+    expect(c[0] - c[1]).toBeGreaterThan(100);
+  });
+
+  it('바퀴: 반지름 바깥 띠(고무)는 금속성이 빠져 거칠어진다', () => {
+    const m = new MeshPhysicalMaterial({ color: 0x202020, metalness: 1, roughness: 0.2 });
+    tuneMaterial(m, 'wheel', { metersPerUnit: 1, lamp: createLampUniforms() });
+    const g = new PlaneGeometry(2, 2);
+    bakeWheelRadial(g, 1);
+    expect(g.getAttribute('aRadial').count).toBe(4);
+    drawQuad(m, g);
+  });
+
+  it('부품 재질의 도장·램프·그릴 무늬가 컴파일되고 도장은 차마다 색을 받는다', () => {
+    const paint = { value: new Color(0, 0, 1) };
+    const m = createPartsMaterial({ paint, lampHead: { value: 0 }, lampTail: { value: 0 } });
+    const g = new BoxGeometry(2, 2, 0.1).toNonIndexed();
+    const n = g.getAttribute('position').count;
+    g.setAttribute('color', new Float32BufferAttribute(new Float32Array(n * 3).fill(1), 3));
+    const pbr = new Float32Array(n * 4);
+    for (let i = 0; i < n; i++) pbr.set([0.4, 0, 1, PATTERN.paint], i * 4);
+    g.setAttribute('aPbr', new Float32BufferAttribute(pbr, 4));
+    const c = drawQuad(m, g);
+    expect(c[2]).toBeGreaterThan(c[0] + 20);
+    for (const pattern of [PATTERN.lamp, PATTERN.grille]) {
+      for (let i = 0; i < n; i++) pbr[i * 4 + 3] = pattern;
+      drawQuad(createPartsMaterial({ paint }), g);
+    }
+  });
+});

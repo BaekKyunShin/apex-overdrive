@@ -1,4 +1,4 @@
-import { Group, Object3D, PerspectiveCamera, Scene, SpotLight, Timer, Vector3, type WebGLRenderer } from 'three';
+import { Color, Group, Object3D, PerspectiveCamera, Scene, SpotLight, Timer, Vector3, type Mesh, type WebGLRenderer } from 'three';
 import { AudioEngine, EngineVoice, RoadVoice } from '../audio/AudioEngine';
 import { PassBySounds, wallJoints, type PassByListener, type WhooshShape } from '../audio/passBy';
 import { DriftVoice } from '../audio/driftVoice';
@@ -12,12 +12,14 @@ import { KeyboardInput } from '../input/keyboard';
 import { DEFAULT_STEERING } from '../input/steeringFilter';
 import { ChaseCamera, DEFAULT_CHASE } from '../render/camera/chase';
 import { finishPose, introPose, newPose, type CamPose, type CarPose, type StartLine } from '../render/camera/cinematic';
-import { buildCar } from '../render/car/buildCar';
+import { buildCar, type CarModel } from '../render/car/buildCar';
+import { lodPolicy } from '../render/car/carLod';
 import { modelFitFor, upgradeCarView } from '../render/car/carModels';
 import { CarView, type Pose } from '../render/car/carView';
 import { RenderPipeline } from '../render/core/pipeline';
 import { qualitySettings, type QualitySettings } from '../render/core/quality';
 import { Environment } from '../render/env/environment';
+import { ReflectionProbe, probeSettings, type ProbeCar } from '../render/env/reflectionProbe';
 import { LampLights } from '../render/track/lampLights';
 import { Precipitation } from '../render/weather/precipitation';
 import { AirStreaks } from '../render/fx/airStreaks';
@@ -114,6 +116,9 @@ export class Game {
   private readonly pipeline: RenderPipeline;
   private readonly renderer: WebGLRenderer;
   private readonly env: Environment;
+  /** 플레이어 차를 따라다니는 실시간 반사(품질 낮음에서는 꺼져 구운 반사맵을 쓴다). */
+  private readonly probe: ReflectionProbe;
+  private probeCars: ProbeCar[] = [];
   private readonly chaseConfig = DEFAULT_CHASE;
   private readonly chase = new ChaseCamera(this.chaseConfig);
   private readonly far = new ChaseCamera({ ...DEFAULT_CHASE, distance: 9.5, height: 3.2, lookHeight: 1.2 });
@@ -254,10 +259,17 @@ export class Game {
       this.headLights.push(l);
     }
 
+    // 반사 프로브: 하늘 + 트랙 띠(차 앞뒤 구간만) + 크거나 빛나는 장식(건물·가로등·나무·구조물).
+    this.probe = new ReflectionProbe(this.renderer, this.scene, probeSettings(this.quality.level));
+    this.probe.addStatic(this.env.sky.mesh);
+    const trackKids = this.trackScene.group.children;
+    this.probe.addStrips(trackKids.filter((c): c is Mesh => (c as Mesh).isMesh === true), this.track);
+    for (const c of trackKids) if (!(c as Mesh).isMesh) this.probe.addScenery(c);
+
     this.hud = new Hud(uiRoot);
     this.hud.setTrack({ xs: this.track.px, zs: this.track.pz }, Math.round(this.def.startS / this.track.spacing) % this.track.count);
     this.hudState.totalLaps = this.laps;
-    this.rivals = new Rivals(this.scene, this.track, this.line);
+    this.rivals = new Rivals(this.scene, this.track, this.line, lodPolicy(this.quality.level), (m) => this.prewarm(m));
     this.debug = new DebugOverlay(uiRoot, params.debug);
     this.hint = new ControlsHint(uiRoot);
     this.cinema = new CinemaOverlay(uiRoot);
@@ -268,6 +280,8 @@ export class Game {
       this.scene.add(this.gantryLights.group);
     }
     this.listenShowKeys();
+    // 개발용: 콘솔·시험 스크립트에서 반사 프로브·AI 차 거리 단계를 들여다본다.
+    if (import.meta.env.DEV) Object.assign(window, { __apexProbe: this.probe, __apexRivals: this.rivals });
 
     this.applyConditions(false);
     this.spawnCar(CARS[this.carIndex]!);
@@ -287,6 +301,7 @@ export class Game {
     this.precipitation.apply(this.conditions);
     this.fx.apply(this.conditions);
     this.air.apply(this.conditions);
+    this.probe.invalidate();
     if (announce) this.flash(`${TIME_LABEL[this.time]} · ${WEATHER_LABEL[this.weather]}`);
   }
 
@@ -334,6 +349,14 @@ export class Game {
     this.rivals.spawn(rivalSpecs(CARS[this.carIndex]!, this.rivalCount, this.raceSeed), slots.filter((_, i) => i !== mine), this.raceSeed, this.conditions.grip, this.devModel);
     this.allVehicles.length = 0;
     this.allVehicles.push(v, ...this.rivals.list.map((r) => r.vehicle));
+    this.probeCars = this.rivals.list.map((r) => ({
+      get matrixWorld() {
+        return r.view.model.root.matrixWorld;
+      },
+      length: r.spec.dims.length,
+      width: r.spec.dims.width,
+      color: new Color(r.paint),
+    }));
     this.session = new RaceSession(
       this.track.length,
       this.def.startS,
@@ -711,13 +734,39 @@ export class Game {
     cam.updateMatrixWorld();
     this.carView.headlights = this.conditions.headlights ? 1 : 0;
     this.carView.update(this.vehicle, this.prev, 1);
-    this.rivals.updateViews(1, this.conditions.headlights ? 1 : 0);
+    this.rivals.updateViews(1, this.conditions.headlights ? 1 : 0, cam.position);
     this.env.update(dt, root.position, cam);
     this.lampLights.update(root.position.x, root.position.z, this.conditions.streetLights);
     this.precipitation.update(dt, cam, root.position.y, root.position.x, root.position.z);
     const fx = this.pipeline.speed;
     if (fx) fx.strength = fx.aberration = fx.lines = 0;
+    this.applyCarEnvironment();
     this.pipeline.render(dt);
+    this.updateProbe();
+  }
+
+  /** 새로 온 차 모델의 셰이더(가려 둔 가까운 버전 포함)를 미리 컴파일한다: 처음 보일 때 멈칫하지 않게. */
+  private prewarm(model: CarModel): void {
+    model.setEnvironment(this.probe.ready ? this.probe.texture : null, this.scene.environmentIntensity);
+    void this.renderer.compileAsync(model.root, this.camera, this.scene).catch(() => undefined);
+  }
+
+  /** 차 재질에 반사맵을 준다: 프로브가 준비되면 프로브, 아니면(품질 낮음 포함) 장면 기본 반사맵. */
+  private applyCarEnvironment(): void {
+    const map = this.probe.ready ? this.probe.texture : null;
+    const k = this.scene.environmentIntensity;
+    this.carView.model.setEnvironment(map, k);
+    for (const r of this.rivals.list) r.view.model.setEnvironment(map, k);
+  }
+
+  /** 본 렌더 뒤: 반사 프로브 면 갱신(다음 프레임 차 반사에 쓰인다). 그리기 수는 이번 프레임 통계에 잡힌다. */
+  private updateProbe(): void {
+    this.probe.update(this.carView.model.root.position, {
+      s: this.vehicle.q.s,
+      sunDir: this.env.sunDir,
+      cars: this.probeCars,
+      carLights: this.conditions.headlights ? 1 : 0,
+    });
   }
 
   start(): void {
@@ -804,7 +853,7 @@ export class Game {
     this.keyboard.endFrame();
     this.carView.headlights = this.conditions.headlights ? 1 : 0;
     this.carView.update(v, this.prev, alpha);
-    this.rivals.updateViews(alpha, this.conditions.headlights ? 1 : 0);
+    this.rivals.updateViews(alpha, this.conditions.headlights ? 1 : 0, this.camera.position);
     this.fx.update(dt, v, this.carView.model, hit, v.q.height);
 
     let rumble = 0;
@@ -866,7 +915,9 @@ export class Game {
     this.finishFlash = Math.max(0, this.finishFlash - real * 0.6);
     this.pipeline.finish.setFlash(this.env.flash * 0.35 + flash * FLASH_TINT[0], this.env.flash * 0.38 + flash * FLASH_TINT[1], this.env.flash * 0.45 + flash * FLASH_TINT[2]);
 
+    this.applyCarEnvironment();
     this.pipeline.render(real);
+    this.updateProbe();
     const session = this.session;
     // 시네마틱 동안은 신호등 카운트다운을 시작하지 않는다.
     if (this.show.clockRunning) session.update(dt);

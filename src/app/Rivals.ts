@@ -1,7 +1,9 @@
-import type { Scene } from 'three';
+import type { Scene, Vector3 } from 'three';
 import { createRng } from '../core/rng';
 import { CARS } from '../data/cars';
-import { buildCar } from '../render/car/buildCar';
+import { buildCar, type CarModel } from '../render/car/buildCar';
+import { selectNear, type LodPolicy } from '../render/car/carLod';
+import type { AiCarModel } from '../render/car/modelCar';
 import { modelFitFor, upgradeCarView } from '../render/car/carModels';
 import { CarView, type Pose } from '../render/car/carView';
 import { AiDriver } from '../sim/ai/driver';
@@ -17,6 +19,8 @@ export interface Rival {
   spec: CarSpec;
   vehicle: Vehicle;
   view: CarView;
+  /** 도색(반사 프로브의 차 대역 색). */
+  paint: number;
   prev: Pose;
   ai: AiDriver;
   input: DriverInput;
@@ -46,11 +50,21 @@ export class Rivals {
   private readonly scene: Scene;
   private readonly track: Track;
   private readonly line: RacingLine;
+  private readonly lod: LodPolicy;
+  private readonly prewarm?: (model: CarModel) => void;
+  private readonly dist: number[] = [];
+  private readonly near: boolean[] = [];
 
-  constructor(scene: Scene, track: Track, line: RacingLine) {
+  /**
+   * lod: 카메라 가까운 몇 대만 원본 텍스처 모델로 그리는 기준(나머지는 가벼운 버전).
+   * prewarm: 실사 모델이 도착하면 부른다(가까운 버전 셰이더를 미리 컴파일해 바꿔 끼울 때 멈칫하지 않게).
+   */
+  constructor(scene: Scene, track: Track, line: RacingLine, lod: LodPolicy = { enter: 0, exit: 0, max: 0, margin: 0 }, prewarm?: (model: CarModel) => void) {
     this.scene = scene;
     this.track = track;
     this.line = line;
+    this.lod = lod;
+    this.prewarm = prewarm;
   }
 
   spawn(specs: readonly CarSpec[], slots: readonly { s: number; lateral: number }[], seed: number, gripScale: number, devModel = false): void {
@@ -60,7 +74,7 @@ export class Rivals {
       const slot = slots[i]!;
       const vehicle = new Vehicle(calibrate(spec));
       vehicle.placeAt(this.track, slot.s, slot.lateral);
-      const paint = PAINTS[i % PAINTS.length];
+      const paint = PAINTS[i % PAINTS.length]!;
       const model = buildCar(spec, paint);
       this.scene.add(model.root);
       // 실력은 조금씩 다르게(0.9 ~ 0.99): 매번 같은 순서로 끝나지 않게.
@@ -68,9 +82,11 @@ export class Rivals {
       const ai = new AiDriver(this.track, this.line, vehicle, { pace, seed: i, gripScale });
       const prev = { x: vehicle.x, y: vehicle.y, z: vehicle.z, yaw: vehicle.yaw };
       const view = new CarView(model);
-      this.list.push({ id: `ai${i}`, spec, vehicle, view, prev, ai, input: emptyInput() });
-      // AI 차는 가벼운 버전(재질을 정점에 구워 합침): 8대가 함께 보여도 그리기 횟수가 적다.
-      void upgradeCarView(view, this.scene, spec, modelFitFor(spec, devModel), paint, true);
+      this.list.push({ id: `ai${i}`, spec, vehicle, view, paint, prev, ai, input: emptyInput() });
+      // AI 차는 차종별 원본을 같이 쓰고, 멀면 가벼운 버전(재질을 정점에 구워 합침)·가까우면 원본 텍스처로 그린다.
+      void upgradeCarView(view, this.scene, spec, modelFitFor(spec, devModel), paint, true).then((ok) => {
+        if (ok) this.prewarm?.(view.model);
+      });
     });
   }
 
@@ -92,11 +108,26 @@ export class Rivals {
     }
   }
 
-  updateViews(alpha: number, headlights: number): void {
+  /** camera를 주면 거리 단계(가까운 몇 대만 원본 텍스처)도 고른다. */
+  updateViews(alpha: number, headlights: number, camera?: Vector3): void {
     for (const r of this.list) {
       r.view.headlights = headlights;
       r.view.update(r.vehicle, r.prev, alpha);
     }
+    if (camera) this.updateLod(camera);
+  }
+
+  private updateLod(camera: Vector3): void {
+    const n = this.list.length;
+    this.dist.length = n;
+    for (let i = 0; i < n; i++) {
+      const m = this.list[i]!.view.model as Partial<AiCarModel>;
+      // 아직 실사 모델이 안 온 차(직접 만든 차)는 후보에서 뺀다.
+      this.dist[i] = m.setNear ? this.list[i]!.view.model.root.position.distanceTo(camera) : Infinity;
+      this.near[i] = m.near === true;
+    }
+    selectNear(this.dist, this.near, this.lod, this.near);
+    for (let i = 0; i < n; i++) (this.list[i]!.view.model as Partial<AiCarModel>).setNear?.(this.near[i]!);
   }
 
   dispose(): void {

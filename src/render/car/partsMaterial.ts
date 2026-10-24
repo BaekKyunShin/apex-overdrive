@@ -4,9 +4,10 @@ import { patchMaterial } from '../core/materialPatch';
 
 /**
  * 정점 PBR 무늬: 0 없음, 1 카본 직조, 2 타이어(트레드 홈·옆면), 3 브레이크 디스크,
- * 4 빠르게 도는 휠의 흐린 원판(aPbr.z = 스포크가 덮는 비율), 5 휠 스포크 면(빨리 돌면 흐린 원판에 자리를 내줌).
+ * 4 빠르게 도는 휠의 흐린 원판(aPbr.z = 스포크가 덮는 비율), 5 휠 스포크 면(빨리 돌면 흐린 원판에 자리를 내줌),
+ * 6 도장(색은 uPaint, 반사 강조), 7 램프 속(aPbr.z = 앞 +1 / 뒤 −1, 밝은 부분이 빛남), 8 그릴 망(촘촘한 구멍 무늬).
  */
-export const PATTERN = { none: 0, carbon: 1, tire: 2, disc: 3, blurDisc: 4, spokes: 5 } as const;
+export const PATTERN = { none: 0, carbon: 1, tire: 2, disc: 3, blurDisc: 4, spokes: 5, paint: 6, lamp: 7, grille: 8 } as const;
 
 export interface PbrPaint {
   color: Color | number;
@@ -57,12 +58,24 @@ const FRAGMENT_HEADER = /* glsl */ `
 varying vec4 vPbr;
 varying vec3 vPartPos;
 uniform float uSpinBlur;
+uniform vec3 uPaint;
+uniform float uLampHead;
+uniform float uLampTail;
 float partWeave(vec2 p) {
   vec2 g = p * 95.0;
   vec2 c = floor(g);
   vec2 f = fract(g);
   float along = mod(c.x + c.y, 2.0) > 0.5 ? f.x : f.y;
   return 0.55 + 0.45 * sin(along * 3.14159);
+}
+/** 그릴 망: 엇갈린 육각 구멍(약 9mm 간격). 칸이 픽셀보다 작으면 평균 밝기로 녹인다. */
+float partGrille(vec3 p) {
+  vec2 q = vec2(p.x + p.z, p.y) * 110.0;
+  q.x += step(1.0, mod(floor(q.y), 2.0)) * 0.5;
+  vec2 f = fract(q) - 0.5;
+  float hole = 1.0 - smoothstep(0.26, 0.34, length(f * vec2(1.0, 1.25)));
+  float px = length(fwidth(q));
+  return mix(mix(1.0, 0.22, hole), 0.62, smoothstep(0.35, 0.9, px));
 }
 `;
 
@@ -92,19 +105,60 @@ if (partPattern == 1.0) {
   // 스포크 면: 빨리 돌수록 사라지고 흐린 원판이 대신 보인다.
   if (uSpinBlur > 0.98) discard;
   diffuseColor.a = 1.0 - uSpinBlur;
+} else if (partPattern == 6.0) {
+  diffuseColor.rgb = uPaint;
+} else if (partPattern == 8.0) {
+  diffuseColor.rgb *= partGrille(vPartPos);
 }
 `;
+
+/** 램프 속: 밝은 부분이 앞은 흰빛(전조등·주간등), 뒤는 붉은빛(미등·브레이크등). */
+const EMISSIVE = /* glsl */ `
+if (partPattern == 7.0) {
+  float lampLum = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
+  float lampGlow = smoothstep(0.22, 0.75, lampLum);
+  totalEmissiveRadiance += lampGlow * (vPbr.z > 0.0 ? vec3(1.0, 0.95, 0.88) * uLampHead : vec3(1.0, 0.012, 0.008) * uLampTail);
+}
+`;
+
+/** 도장 반사 강조(실사 모델 도장 재질과 같은 세기). */
+const PAINT_BOOST = /* glsl */ `
+#if defined( USE_ENVMAP ) && defined( RE_IndirectSpecular )
+  if (partPattern == 6.0) {
+    radiance *= 1.35;
+    #ifdef USE_CLEARCOAT
+      clearcoatRadiance *= 1.35;
+    #endif
+  }
+#endif
+`;
+
+export interface PartsUniforms {
+  /** 바퀴용: 스포크가 흐린 원판에 덮이는 정도(0~1). */
+  spinBlur?: { value: number };
+  /** 도장 무늬(6) 정점의 색. */
+  paint?: { value: Color };
+  lampHead?: { value: number };
+  lampTail?: { value: number };
+}
 
 /**
  * 바퀴·윙·미러·디퓨저 등 작은 부품용: 색·거칠기·금속성·클리어코트를 정점 속성으로 받는다.
  * spinBlur(0~1)를 주면 바퀴용: 그 값만큼 흐린 원판이 스포크를 덮는다(MSAA 알파→커버리지, 그리기 횟수 그대로).
+ * paint·램프 유니폼을 주면 차 한 대 몫(실사 AI 차 가벼운 버전): 같은 지오메트리를 여러 대가 같이 써도 색·불빛은 차마다.
  */
-export function createPartsMaterial(spinBlur?: { value: number }): MeshPhysicalMaterial {
+export function createPartsMaterial(spinBlurOrUniforms?: { value: number } | PartsUniforms): MeshPhysicalMaterial {
+  const u: PartsUniforms = spinBlurOrUniforms && 'value' in spinBlurOrUniforms ? { spinBlur: spinBlurOrUniforms } : (spinBlurOrUniforms ?? {});
   const m = new MeshPhysicalMaterial({ vertexColors: true, roughness: 1, metalness: 1, clearcoat: 1, clearcoatRoughness: 0.05, side: DoubleSide });
-  m.alphaToCoverage = spinBlur !== undefined;
+  m.alphaToCoverage = u.spinBlur !== undefined;
   return patchMaterial(m, {
     key: 'apex-car-parts',
-    uniforms: { uSpinBlur: spinBlur ?? { value: 0 } },
+    uniforms: {
+      uSpinBlur: u.spinBlur ?? { value: 0 },
+      uPaint: u.paint ?? { value: new Color(1, 1, 1) },
+      uLampHead: u.lampHead ?? { value: 0 },
+      uLampTail: u.lampTail ?? { value: 0 },
+    },
     vertexHeader: VERTEX_HEADER,
     fragmentHeader: FRAGMENT_HEADER,
     vertexAfter: [['#include <begin_vertex>', 'vPbr = aPbr; vPartPos = position;']],
@@ -112,7 +166,9 @@ export function createPartsMaterial(spinBlur?: { value: number }): MeshPhysicalM
       ['#include <color_fragment>', COLOR],
       ['#include <roughnessmap_fragment>', 'roughnessFactor = vPbr.x;'],
       ['#include <metalnessmap_fragment>', 'metalnessFactor = vPbr.y;'],
-      ['#include <lights_physical_fragment>', '#ifdef USE_CLEARCOAT\n material.clearcoat = partPattern == 2.0 ? 0.0 : partPattern == 4.0 ? 0.4 : vPbr.z;\n#endif'],
+      ['#include <emissivemap_fragment>', EMISSIVE],
+      ['#include <lights_physical_fragment>', '#ifdef USE_CLEARCOAT\n material.clearcoat = (partPattern == 2.0 || partPattern == 7.0) ? 0.0 : partPattern == 4.0 ? 0.4 : vPbr.z;\n#endif'],
+      ['#include <lights_fragment_maps>', PAINT_BOOST],
     ],
   });
 }
