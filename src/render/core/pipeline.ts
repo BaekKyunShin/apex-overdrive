@@ -2,7 +2,7 @@ import { N8AOPostPass } from 'n8ao';
 import { BloomEffect, EffectComposer, EffectPass, RenderPass } from 'postprocessing';
 import { HalfFloatType, NoToneMapping, PCFShadowMap, SRGBColorSpace, WebGLRenderer, type Camera, type PerspectiveCamera, type Scene } from 'three';
 import { FinishEffect, type ToneMode } from './finishEffect';
-import { MotionBlurPass } from './motionBlur';
+import type { MotionBlur } from './motionBlur';
 import type { QualitySettings } from './quality';
 import { SpeedEffect } from './speedEffect';
 
@@ -18,7 +18,8 @@ export interface PipelineOptions {
 
 /**
  * 렌더러 + 후처리 합성기. 효과 목록은 만들 때 고정하고 세기만 바꾼다(셰이더 재컴파일 방지).
- * 순서: 장면(HDR, MSAA) → AO → 카메라 모션 블러(속도 날 때만 그림) → [속도 블러 → 블룸 → 마무리(톤매핑·색 보정)] 한 패스.
+ * 순서: 장면(HDR, MSAA) → AO → [속도 블러(+카메라 모션 블러) → 블룸 → 마무리(톤매핑·색 보정)] 한 패스.
+ * 전체 화면 패스를 하나 더 두면 MSAA 버퍼 쓰기·해상이 늘어 비싸므로 모션 블러도 효과 패스 안에서 모은다.
  */
 export class RenderPipeline {
   readonly renderer: WebGLRenderer;
@@ -28,8 +29,8 @@ export class RenderPipeline {
   readonly finish: FinishEffect;
   /** 앰비언트 오클루전(품질 낮음에서는 없음). */
   readonly ao?: N8AOPostPass;
-  /** 카메라 모션 블러(품질 낮음에서는 없음). 세기 0이면 그리지 않는다. */
-  readonly motionBlur?: MotionBlurPass;
+  /** 카메라 모션 블러(품질 낮음에서는 없음). 세기 0이면 화면이 바뀌지 않는다. */
+  readonly motionBlur?: MotionBlur;
   private readonly renderPass: RenderPass;
   private quality: QualitySettings;
 
@@ -55,8 +56,12 @@ export class RenderPipeline {
     this.bloom = new BloomEffect({ mipmapBlur: true, luminanceThreshold: 1.2, luminanceSmoothing: 0.35, intensity: 0.5, radius: 0.72, levels: quality.bloomLevels });
     this.finish = new FinishEffect(opts.toneMode ?? 'aces');
     const effects = [this.bloom, this.finish];
+    // 모션 블러는 깊이 버퍼가 필요하다(블룸·톤매핑 전 선형 HDR에서 번져야 밝은 불빛이 자연스럽게 끌린다).
+    const perspective = (camera as PerspectiveCamera).isPerspectiveCamera === true;
+    const motionBlur = (opts.motionBlur ?? quality.level !== 'low') && perspective;
     if (opts.speedEffect !== false) {
-      this.speed = new SpeedEffect();
+      this.speed = new SpeedEffect(motionBlur ? (camera as PerspectiveCamera) : undefined);
+      this.motionBlur = this.speed.motion;
       effects.unshift(this.speed as never);
     }
     this.composer.addPass(this.renderPass);
@@ -71,12 +76,6 @@ export class RenderPipeline {
       ao.setQualityMode(quality.level === 'high' ? 'Medium' : 'Low');
       this.composer.addPass(ao);
       this.ao = ao;
-    }
-    const perspective = (camera as PerspectiveCamera).isPerspectiveCamera === true;
-    if ((opts.motionBlur ?? quality.level !== 'low') && perspective) {
-      // 블룸·톤매핑 전 선형 HDR에서 번지게 해야 밝은 불빛이 자연스럽게 끌린다.
-      this.motionBlur = new MotionBlurPass(camera as PerspectiveCamera);
-      this.composer.addPass(this.motionBlur);
     }
     this.composer.addPass(new EffectPass(camera, ...effects));
   }
