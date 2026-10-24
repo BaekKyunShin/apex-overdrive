@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { CITY_CIRCUIT, CITY_OVERPASS } from '../../../data/tracks/city';
 import { buildTrack } from '../../../sim/track/track';
-import { planCity } from './cityPlan';
-import { TrackField } from './placement';
+import { BUILDING_STYLE, planCity } from './cityPlan';
+import { Footprints, TrackField } from './placement';
 
 const track = buildTrack(CITY_CIRCUIT.layout);
 const field = new TrackField(track);
@@ -63,5 +63,24 @@ describe('planCity', () => {
 
   it('출발선 근처에 관중석이 있다', () => {
     expect(plan.grandstands.length).toBeGreaterThan(0);
+  });
+
+  it('피트 건물은 메인 직선 왼쪽에 서고 도로·런오프·벽(+2m)에 걸리지 않는다', () => {
+    const p = plan.pit!;
+    expect(p).toBeDefined();
+    expect(p.style).toBe(BUILDING_STYLE.pit);
+    expect(field.rectClear(p.x, p.z, p.yaw, p.w, p.d, 2)).toBe(true);
+    const si = Math.round(CITY_CIRCUIT.startS / track.spacing);
+    const lat = (p.x - track.px[si]!) * track.lx[si]! + (p.z - track.pz[si]!) * track.lz[si]!;
+    expect(lat).toBeGreaterThan(track.wallLeft[si]!);
+    expect(p.d).toBeGreaterThan(150);
+  });
+
+  it('피트 건물 부지에는 다른 건물·나무가 없다', () => {
+    const p = plan.pit!;
+    const site = new Footprints();
+    site.tryAdd(p.x, p.z, p.yaw, p.w, p.d);
+    for (const b of plan.buildings) expect(site.overlaps(b.x, b.z, b.yaw, b.w, b.d), `building at ${b.x.toFixed(0)},${b.z.toFixed(0)}`).toBe(false);
+    for (const t of plan.trees) expect(site.overlaps(t.x, t.z, 0, 1, 1)).toBe(false);
   });
 });

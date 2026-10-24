@@ -42,6 +42,15 @@ describe('Footprints', () => {
     expect(f.tryAdd(40, 0, 0, 20, 10)).toBe(true);
     expect(f.tryAdd(0, 40, Math.PI / 4, 10, 10)).toBe(true);
   });
+
+  it('add는 겹쳐도 부지를 더하고, 이후 겹침 판정에 쓰인다', () => {
+    const f = new Footprints();
+    f.tryAdd(0, 0, 0, 20, 10);
+    f.add(5, 0, 0, 20, 10);
+    expect(f.count).toBe(2);
+    // x 11~17: 첫 부지(−10~10)와는 안 겹치고 더한 부지(−5~15)와만 겹친다.
+    expect(f.overlaps(14, 0, 0, 6, 6)).toBe(true);
+  });
 });
 
 describe('nearestSampleGrid (점프 플러딩)', () => {
