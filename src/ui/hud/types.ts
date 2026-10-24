@@ -29,6 +29,35 @@ export interface HudState {
   totalCars?: number;
   /** 진행 중인 드리프트 점수. 없거나 점수가 0이면 드리프트 계기를 숨긴다. */
   drift?: DriftHudState;
+  /** 진행 중인 스킬 체인. 없거나 총점이 0이면 체인 계기를 숨긴다. */
+  chain?: ChainHudState;
+  /** 앞차 슬립스트림 세기(0~1). 없거나 약하면 표시를 숨긴다. */
+  slipstream?: number;
+}
+
+/** 스킬 체인 계기에 넘기는 값(sim의 SkillChain이 그대로 맞는다). */
+export interface ChainHudState {
+  /** 배수를 곱한 지금 총점. */
+  total: number;
+  /** 배수 1~5. */
+  multiplier: number;
+  /** 다음 기술을 이을 수 있는 남은 여유(1 → 0 = 곧 확정). */
+  grace: number;
+  /** 드리프트처럼 이어지는 기술 중이라 여유가 멈춰 있다. */
+  holding: boolean;
+}
+
+/** 체인에 이은 기술 한 줄(예: NEAR MISS +620). */
+export interface ChainHudLink {
+  label: string;
+  points: number;
+}
+
+/** 체인이 끝난 순간: 확정(니트로로 들어감) 또는 충돌로 끊김. */
+export interface ChainHudEvent {
+  kind: 'banked' | 'broken';
+  points: number;
+  multiplier: number;
 }
 
 /** 드리프트 계기에 넘기는 값(sim의 DriftScore가 그대로 맞는다). */

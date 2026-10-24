@@ -2,11 +2,13 @@ import '../src/ui/styles/fonts';
 import '../src/ui/styles/global.css';
 import { DEG, TAU, clamp, wrapAngle } from '../src/core/math';
 import { DriftScore } from '../src/sim/race/drift';
+import { SKILL_LABEL, SkillChain, type SkillKind } from '../src/sim/race/skillChain';
 import { Hud, type HudState, type MinimapMarker, type NotifyKind } from '../src/ui/hud/Hud';
 
 // HUD 확인용: 가짜 경기(속도·기어·랩·순위)를 돌려 HUD를 움직인다.
-// 주소 옵션: ?t=초(그 시점까지 빨리 감기) &pause(멈춤) &ev(전기차) &track=proving(실제 트랙)
+// 주소 옵션: ?t=초(그 시점까지 빨리 감기) &pause(멈춤) &ev(전기차) &track=proving(실제 트랙) &juice(니어미스·추월·체인 자동 시연)
 // 키: Space 멈춤, 1 정보 알림, 2 신기록, 3 경고, 4 드리프트 중 벽 충돌, E 전기차 전환
+//     5 니어미스, 6 추월, 7 슬립스트림 추월, 8 체인 끊김(충돌), 9 슬립스트림 켜기/끄기
 // 콘솔: lab.override = { limiter: true, rpm: 8000 } 처럼 상태를 덮어쓸 수 있다.
 
 const params = new URLSearchParams(location.search);
@@ -358,16 +360,47 @@ async function main(): Promise<void> {
 
   // 드리프트 계기: 가짜 경기의 미끄럼각으로 실제 점수 규칙을 돌린다.
   const drift = new DriftScore();
-  const lab = { hud, race, drift, wallHit: false, paused: params.has('pause'), override: {} as Partial<HudState> };
+  // 스킬 체인: 실제 체인 규칙에 가짜 기술(니어미스·추월)을 넣는다.
+  const chain = new SkillChain();
+  const lab = { hud, race, drift, chain, slip: 0, wallHit: false, paused: params.has('pause'), override: {} as Partial<HudState> };
   (window as unknown as { lab: typeof lab }).lab = lab;
+  let side: 'left' | 'right' = 'left';
+  const skill = (kind: SkillKind, points: number): void => {
+    chain.add(kind, points);
+    hud.chainLink({ label: SKILL_LABEL[kind], points });
+  };
+  const nearMiss = (): void => {
+    side = side === 'left' ? 'right' : 'left';
+    skill('nearMiss', 620);
+    hud.nearMiss(side, 0.7);
+  };
+  const overtake = (slipstream: boolean): void => {
+    skill(slipstream ? 'slipstreamPass' : 'overtake', slipstream ? 1500 : 800);
+    hud.overtake(slipstream ? 'Taycan Turbo GT' : 'GT-R NISMO', slipstream);
+  };
   addEventListener('keydown', (e) => {
     if (e.code === 'Space') lab.paused = !lab.paused;
     else if (e.key === '1') hud.notify('FINAL LAP');
     else if (e.key === '2') hud.notify('NEW BEST LAP', 'record');
     else if (e.key === '3') hud.notify('WRONG WAY', 'warning');
     else if (e.key === '4') lab.wallHit = true;
+    else if (e.key === '5') nearMiss();
+    else if (e.key === '6') overtake(false);
+    else if (e.key === '7') overtake(true);
+    else if (e.key === '8') chain.break();
+    else if (e.key === '9') lab.slip = lab.slip > 0 ? 0 : 0.7;
     else if (e.key === 'e') race.electric = !race.electric;
   });
+  // ?juice: 니어미스 → 추월 → 슬립스트림 → 슬립스트림 추월 → 니어미스 → (4초 뒤 확정)를 10초마다 되풀이한다.
+  const script: [number, () => void][] = [
+    [0.5, nearMiss],
+    [1.6, () => overtake(false)],
+    [2.4, () => (lab.slip = 0.7)],
+    [4.2, () => (lab.slip = 0)],
+    [4.4, () => overtake(true)],
+    [5.3, nearMiss],
+  ];
+  let juiceT = 0;
 
   let travel = 0;
   let last = performance.now();
@@ -382,8 +415,15 @@ async function main(): Promise<void> {
       drift.update(dt, race.driftAngle * DEG, race.v, lab.wallHit);
       lab.wallHit = false;
       if (drift.lastEvent) hud.driftEvent(drift.lastEvent);
+      if (params.has('juice')) {
+        const prev = juiceT;
+        juiceT = (juiceT + dt) % 10;
+        for (const [at, act] of script) if ((prev < at && juiceT >= at) || (juiceT < prev && at <= juiceT)) act();
+      }
+      chain.update(dt, drift.active);
+      if (chain.lastEvent) hud.chainEvent(chain.lastEvent);
     }
-    hud.update({ ...race.state(), drift, ...lab.override }, race.markers(), dt || 1 / 60);
+    hud.update({ ...race.state(), drift, chain, slipstream: lab.slip, ...lab.override }, race.markers(), dt || 1 / 60);
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);

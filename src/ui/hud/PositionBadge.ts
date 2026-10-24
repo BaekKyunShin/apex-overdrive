@@ -1,26 +1,57 @@
 import { HiddenSlot, TextSlot, h } from './dom';
 import type { HudState } from './types';
 
-/** 오른쪽 위 순위 "P1 /8". 순위가 없으면(타임 트라이얼 등) 숨긴다. */
+/**
+ * 오른쪽 위 순위 "P1 /8". 순위가 없으면(타임 트라이얼 등) 숨긴다.
+ * 순위가 바뀌면 숫자가 굴러 바뀌고 판이 번쩍인다(오르면 초록, 내리면 빨강).
+ */
 export class PositionBadge {
+  /** 배지 요소(추월 팝업이 이 안에 붙어 배지 왼쪽에 뜬다). */
+  readonly root: HTMLDivElement;
   private readonly hidden: HiddenSlot;
+  private readonly flash: HTMLElement;
+  private readonly valueEl: HTMLSpanElement;
   private readonly value: TextSlot;
   private readonly total: TextSlot;
+  private last: number | undefined;
 
   constructor(parent: HTMLElement) {
     const root = h('div', 'hud-pos hud-slab', parent);
+    this.root = root;
     root.hidden = true;
     this.hidden = new HiddenSlot(root);
+    this.flash = h('i', 'hud-pos__flash', root);
     h('span', 'hud-pos__p', root, 'P');
-    this.value = new TextSlot(h('span', 'hud-pos__value hud-num', root));
+    this.valueEl = h('span', 'hud-pos__value hud-num', root);
+    this.value = new TextSlot(this.valueEl);
     this.total = new TextSlot(h('span', 'hud-pos__total hud-num', root));
   }
 
   update(s: HudState): void {
     const p = s.position;
     this.hidden.set(p === undefined);
-    if (p === undefined) return;
+    if (p === undefined) {
+      this.last = undefined;
+      return;
+    }
     this.value.set(String(p));
     this.total.set(s.totalCars === undefined ? '' : `/${s.totalCars}`);
+    if (this.last !== undefined && p !== this.last) this.roll(p < this.last ? 'up' : 'down');
+    this.last = p;
+  }
+
+  private roll(trend: 'up' | 'down'): void {
+    this.root.dataset.trend = trend;
+    this.flash.animate([{ opacity: 0.8 }, { opacity: 0 }], { duration: 900, easing: 'ease-out' });
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    // 오르면 새 숫자가 아래에서 올라오고, 내리면 위에서 내려온다.
+    const from = trend === 'up' ? '55%' : '-55%';
+    this.valueEl.animate(
+      [
+        { transform: `translateY(${from}) scale(1.15)`, opacity: 0 },
+        { transform: 'translateY(0) scale(1)', opacity: 1 },
+      ],
+      { duration: 380, easing: 'cubic-bezier(.2,.9,.25,1)' },
+    );
   }
 }

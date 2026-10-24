@@ -2,6 +2,7 @@ import './drift-meter.css';
 import { clamp } from '../../core/math';
 import { AttrSlot, ClassSlot, TextSlot, h, n1, svg } from './dom';
 import { driftGrade, formatDriftAngle, formatPoints } from './format';
+import { flightDelta, n2, popFlightFrames } from './popFlight';
 import type { DriftHudEvent, DriftHudState } from './types';
 
 /** 'DRIFT FAILED'를 띄워 두는 시간(초). */
@@ -17,11 +18,6 @@ export interface DriftMeterLinks {
   target: () => DOMRect | null;
   /** +점수가 게이지에 닿았을 때. */
   arrive: () => void;
-}
-
-/** 소수 둘째 자리까지(속성값이 프레임마다 덜 바뀌게). */
-function n2(v: number): string {
-  return String(Math.round(v * 100) / 100 || 0);
 }
 
 /**
@@ -176,41 +172,11 @@ export class DriftMeter {
     this.pop.hidden = false;
 
     const still = this.reducedMotion();
-    let dx = 0;
-    let dy = 0;
-    const to = still ? null : this.links.target();
-    if (to && to.width + to.height > 0) {
-      const from = this.popGain.getBoundingClientRect();
-      dx = to.left + to.width / 2 - (from.left + from.width / 2);
-      dy = to.top + to.height / 2 - (from.top + from.height / 2);
-    }
+    // 오른쪽으로 먼저 빠졌다가 게이지로 꺾여 내려가는 2차 곡선(popFlight.ts). 점점 빨라진다.
+    const { dx, dy } = flightDelta(this.popGain, still ? null : this.links.target());
     const flies = dx !== 0 || dy !== 0;
-    const frames: Keyframe[] = [
-      { offset: 0, transform: 'translate(0px, 10px) scale(0.45)', opacity: 0, easing: 'cubic-bezier(.2,.9,.25,1)' },
-      { offset: 0.1, transform: 'translate(0px, 0px) scale(1.18)', opacity: 1 },
-      { offset: 0.2, transform: 'translate(0px, 0px) scale(1)', opacity: 1 },
-      { offset: FLY_FROM, transform: 'translate(0px, -6px) scale(1)', opacity: 1 },
-    ];
-    if (flies) {
-      // 오른쪽으로 먼저 빠졌다가 게이지로 꺾여 내려가는 2차 곡선. 점점 빨라진다.
-      const cx = dx * 0.92;
-      const cy = -Math.abs(dy) * 0.12;
-      for (let k = 1; k <= FLY_SAMPLES; k++) {
-        const s = k / FLY_SAMPLES;
-        const u = s * s;
-        const x = 2 * (1 - u) * u * cx + u * u * dx;
-        const y = -6 * (1 - u) * (1 - u) + 2 * (1 - u) * u * cy + u * u * dy;
-        frames.push({
-          offset: FLY_FROM + (1 - FLY_FROM) * s,
-          transform: `translate(${n1(x)}px, ${n1(y)}px) scale(${n2(1 - 0.78 * u)})`,
-          opacity: k === FLY_SAMPLES ? 0 : 1,
-        });
-      }
-    } else {
-      frames.push({ offset: 1, transform: 'translate(0px, -16px) scale(1)', opacity: 0 });
-    }
     const timing: KeyframeAnimationOptions = { duration: POP_MS, fill: 'forwards' };
-    const main = this.pop.animate(frames, timing);
+    const main = this.pop.animate(popFlightFrames(dx, dy, FLY_FROM, FLY_SAMPLES), timing);
     const grade = this.popGrade.animate(
       [
         { opacity: 0, transform: 'translateY(6px)', offset: 0 },

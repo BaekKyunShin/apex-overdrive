@@ -205,6 +205,8 @@ interface BandSources {
 
 /** 엔진 소리: rpm 구간 루프들을 동시에 돌리며 가까운 두 구간을 크로스페이드한다. */
 export class EngineVoice {
+  /** 출력 바로 앞 문: 레브 리미터 바운스·변속 딥(exhaustVoice.ts)이 여닫는다. 평소 1. */
+  readonly gate: GainNode;
   private readonly audio: AudioEngine;
   private readonly bands: BandSources[] = [];
   private readonly out: GainNode;
@@ -226,7 +228,8 @@ export class EngineVoice {
     this.turbo = e.turbo;
     this.out = ctx.createGain();
     this.out.gain.value = 0;
-    this.out.connect(audio.engineBus);
+    this.gate = ctx.createGain();
+    this.out.connect(this.gate).connect(audio.engineBus);
     const voice = ENGINE_VOICES[e.sound];
     const start = ctx.currentTime + 0.05;
     for (const rpm of engineBands(this.idle, this.redline)) {
@@ -265,7 +268,8 @@ export class EngineVoice {
     const idleness = 1 - smoothstep(this.idle, this.idle * 1.7, r);
     const target = Math.max(throttle, idleness * 0.6);
     this.load += (target - this.load) * (1 - Math.exp(-dt * (target > this.load ? 14 : 7)));
-    const level = (0.55 + 0.45 * smoothstep(this.idle, this.redline, r)) * (limiter ? 0.35 : 1) * (shifting ? 0.55 : 1);
+    // 리미터: 살짝만 줄이고, 끊었다 붙이는 바운스는 exhaustVoice가 gate로 낸다.
+    const level = (0.55 + 0.45 * smoothstep(this.idle, this.redline, r)) * (limiter ? 0.75 : 1) * (shifting ? 0.55 : 1);
 
     let i = 0;
     while (i < this.bands.length - 2 && r >= this.bands[i + 1]!.rpm) i++;
@@ -320,7 +324,10 @@ export class EngineVoice {
       b.off.stop(stopAt);
     }
     this.whistle?.stop(stopAt);
-    setTimeout(() => this.out.disconnect(), 400);
+    setTimeout(() => {
+      this.out.disconnect();
+      this.gate.disconnect();
+    }, 400);
   }
 }
 

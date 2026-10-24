@@ -1,41 +1,56 @@
 import './hud.css';
+import './race-feedback.css';
 import { Banner } from './Banner';
 import { h } from './dom';
 import { DriftMeter } from './DriftMeter';
+import { EdgeFlash } from './EdgeFlash';
 import { LapPanel } from './LapPanel';
 import { Minimap } from './Minimap';
+import { OvertakePop } from './OvertakePop';
 import { PositionBadge } from './PositionBadge';
 import { Results, type ResultInfo, type ResultRow } from './Results';
+import { SkillChainMeter } from './SkillChainMeter';
+import { SlipstreamTag } from './SlipstreamTag';
 import { StartLights } from './StartLights';
 import { Standings, type SectorColor, type StandingRow } from './Standings';
 import { SpeedCluster } from './SpeedCluster';
-import type { DriftHudEvent, HudState, MinimapMarker, MinimapTrack, NotifyKind } from './types';
+import type { ChainHudEvent, ChainHudLink, DriftHudEvent, HudState, MinimapMarker, MinimapTrack, NotifyKind } from './types';
 
-export type { DriftHudEvent, DriftHudState, HudState, MinimapMarker, MinimapTrack, NotifyKind } from './types';
+export type { ChainHudEvent, ChainHudLink, ChainHudState, DriftHudEvent, DriftHudState, HudState, MinimapMarker, MinimapTrack, NotifyKind } from './types';
 export type { ResultInfo, ResultRow } from './Results';
 export type { SectorColor, StandingRow } from './Standings';
 
 /** 레이스 HUD. 부모(위치 지정된 요소)를 가득 채우고 마우스 입력은 통과시킨다. */
 export class Hud {
   private readonly root: HTMLDivElement;
+  private readonly edges: EdgeFlash;
   private readonly lap: LapPanel;
   private readonly position: PositionBadge;
   private readonly minimap: Minimap;
   private readonly cluster: SpeedCluster;
   private readonly banner: Banner;
   private readonly driftMeter: DriftMeter;
+  private readonly chainMeter: SkillChainMeter;
+  private readonly overtakePop: OvertakePop;
+  private readonly slipTag: SlipstreamTag;
   private readonly lights: StartLights;
   private readonly results: Results;
   private readonly standings: Standings;
 
   constructor(parent: HTMLElement) {
     this.root = h('div', 'hud', parent);
+    // 니어미스 가장자리 번쩍임은 다른 판보다 아래에 깔리도록 먼저 붙인다.
+    this.edges = new EdgeFlash(this.root);
     this.lap = new LapPanel(this.root);
     this.position = new PositionBadge(this.root);
     this.minimap = new Minimap(this.root);
     this.cluster = new SpeedCluster(this.root);
     this.banner = new Banner(this.root);
-    this.driftMeter = new DriftMeter(this.root, { target: () => this.cluster.nitroRect(), arrive: () => this.cluster.pulseNitro() });
+    const nitro = { target: () => this.cluster.nitroRect(), arrive: () => this.cluster.pulseNitro() };
+    this.driftMeter = new DriftMeter(this.root, nitro);
+    this.chainMeter = new SkillChainMeter(this.root, nitro);
+    this.overtakePop = new OvertakePop(this.position.root);
+    this.slipTag = new SlipstreamTag(this.root);
     this.lights = new StartLights(this.root);
     this.results = new Results(this.root);
     this.standings = new Standings(this.root);
@@ -81,11 +96,34 @@ export class Hud {
     this.cluster.update(state, dt);
     this.minimap.update(markers);
     this.driftMeter.update(state.drift, state.driftAngleDeg, dt);
+    this.chainMeter.update(state.chain, dt);
+    this.slipTag.update(state.slipstream, dt);
   }
 
   /** 드리프트가 끝난 순간: 확정이면 +점수가 니트로 게이지로 날아가고, 실패면 빨간 DRIFT FAILED. */
   driftEvent(e: DriftHudEvent): void {
     this.driftMeter.event(e);
+  }
+
+  /** 스킬 체인에 기술 하나를 이었다(NEAR MISS +620 같은 줄). */
+  chainLink(link: ChainHudLink): void {
+    this.chainMeter.link(link);
+  }
+
+  /** 스킬 체인이 끝난 순간: 확정이면 +총점이 니트로 게이지로, 끊기면 빨간 CHAIN BROKEN. */
+  chainEvent(e: ChainHudEvent): void {
+    this.chainMeter.event(e);
+  }
+
+  /** 니어미스: 스친 쪽 화면 가장자리가 번쩍이고 니트로 게이지가 빛난다(보너스가 찼다). closeness 0~1. */
+  nearMiss(side: 'left' | 'right', closeness = 1): void {
+    this.edges.flash(side, closeness);
+    this.cluster.pulseNitro();
+  }
+
+  /** 추월: 순위 배지 옆에 OVERTAKE(슬립스트림을 타다 추월하면 SLIPSTREAM PASS)와 앞지른 차 이름. */
+  overtake(name: string, slipstream: boolean): void {
+    this.overtakePop.show(name, slipstream);
   }
 
   /** 가운데 알림 띠(약 1.8초 뒤 사라짐). record = 금색, warning = 깜박이는 빨강. */
@@ -100,6 +138,8 @@ export class Hud {
   dispose(): void {
     this.banner.dispose();
     this.driftMeter.dispose();
+    this.chainMeter.dispose();
+    this.overtakePop.dispose();
     this.root.remove();
   }
 }

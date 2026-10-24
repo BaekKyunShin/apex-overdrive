@@ -2,7 +2,10 @@ import { Color, Group, Object3D, PerspectiveCamera, Scene, SpotLight, Timer, Vec
 import { AudioEngine, EngineVoice, RoadVoice } from '../audio/AudioEngine';
 import { PassBySounds, wallJoints, type PassByListener, type WhooshShape } from '../audio/passBy';
 import { DriftVoice } from '../audio/driftVoice';
+import { ExhaustEvents, ExhaustVoice, type ExhaustFrame } from '../audio/exhaustVoice';
 import { launchCue } from '../audio/launchCue';
+import { RewardVoice } from '../audio/rewardVoice';
+import { ScrapeVoice } from '../audio/scrapeVoice';
 import { clamp, damp, smoothstep } from '../core/math';
 import { CARS } from '../data/cars';
 import { resolveConditions, type Conditions, type TimeOfDay, type Weather } from '../data/conditions';
@@ -24,16 +27,21 @@ import { LampLights } from '../render/track/lampLights';
 import { Precipitation } from '../render/weather/precipitation';
 import { AirStreaks } from '../render/fx/airStreaks';
 import { CarFx } from '../render/fx/carFx';
+import { SlipstreamFx, type SlipLead } from '../render/fx/slipstreamFx';
 import { buildTrackScene, type TrackScene } from '../render/track/trackScene';
 import { buildGantryLights, panelOnScreen, type GantryLights } from '../render/track/scenery/gantryLights';
 import { gantryFrame } from '../render/track/scenery/venueLayout';
 import { AiDriver } from '../sim/ai/driver';
 import { purePursuitSteer } from '../sim/ai/purePursuit';
 import { buildRacingLine, type RacingLine } from '../sim/ai/racingLine';
-import { createContact, resolveCarPair, resolveWalls } from '../sim/collision/collision';
+import { createContact, resolveCarPair, resolveWalls, type Contact } from '../sim/collision/collision';
 import { DriftScore } from '../sim/race/drift';
+import { NEAR_MISS, NearMissDetector, nearMissNitro, nearMissPoints, type NearMissEvent } from '../sim/race/nearMiss';
+import { OvertakeTracker, overtakeNitro, overtakePoints, type OvertakeEvent } from '../sim/race/overtake';
 import { RaceSession, gridSlots } from '../sim/race/session';
-import { slipstreamFactor } from '../sim/race/slipstream';
+import { SKILL_LABEL, SkillChain, chainNitro, type SkillKind } from '../sim/race/skillChain';
+import { slipstreamFactor, slipstreamFrom } from '../sim/race/slipstream';
+import { SlipstreamScore } from '../sim/race/slipstreamScore';
 import { SURFACES } from '../sim/track/surfaces';
 import { buildTrack, type Track } from '../sim/track/track';
 import { calibrate } from '../sim/vehicle/calibrate';
@@ -47,11 +55,14 @@ import { DebugOverlay } from './DebugOverlay';
 import { FixedStepper } from './fixedStep';
 import type { LaunchParams } from './launchParams';
 import { Rivals, rivalSpecs } from './Rivals';
+import { ShiftKick } from './shiftKick';
 import { Showtime, cooldownPedals, hintVisible, showOptionsFor, type ShowEvent } from './showtime';
 import { comfortFromQuery, SPEED_FEEL, SpeedFeel } from './speedFeel';
 import { openTuningPanel } from './TuningPanel';
 
 const STEP = 1 / 120;
+/** 이보다 센 충돌(속도 변화 m/s)이면 스킬 체인이 끊긴다. 가볍게 스치는 것은 봐준다. */
+const CHAIN_BREAK = 4;
 
 /** 완주 요약(저장·결과 화면용). */
 export interface RaceSummary {
@@ -131,6 +142,9 @@ export class Game {
   private readonly fx: CarFx;
   /** 고속에서 카메라 곁을 스치는 공기·먼지 줄무늬. */
   private readonly air: AirStreaks;
+  /** 슬립스트림을 타는 동안 앞차 꽁무니에서 내 차를 감싸 흐르는 바람 터널. */
+  private readonly slipFx: SlipstreamFx;
+  private readonly slipLeadPose: SlipLead = { x: 0, y: 0, z: 0, yaw: 0, halfLength: 2.2 };
   private vehicle!: Vehicle;
   private carView!: CarView;
   private carIndex: number;
@@ -216,6 +230,34 @@ export class Game {
   private readonly rivalXs: number[] = [];
   private readonly rivalZs: number[] = [];
   private readonly playWhoosh = (s: WhooshShape): void => this.audio?.whoosh(s);
+  // ── 손맛 보상: 니어미스·추월·슬립스트림·스킬 체인 ──
+  private readonly nearMiss = new NearMissDetector();
+  private readonly nearMisses: NearMissEvent[] = [];
+  private readonly overtakes = new OvertakeTracker();
+  private readonly overtakeEvents: OvertakeEvent[] = [];
+  private readonly chain = new SkillChain();
+  private readonly draft = new SlipstreamScore();
+  /** AI 차 물리(니어미스·슬립스트림 판정용, rivals.list 순서). */
+  private readonly rivalBodies: Vehicle[] = [];
+  /** 이번 물리 스텝에 플레이어와 부딪힌 AI(1 = 부딪힘). */
+  private readonly rivalHits = new Uint8Array(16);
+  private readonly rivalDist: number[] = [];
+  /** 플레이어가 받는 슬립스트림 세기와 그 앞차 번호(없으면 −1). */
+  private slip = 0;
+  private slipIndex = -1;
+  /** 이번 프레임 가장 센 충돌(속도 변화 m/s). 체인 끊김 판정용. */
+  private crash = 0;
+  // ── 배기·충돌 손맛 ──
+  private readonly exhaust = new ExhaustEvents(7);
+  private exhaustVoice?: ExhaustVoice;
+  private scrapeVoice?: ScrapeVoice;
+  private rewardVoice?: RewardVoice;
+  private readonly shiftKick = new ShiftKick(comfortFromQuery(location.search));
+  private readonly frameHit = createContact();
+  /** 이번 프레임 가장 센 충돌음 세기(0~1)와, 충돌음을 너무 잦게 겹치지 않게 하는 쉬는 시간. */
+  private impact = 0;
+  private impactRest = 0;
+  private lastImpact = 0;
 
   constructor(canvas: HTMLCanvasElement, uiRoot: HTMLElement, params: LaunchParams) {
     this.quality = qualitySettings(new URLSearchParams(location.search).get('quality') ?? undefined);
@@ -242,6 +284,7 @@ export class Game {
     this.precipitation = new Precipitation(this.scene, this.quality.maxParticles * 3);
     this.fx = new CarFx(this.scene, this.quality.maxParticles);
     this.air = new AirStreaks(this.scene, Math.round(this.quality.maxParticles / 6));
+    this.slipFx = new SlipstreamFx(this.scene, 160);
     const found = CARS.findIndex((c) => c.id === params.car);
     this.carIndex = found >= 0 ? found : CARS.findIndex((c) => c.id === 'porsche-911-gt3-rs');
     this.time = params.timeOfDay ?? 'sunset';
@@ -302,6 +345,7 @@ export class Game {
     this.fx.apply(this.conditions);
     this.air.apply(this.conditions);
     this.probe.invalidate();
+    this.slipFx.apply(this.conditions);
     if (announce) this.flash(`${TIME_LABEL[this.time]} · ${WEATHER_LABEL[this.weather]}`);
   }
 
@@ -328,6 +372,9 @@ export class Game {
       this.engineVoice?.dispose();
       this.engineVoice = new EngineVoice(this.audio, spec);
     }
+    // 배기 소리는 차마다(실린더 수·터보) 다르고 새 엔진 소리 문에 붙어야 하므로 다음 프레임에 다시 만든다.
+    this.exhaustVoice?.dispose();
+    this.exhaustVoice = undefined;
     const model = buildCar(spec, this.paint);
     this.scene.add(model.root);
     this.carView = new CarView(model);
@@ -369,6 +416,7 @@ export class Game {
     if (this.autopilot) this.autoDriver = new AiDriver(this.track, this.line, v, { pace: 0.97, seed: 99, gripScale: this.conditions.grip });
     for (let i = 0; i < this.rivalCount; i++) this.markers.push({ x: 0, z: 0, yaw: 0, kind: 'rival' });
     this.drift.total = 0;
+    this.resetJuice();
     this.sectorColors.fill(null);
     this.wrongWayShown = false;
     this.savePrev();
@@ -770,6 +818,8 @@ export class Game {
   }
 
   start(): void {
+    // 개발 서버에서만: 확인 스크립트가 장면을 꾸밀 수 있게(배포 빌드에서는 빠진다).
+    if (import.meta.env.DEV) (window as unknown as { __apexGame?: Game }).__apexGame = this;
     if (import.meta.env.DEV) {
       window.addEventListener('keydown', (e) => {
         if (e.code !== 'F4') return;
@@ -814,7 +864,16 @@ export class Game {
     const v = this.vehicle;
     const env = { track: this.track, gripScale: this.conditions.grip, assists: ASSIST_LEVELS[this.assistLevel]!.assists };
     const { steps, alpha } = this.stepper.advance(dt);
-    let hit: { impulse: number; slide: number; x: number; z: number; nx: number; nz: number } | null = null;
+    // 이번 프레임 가장 센 충돌(벽·차), 없으면 닿은 채 긁는 접점: 불꽃용.
+    let hit: Contact | null = null;
+    const pick = (c: Contact): void => {
+      if (c.impulse <= 0 && c.slide <= 0) return;
+      if (hit && !(c.impulse > hit.impulse || (hit.impulse === 0 && c.slide > hit.slide))) return;
+      hit = Object.assign(this.frameHit, c);
+    };
+    /** 벽에 닿은 채 미끄러지는 속도(m/s, 0 = 안 닿음): 긁힘 소리·떨림. */
+    let scrape = 0;
+    this.impact = 0;
     const racing = this.session.canDrive;
     const all = this.allVehicles;
     let wallHit = false;
@@ -822,8 +881,8 @@ export class Game {
       this.savePrev();
       this.rivals.savePrev();
       if (racing) {
-        // 슬립스트림: 앞차 뒤에 붙으면 공기저항이 줄고 니트로가 조금씩 찬다.
-        const slip = slipstreamFactor(v, all);
+        // 슬립스트림: 앞차 뒤에 붙으면 공기저항이 줄고 니트로가 조금씩 찬다(누구 뒤인지도 기억: 슬립스트림 추월).
+        const slip = this.slipLead(v);
         if (this.cooldown) this.coolDownInput();
         else if (this.autoDriver) this.autoDriver.update(STEP, all, this.input);
         v.step(STEP, this.input, { ...env, dragScale: 1 - 0.3 * slip });
@@ -831,20 +890,28 @@ export class Game {
         this.rivals.step(STEP, all, this.conditions.grip, (rv) => 1 - 0.3 * slipstreamFactor(rv, all));
       }
       // 차끼리 충돌(플레이어가 낀 충돌만 화면 흔들림·소리)
+      this.rivalHits.fill(0);
       for (let a = 0; a < all.length; a++)
         for (let b = a + 1; b < all.length; b++) {
           const imp = resolveCarPair(all[a]!, all[b]!, this.pairContact);
           if (a === 0 && imp > 0) {
             this.shake = Math.max(this.shake, Math.min(1.1, imp / (v.params.mass * 4)));
-            this.audio?.impact(imp / (v.params.mass * 6));
+            this.impact = Math.max(this.impact, imp / (v.params.mass * 6));
+            this.rivalHits[b - 1] = 1;
+            this.crash = Math.max(this.crash, imp / v.params.mass);
+            pick(this.pairContact);
           }
         }
       const j = resolveWalls(v, this.track, this.contact);
       if (j > 0) wallHit = true;
-      if (this.contact.impulse > 0 && (!hit || this.contact.impulse > hit.impulse)) hit = { ...this.contact };
+      this.crash = Math.max(this.crash, j / v.params.mass);
+      // 니어미스: 시속 100km 넘게 AI 차를 1.5m 안쪽으로 스쳐 앞지르면(부딪히면 무효)
+      if (racing) this.nearMiss.update(STEP, v, this.rivalBodies, this.nearMisses, this.rivalHits);
+      pick(this.contact);
+      scrape = Math.max(scrape, this.contact.slide);
       if (j > 0) {
         this.shake = Math.max(this.shake, Math.min(1.3, j / (v.params.mass * 5)));
-        this.audio?.impact(j / (v.params.mass * 7));
+        this.impact = Math.max(this.impact, j / (v.params.mass * 7));
       }
       if (v.landingImpact > 1) this.shake = Math.max(this.shake, Math.min(1, v.landingImpact / 5));
       this.input.shiftUp = false;
@@ -854,7 +921,10 @@ export class Game {
     this.carView.headlights = this.conditions.headlights ? 1 : 0;
     this.carView.update(v, this.prev, alpha);
     this.rivals.updateViews(alpha, this.conditions.headlights ? 1 : 0, this.camera.position);
-    this.fx.update(dt, v, this.carView.model, hit, v.q.height);
+    // 배기 사건(오버런 팡팡·변속·리미터): 소리와 배기구 불꽃이 같은 일정을 쓴다.
+    const e0 = v.params.engine;
+    const ef = this.exhaust.update(dt, { rpm: v.rpm, throttle: v.throttle, gear: v.gearbox.gear, redline: e0.redlineRpm, electric: e0.electric, limiter: v.limiter });
+    this.fx.update(dt, v, this.carView.model, hit, v.q.height, ef.pops);
 
     let rumble = 0;
     let skid = 0;
@@ -864,6 +934,7 @@ export class Game {
     }
     this.engineVoice?.update(v.rpm, v.throttle, v.limiter, v.gearbox.shifting, dt);
     this.roadVoice?.update(v.airborne ? 0 : skid, v.airborne ? 0 : rumble, v.speed);
+    this.feelAudio(ef, scrape, dt);
     this.shake = damp(this.shake, 0, 3.5, dt);
     const feel = this.feel.update(dt, v.speed, v.nitroActive);
     const target = this.cameraTarget();
@@ -874,6 +945,10 @@ export class Game {
     const punch = this.show.punch();
     target.fovKick += punch.fov;
     target.shake += punch.shake;
+    // 올려 변속 킥 + 벽을 긁는 동안의 떨림
+    const kick = this.shiftKick.update(dt, ef.upshift);
+    target.fovKick += kick.fov;
+    target.shake += kick.shake + smoothstep(2, 18, scrape) * 0.35;
     this.chase.update(dt, target);
     this.far.update(dt, target);
     this.applyCamera(target);
@@ -882,6 +957,7 @@ export class Game {
     const calm = this.show.camera === null ? 1 : 0;
     this.updatePassBy(dt);
     this.air.update(dt, this.camera, feel.air * calm);
+    this.updateSlipFx(dt);
     if (feel.boostStarted) this.audio?.boost();
 
     const root = this.carView.model.root;
@@ -934,6 +1010,9 @@ export class Game {
     if (this.audio && !this.driftVoice) this.driftVoice = new DriftVoice(this.audio);
     this.driftVoice?.update(v.bodySlipAngle, v.speed, !v.airborne);
     if (banked > 0) this.driftVoice?.chime(banked);
+    // 확정된 드리프트도 스킬 체인에 잇는다.
+    if (banked > 0 && session.phase === 'racing') this.addSkill('drift', banked);
+    this.updateJuice(dt);
     // 연출 단계(시네마틱 끝·GO·결승·결과표)와 출발 신호등(3D 갠트리 + 작은 HUD 알약).
     for (const ev of this.show.update(real, session.phase)) this.onShowEvent(ev);
     const counting = session.phase === 'countdown' && this.show.phase === 'grid';
@@ -974,6 +1053,8 @@ export class Game {
     st.drifting = v.drifting;
     st.driftAngleDeg = Math.abs(v.bodySlipAngle) * 57.3;
     st.drift = this.drift;
+    st.chain = this.chain;
+    st.slipstream = session.phase === 'racing' ? this.slip : 0;
     st.lap = Math.min(pp.lapsDone + 1, this.laps);
     st.lapTimeMs = session.phase === 'countdown' ? 0 : pp.lapTimeMs;
     st.bestLapMs = pp.bestLapMs;
@@ -1000,6 +1081,143 @@ export class Game {
     g.__apex.calls = info.calls;
     g.__apex.triangles = info.triangles;
     g.__apex.frames++;
+  }
+
+  /** 새 레이스: 니어미스·추월·체인 기억을 비우고 그리드 순서를 기억한다. */
+  private resetJuice(): void {
+    this.rivalBodies.length = 0;
+    for (const r of this.rivals.list) this.rivalBodies.push(r.vehicle);
+    this.nearMiss.reset();
+    this.nearMisses.length = 0;
+    this.chain.reset();
+    this.draft.reset();
+    this.slip = 0;
+    this.slipIndex = -1;
+    this.crash = 0;
+    const es = this.session.entrants;
+    this.rivalDist.length = 0;
+    for (let i = 1; i < es.length; i++) this.rivalDist.push(es[i]!.progress.distance);
+    this.overtakes.reset(es[0]!.progress.distance, this.rivalDist);
+  }
+
+  /** 바람 터널: 슬립스트림을 주는 앞차(그려진 위치)에서 내 차로. 레이스 중이 아니면 사라진다. */
+  private updateSlipFx(dt: number): void {
+    const r = this.session.phase === 'racing' && this.slipIndex >= 0 ? this.rivals.list[this.slipIndex] : undefined;
+    let lead: SlipLead | null = null;
+    if (r) {
+      const p = r.view.model.root.position;
+      lead = Object.assign(this.slipLeadPose, { x: p.x, y: p.y, z: p.z, yaw: r.vehicle.yaw, halfLength: r.vehicle.params.halfLength });
+    }
+    this.slipFx.update(dt, lead, this.carView.model.root.position, r ? this.slip : 0);
+  }
+
+  /** 플레이어가 받는 슬립스트림 세기(가장 센 앞차)와 그 차 번호를 기억한다. */
+  private slipLead(v: Vehicle): number {
+    let best = 0;
+    let index = -1;
+    for (let i = 0; i < this.rivalBodies.length; i++) {
+      const f = slipstreamFrom(v, this.rivalBodies[i]!);
+      if (f > best) {
+        best = f;
+        index = i;
+      }
+    }
+    this.slip = best;
+    this.slipIndex = index;
+    return best;
+  }
+
+  /** 스킬 체인에 기술 하나를 잇고 HUD에 줄을 붙인다. */
+  private addSkill(kind: SkillKind, points: number): void {
+    this.chain.add(kind, points);
+    this.hud.chainLink({ label: SKILL_LABEL[kind], points });
+    // 체인을 이을 때마다 배수만큼 높아지는 똑(드리프트 확정은 자체 차임이 있어 뺀다).
+    if (kind !== 'drift') this.rewardVoice?.link(this.chain.multiplier);
+  }
+
+  /** 니어미스·슬립스트림·추월을 체인에 잇고 니트로 보너스를 준다. 체인 확정·끊김도 여기서. */
+  private updateJuice(dt: number): void {
+    const v = this.vehicle;
+    const session = this.session;
+    const racing = session.phase === 'racing';
+    if (session.phase === 'finished') {
+      // 결승 뒤에는 새 기술·체인 연출을 내지 않는다(결승 연출과 겹치지 않게).
+      this.chain.reset();
+      this.draft.reset();
+      this.nearMisses.length = 0;
+      return;
+    }
+    for (const e of this.nearMisses) {
+      const closeness = 1 - e.gap / NEAR_MISS.maxGap;
+      v.nitro = Math.min(1, v.nitro + nearMissNitro(e.gap));
+      this.addSkill('nearMiss', nearMissPoints(e.gap, e.relSpeed));
+      this.hud.nearMiss(e.side, closeness);
+      // 휙 소리 강조: 보통 차 휙보다 크고 깊게, 스친 쪽에서 + 낮은 웅
+      this.rewardVoice?.nearMiss(closeness, e.relSpeed, e.side);
+      this.juiceCount('nearMiss');
+    }
+    this.nearMisses.length = 0;
+    const drafted = this.draft.update(dt, racing ? this.slip : 0);
+    if (drafted > 0) this.addSkill('slipstream', drafted);
+    if (racing) {
+      const es = session.entrants;
+      this.rivalDist.length = 0;
+      for (let i = 1; i < es.length; i++) this.rivalDist.push(es[i]!.progress.distance);
+      this.overtakes.update(dt, es[0]!.progress.distance, this.rivalDist, this.slipIndex, this.slip, this.overtakeEvents);
+      for (const e of this.overtakeEvents) {
+        if (e.kind !== 'gained') continue;
+        // 슬립스트림에서 빠져나와 앞지른 순간: 탄 시간 점수를 먼저 확정해 SLIPSTREAM → SLIPSTREAM PASS 순으로 잇는다.
+        const draft = e.slipstream ? this.draft.end() : 0;
+        if (draft > 0) this.addSkill('slipstream', draft);
+        v.nitro = Math.min(1, v.nitro + overtakeNitro(e.slipstream));
+        this.addSkill(e.slipstream ? 'slipstreamPass' : 'overtake', overtakePoints(e.slipstream));
+        this.hud.overtake(this.rivals.list[e.index]?.spec.model ?? '', e.slipstream);
+        this.juiceCount(e.slipstream ? 'slipstreamPass' : 'overtake');
+      }
+      this.overtakeEvents.length = 0;
+    }
+    // 드리프트하는 동안에는 체인 여유가 멈춘다(따라가기만 하는 슬립스트림은 멈추지 않는다). 크게 부딪히면 끊긴다.
+    this.chain.update(dt, this.drift.active);
+    if (this.crash > CHAIN_BREAK) this.chain.break();
+    this.crash = 0;
+    const ce = this.chain.lastEvent;
+    if (ce) {
+      this.hud.chainEvent(ce);
+      if (ce.kind === 'banked') {
+        v.nitro = Math.min(1, v.nitro + chainNitro(ce.multiplier));
+        this.rewardVoice?.bank(ce.multiplier);
+      } else this.rewardVoice?.broken();
+      this.juiceCount(ce.kind);
+    }
+  }
+
+  /** 배기 팡팡·변속·리미터 소리, 벽 긁힘 쇳소리, 충돌음(프레임당 한 번, 잦으면 쉬었다가). 소리는 첫 입력 뒤에 켜진다. */
+  private feelAudio(ef: ExhaustFrame, scrape: number, dt: number): void {
+    const a = this.audio;
+    if (!a) return;
+    if (!this.exhaustVoice) {
+      this.exhaustVoice = new ExhaustVoice(a, CARS[this.carIndex]!.engine);
+      this.exhaustVoice.attach(this.engineVoice?.gate);
+    }
+    this.exhaustVoice.update(ef, this.vehicle.rpm);
+    this.scrapeVoice ??= new ScrapeVoice(a);
+    this.scrapeVoice.update(scrape, scrape > 0);
+    this.rewardVoice ??= new RewardVoice(a);
+    this.impactRest = Math.max(0, this.impactRest - dt);
+    if (this.impact > 0.03 && (this.impactRest <= 0 || this.impact > this.lastImpact * 1.6)) {
+      a.impact(this.impact);
+      this.scrapeVoice.hit(this.impact);
+      this.lastImpact = this.impact;
+      this.impactRest = 0.09;
+    }
+  }
+
+  /** 시험·확인용 세기(window.__apex.juice). */
+  private juiceCount(key: string): void {
+    const g = window as unknown as { __apex?: { juice?: Record<string, number> } };
+    if (!g.__apex) return;
+    const j = (g.__apex.juice ??= {});
+    j[key] = (j[key] ?? 0) + 1;
   }
 
   /** 카메라 위치·수평 전방을 듣는 위치로 삼아 스치는 물체를 찾는다. */
