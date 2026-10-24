@@ -1,0 +1,334 @@
+import {
+  AddEquation,
+  Color,
+  CustomBlending,
+  Float32BufferAttribute,
+  MeshPhysicalMaterial,
+  OneFactor,
+  OneMinusSrcAlphaFactor,
+  type BufferGeometry,
+  type Material,
+  type MeshStandardMaterial,
+  type Texture,
+} from 'three';
+import { patchMaterial } from '../core/materialPatch';
+
+/**
+ * 실사 차 모델 재질 손보기: 이름·속성으로 종류를 고르고(classifyMaterial), 종류마다 사실적인 값·셰이더를 준다.
+ * - 도장: 클리어코트 + 아주 은은한 메탈릭 플레이크 + 반사 강조
+ * - 유리·렌즈: 반사는 투명도와 상관없이 그대로 더하고(프레넬), 비치는 쪽만 틴트로 어둡게(미리 곱한 알파)
+ * - 램프 속: 텍스처 밝은 부분이 앞은 흰빛, 뒤는 붉은빛으로 빛난다(블룸)
+ * - 바퀴(타이어+휠 한 재질): 바깥 띠를 고무(무광·비금속)로
+ */
+export type MaterialKind =
+  | 'paint'
+  | 'glass'
+  | 'tailLens'
+  | 'headLens'
+  | 'lamp'
+  | 'wheel'
+  | 'rubber'
+  | 'chrome'
+  | 'mirror'
+  | 'carbon'
+  | 'plastic'
+  | 'interior'
+  | 'caliper'
+  | 'other';
+
+export interface MaterialInfo {
+  name: string;
+  /** 알파(불투명 1). */
+  opacity: number;
+  transmission: number;
+  /** 색 텍스처가 있다. */
+  hasMap: boolean;
+  /** 금속도·거칠기 텍스처가 있다(있으면 그 값을 믿는다). */
+  hasMetalnessMap: boolean;
+}
+
+export interface KindRules {
+  paint: RegExp;
+  brake: RegExp;
+  head: RegExp;
+}
+
+export function materialInfo(m: Material): MaterialInfo {
+  const p = m as MeshPhysicalMaterial;
+  return {
+    name: m.name,
+    opacity: m.transparent || (p.transmission ?? 0) > 0 ? m.opacity : 1,
+    transmission: p.transmission ?? 0,
+    hasMap: !!p.map,
+    hasMetalnessMap: !!p.metalnessMap || !!p.roughnessMap,
+  };
+}
+
+/** 재질 종류(순서가 곧 우선순위). */
+export function classifyMaterial(m: MaterialInfo, rules: KindRules): MaterialKind {
+  const n = m.name;
+  const see = m.opacity < 0.99 || m.transmission > 0;
+  if (rules.paint.test(n)) return 'paint';
+  if (see && /red/i.test(n) && /glass|lens|light/i.test(n)) return 'tailLens';
+  if (see && rules.brake.test(n)) return 'tailLens';
+  if (see && rules.head.test(n)) return 'headLens';
+  if (/mirror/i.test(n)) return 'mirror';
+  if ((see || /window|windshield|glass/i.test(n)) && !/surround|frame|opaque/i.test(n)) return 'glass';
+  if (/light|lamp/i.test(n) && m.hasMap && !see) return 'lamp';
+  if (/3dwheel|wheel1a_3d/i.test(n) && !m.hasMetalnessMap) return 'wheel';
+  if (/rubber|tire|tyre/i.test(n)) return 'rubber';
+  if (/chrome|nickel/i.test(n)) return 'chrome';
+  if (/carbon/i.test(n)) return 'carbon';
+  if (/plastic/i.test(n)) return 'plastic';
+  if (/interior|seat|belt/i.test(n)) return 'interior';
+  if (/calip|callip/i.test(n)) return 'caliper';
+  return 'other';
+}
+
+/** 도장 반사 강조(직접 만든 차체와 같은 방식, 실시간 반사가 들어와 조금 낮춤). */
+const PAINT_ENV_BOOST = 1.35;
+
+const FLAKE_HEADER = /* glsl */ `
+varying vec3 vFlakePos;
+uniform float uFlakeScale;
+vec3 apexFlakeHash(vec3 p) {
+  p = fract(p * vec3(443.897, 441.423, 437.195));
+  p += dot(p, p.yxz + 19.19);
+  return fract((p.xxy + p.yxx) * p.zyx);
+}
+`;
+
+/**
+ * 메탈릭 플레이크: 바탕층 법선만 칸마다 살짝 흔든다(클리어코트 법선은 매끈하게 둔다).
+ * 칸이 화면 픽셀보다 작아지면(멀리서) 꺼서 반짝이 잡음이 생기지 않게 한다.
+ */
+const FLAKE_NORMAL = /* glsl */ `
+{
+  vec3 fp = vFlakePos * uFlakeScale;
+  float px = length(fwidth(fp));
+  float vis = 1.0 - smoothstep(0.7, 2.2, px);
+  if (vis > 0.0) normal = normalize(normal + (apexFlakeHash(floor(fp)) * 2.0 - 1.0) * 0.16 * vis);
+}
+`;
+
+const ENV_BOOST = /* glsl */ `
+#if defined( USE_ENVMAP ) && defined( RE_IndirectSpecular )
+  radiance *= ${PAINT_ENV_BOOST.toFixed(2)};
+  #ifdef USE_CLEARCOAT
+    clearcoatRadiance *= ${PAINT_ENV_BOOST.toFixed(2)};
+  #endif
+#endif
+`;
+
+/** 플레이크 한 칸 크기(m). 약 2.5mm. */
+const FLAKE_CELL = 0.0025;
+
+/**
+ * 도장: 바탕(색 + 약한 금속감 + 플레이크) 위에 아주 매끈한 클리어코트.
+ * metersPerUnit = 모델 좌표 1이 몇 m인가(플레이크 크기를 실제 크기로 맞춘다).
+ */
+export function createPaintMaterial(color: Color, normalMap: Texture | null, metersPerUnit: number): MeshPhysicalMaterial {
+  const p = new MeshPhysicalMaterial({
+    name: 'apex-paint',
+    color,
+    metalness: 0.32,
+    roughness: 0.36,
+    clearcoat: 1,
+    clearcoatRoughness: 0.035,
+    normalMap,
+  });
+  return patchMaterial(p, {
+    key: 'apex-model-paint',
+    uniforms: { uFlakeScale: { value: metersPerUnit / FLAKE_CELL } },
+    vertexHeader: 'varying vec3 vFlakePos;',
+    vertexAfter: [['#include <begin_vertex>', 'vFlakePos = position;']],
+    fragmentHeader: FLAKE_HEADER,
+    fragmentAfter: [
+      ['#include <normal_fragment_maps>', FLAKE_NORMAL],
+      ['#include <lights_fragment_maps>', ENV_BOOST],
+    ],
+  });
+}
+
+/**
+ * 유리·렌즈: 반사(스페큘러)·발광은 투명도와 상관없이 그대로 더하고, 뒤에 비치는 것은 (1−알파)(1−프레넬)만큼만 남긴다.
+ * three 기본 투명은 반사까지 알파로 줄여 창이 구멍처럼 보인다.
+ */
+const GLASS_OUT = /* glsl */ `
+{
+  float apexF = 0.04 + 0.96 * pow(1.0 - clamp(dot(normal, geometryViewDir), 0.0, 1.0), 5.0);
+  float apexA = 1.0 - (1.0 - diffuseColor.a) * (1.0 - apexF);
+  gl_FragColor = vec4(totalDiffuse * diffuseColor.a + totalSpecular + totalEmissiveRadiance, apexA);
+}
+`;
+
+function premultipliedGlass(m: MeshPhysicalMaterial, key: string): void {
+  m.transmission = 0;
+  m.transparent = true;
+  m.depthWrite = false;
+  m.blending = CustomBlending;
+  m.blendEquation = AddEquation;
+  m.blendSrc = OneFactor;
+  m.blendDst = OneMinusSrcAlphaFactor;
+  m.blendSrcAlpha = OneFactor;
+  m.blendDstAlpha = OneMinusSrcAlphaFactor;
+  patchMaterial(m, { key, fragmentAfter: [['#include <opaque_fragment>', GLASS_OUT]] });
+}
+
+/** 램프 밝기 유니폼(차 한 대의 램프 재질들이 같이 쓴다). */
+export interface LampUniforms {
+  uLampHead: { value: number };
+  uLampTail: { value: number };
+}
+
+export function createLampUniforms(): LampUniforms {
+  return { uLampHead: { value: 0 }, uLampTail: { value: 0 } };
+}
+
+/** 램프 속(텍스처 아틀라스): 밝은 부분이 앞(aLamp>0)은 흰빛, 뒤는 붉은빛으로 빛난다. */
+const LAMP_GLOW = /* glsl */ `
+{
+  float apexLum = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
+  float apexGlow = smoothstep(0.22, 0.75, apexLum);
+  totalEmissiveRadiance += apexGlow * (vLamp > 0.0 ? vec3(1.0, 0.95, 0.88) * uLampHead : vec3(1.0, 0.012, 0.008) * uLampTail);
+}
+`;
+
+/** 바퀴(타이어+휠 한 재질): 바퀴 반지름 대비 바깥 띠(aRadial)를 고무로. */
+const RUBBER_START = 0.7;
+const WHEEL_ROUGH = /* glsl */ `
+float apexRubber = smoothstep(${RUBBER_START.toFixed(3)}, ${(RUBBER_START + 0.035).toFixed(3)}, vRadial);
+roughnessFactor = mix(roughnessFactor, 0.82, apexRubber);
+`;
+
+/**
+ * 재질 하나를 종류에 맞게 손본다. 도장은 새 재질을 돌려주고(바꿔 끼울 것), 나머지는 그 자리에서 고친다.
+ * lamp: 램프 재질이 쓸 유니폼(차 한 대 몫).
+ */
+export function tuneMaterial(m: Material, kind: MaterialKind, opts: { paint?: Color; metersPerUnit: number; lamp: LampUniforms }): Material {
+  const s = m as MeshPhysicalMaterial;
+  switch (kind) {
+    case 'paint':
+      return createPaintMaterial(opts.paint ?? s.color?.clone() ?? new Color(0xffffff), s.normalMap ?? null, opts.metersPerUnit);
+    case 'glass': {
+      // 짙은 틴트 + 아주 매끈한 면. 원래 색이 거의 검정이면 살짝 푸른 회색 틴트.
+      if (s.color && s.color.r + s.color.g + s.color.b < 0.05) s.color.setRGB(0.012, 0.016, 0.02);
+      s.opacity = Math.min(0.6, Math.max(s.opacity, 0.34));
+      s.roughness = 0.02;
+      s.metalness = 0;
+      premultipliedGlass(s, 'apex-car-glass');
+      return m;
+    }
+    case 'tailLens': {
+      s.color?.setRGB(0.45, 0.012, 0.01);
+      s.opacity = Math.min(0.7, Math.max(s.opacity, 0.45));
+      s.roughness = 0.03;
+      s.metalness = 0;
+      s.emissive?.setRGB(1, 0.012, 0.008);
+      s.emissiveIntensity = 0;
+      premultipliedGlass(s, 'apex-car-glass');
+      return m;
+    }
+    case 'headLens': {
+      s.opacity = Math.min(0.3, Math.max(s.opacity, 0.08));
+      s.roughness = 0.02;
+      s.metalness = 0;
+      s.emissive?.setRGB(1, 0.96, 0.9);
+      s.emissiveIntensity = 0;
+      premultipliedGlass(s, 'apex-car-glass');
+      return m;
+    }
+    case 'lamp':
+      patchMaterial(s, {
+        key: 'apex-car-lamp',
+        uniforms: opts.lamp as unknown as Record<string, { value: unknown }>,
+        vertexHeader: 'attribute float aLamp;\nvarying float vLamp;',
+        vertexAfter: [['#include <begin_vertex>', 'vLamp = aLamp;']],
+        fragmentHeader: 'varying float vLamp;\nuniform float uLampHead;\nuniform float uLampTail;',
+        fragmentAfter: [['#include <emissivemap_fragment>', LAMP_GLOW]],
+      });
+      return m;
+    case 'wheel':
+      patchMaterial(s, {
+        key: 'apex-car-wheel',
+        vertexHeader: 'attribute float aRadial;\nvarying float vRadial;',
+        vertexAfter: [['#include <begin_vertex>', 'vRadial = aRadial;']],
+        fragmentHeader: 'varying float vRadial;',
+        fragmentAfter: [
+          ['#include <roughnessmap_fragment>', WHEEL_ROUGH],
+          ['#include <metalnessmap_fragment>', 'metalnessFactor = mix(metalnessFactor, 0.0, apexRubber);'],
+          ['#include <lights_physical_fragment>', '#ifdef USE_CLEARCOAT\n material.clearcoat *= 1.0 - apexRubber;\n#endif'],
+        ],
+      });
+      return m;
+    case 'rubber':
+      s.metalness = 0;
+      s.roughness = 0.84;
+      if ('clearcoat' in s) s.clearcoat = 0;
+      return m;
+    case 'chrome':
+      s.metalness = 1;
+      s.roughness = 0.07;
+      if (s.color && s.color.getHSL({ h: 0, s: 0, l: 0 }).l < 0.5) s.color.setRGB(0.62, 0.62, 0.63);
+      return m;
+    case 'mirror':
+      s.metalness = 1;
+      s.roughness = 0.03;
+      s.color?.setRGB(0.85, 0.86, 0.88);
+      return m;
+    case 'carbon':
+      s.metalness = Math.min(s.metalness ?? 0, 0.15);
+      s.roughness = 0.42;
+      if ('clearcoat' in s) {
+        s.clearcoat = 1;
+        s.clearcoatRoughness = 0.05;
+      }
+      return m;
+    case 'plastic':
+      s.metalness = 0;
+      s.roughness = /rough/i.test(m.name) ? 0.62 : /smooth/i.test(m.name) ? 0.3 : Math.max(s.roughness ?? 0.5, 0.35);
+      return m;
+    case 'interior':
+      s.metalness = Math.min(s.metalness ?? 0, 0.12);
+      return m;
+    case 'caliper':
+      s.roughness = 0.4;
+      s.metalness = Math.min(s.metalness ?? 0, 0.25);
+      if ('clearcoat' in s) {
+        s.clearcoat = 1;
+        s.clearcoatRoughness = 0.12;
+      }
+      return m;
+    default:
+      return m;
+  }
+}
+
+/** 램프 지오메트리에 앞(+1)/뒤(−1) 표시를 굽는다. zOf(i) = i번째 정점의 차 기준 앞뒤 좌표(m). */
+export function bakeLampSide(g: BufferGeometry, zOf: (i: number) => number, zCenter: number): void {
+  const n = g.getAttribute('position').count;
+  const a = new Float32Array(n);
+  for (let i = 0; i < n; i++) a[i] = zOf(i) > zCenter ? 1 : -1;
+  g.setAttribute('aLamp', new Float32BufferAttribute(a, 1));
+}
+
+/** 바퀴 지오메트리(바퀴 좌표, 축 = x)에 반지름 비율을 굽는다. */
+export function bakeWheelRadial(g: BufferGeometry, radius: number): void {
+  const pos = g.getAttribute('position');
+  const n = pos.count;
+  const a = new Float32Array(n);
+  for (let i = 0; i < n; i++) a[i] = Math.hypot(pos.getY(i), pos.getZ(i)) / Math.max(1e-4, radius);
+  g.setAttribute('aRadial', new Float32BufferAttribute(a, 1));
+}
+
+/** 바퀴 정점이 고무 띠인가(가벼운 버전 굽기용, 셰이더와 같은 경계). */
+export function isRubber(radialRatio: number): boolean {
+  return radialRatio > RUBBER_START + 0.0175;
+}
+
+/** 램프 밝기: 미등(밤)·브레이크·전조등·주간등. */
+export function lampLevels(l: { headlights: number; brake: number; drl: number }): { head: number; tail: number } {
+  return { head: l.drl * 0.5 + l.headlights * 7, tail: 0.2 + l.headlights * 1.5 + l.brake * 11 };
+}
+
+export type { MeshStandardMaterial };
