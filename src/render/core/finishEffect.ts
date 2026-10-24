@@ -1,20 +1,24 @@
 import { Effect } from 'postprocessing';
-import { Uniform, Vector3 } from 'three';
+import { Uniform, Vector3, type Texture } from 'three';
 
 export const TONE_MODES = { aces: 0, agx: 1 } as const;
 export type ToneMode = keyof typeof TONE_MODES;
 
 /**
- * 마무리 효과 하나로 노출 → 화이트밸런스 → 톤매핑 → 색 보정(대비·채도·리프트) → 가장자리 채도 빼기 → 비네트 → 그레인 → 번쩍임.
+ * 마무리 효과 하나로 노출 → 화이트밸런스 → 필름 대비·스플릿 톤(장면 값, 로그 공간) → 톤매핑 → 채도 → 가장자리 채도 빼기 → 비네트 → 그레인 → 번쩍임.
  * 입력은 HDR 선형, 출력은 0~1 선형(sRGB 변환은 효과 패스가 마지막에 한다).
+ * 필름 대비는 중간 회색(0.18)을 축으로 밝기만 로그 기울기로 늘린다: 중간 회색·색상은 그대로, 검정은 검정(뿌옇게 들뜨지 않음).
  * 속도 비네트(speedVignette·speedDesaturate)는 빨라질수록 가장자리를 조이고 채도를 빼 시선을 가운데로 모은다. 0이면 원래와 같다.
  */
 const fragmentShader = /* glsl */ `
 uniform float exposure;
+uniform sampler2D aeMap;
+uniform float aeOn;
 uniform float contrast;
 uniform float saturation;
 uniform float temperature;
-uniform vec3 lift;
+uniform vec3 shadowTint;
+uniform vec3 highlightTint;
 uniform float vignette;
 uniform float speedVignette;
 uniform float speedDesaturate;
@@ -55,22 +59,30 @@ float grainHash(vec2 p) {
   return fract((p3.x + p3.y) * p3.z);
 }
 
+const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
+
 void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
-  vec3 c = inputColor.rgb * exposure;
+  // 노출 = 기본 노출 × 2^(눈 적응 보정). 보정은 GPU 자동 노출 패스가 1×1 텍스처(R = 스톱)에 적는다.
+  float ev = aeOn > 0.5 ? texture2D(aeMap, vec2(0.5)).r : 0.0;
+  vec3 c = max(inputColor.rgb, 0.0) * exposure * exp2(ev);
   c *= vec3(1.0 + temperature * 0.14, 1.0 + temperature * 0.02, 1.0 - temperature * 0.14);
+  // 필름 대비: 밝기의 로그(중간 회색 기준 스톱)에 기울기를 곱한다.
+  float y = max(dot(c, LUMA), 1e-7);
+  float stops = log2(y / 0.18) * contrast;
+  c *= 0.18 * exp2(stops) / y;
+  // 스플릿 톤: 그늘(−4스톱 쪽)은 shadowTint, 밝은 곳(+2.5스톱 쪽)은 highlightTint로 아주 살짝.
+  c *= mix(shadowTint, highlightTint, smoothstep(-4.0, 2.5, stops));
 #if TONE_MODE == 0
   c = acesFitted(c);
 #else
   c = agx(c);
 #endif
-  // 색 보정은 감마 공간에서(사람 눈 기준으로 고르게).
+  // 채도는 감마 공간에서(사람 눈 기준으로 고르게).
   vec3 g = pow(c, vec3(1.0 / 2.2));
-  g = (g - 0.5) * contrast + 0.5;
-  float l = dot(g, vec3(0.2126, 0.7152, 0.0722));
-  g = mix(vec3(l), g, saturation);
-  g += lift * (1.0 - clamp(g, 0.0, 1.0));
+  float l = dot(g, LUMA);
+  g = max(mix(vec3(l), g, saturation), 0.0);
   float r = length((uv - 0.5) * vec2(aspect, 1.0));
-  g = mix(g, vec3(dot(g, vec3(0.2126, 0.7152, 0.0722))), smoothstep(0.4, 0.95, r) * speedDesaturate * 0.5);
+  g = mix(g, vec3(dot(g, LUMA)), smoothstep(0.4, 0.95, r) * speedDesaturate * 0.5);
   g *= 1.0 - (vignette + 0.14 * speedVignette) * smoothstep(0.32 - 0.08 * speedVignette, 1.05 - 0.17 * speedVignette, r);
   g += (grainHash(uv * resolution + fract(time) * 1000.0) - 0.5) * grain;
   g += flash;
@@ -80,15 +92,18 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
 `;
 
 export class FinishEffect extends Effect {
-  constructor(mode: ToneMode = 'aces') {
+  constructor(mode: ToneMode = 'agx') {
     super('FinishEffect', fragmentShader, {
       defines: new Map([['TONE_MODE', String(TONE_MODES[mode])]]),
       uniforms: new Map<string, Uniform>([
         ['exposure', new Uniform(1)],
+        ['aeMap', new Uniform<Texture | null>(null)],
+        ['aeOn', new Uniform(0)],
         ['contrast', new Uniform(1)],
         ['saturation', new Uniform(1)],
         ['temperature', new Uniform(0)],
-        ['lift', new Uniform(new Vector3())],
+        ['shadowTint', new Uniform(new Vector3(1, 1, 1))],
+        ['highlightTint', new Uniform(new Vector3(1, 1, 1))],
         ['vignette', new Uniform(0.35)],
         ['speedVignette', new Uniform(0)],
         ['speedDesaturate', new Uniform(0)],
@@ -102,8 +117,19 @@ export class FinishEffect extends Effect {
     return this.uniforms.get(name)! as Uniform<T>;
   }
 
+  /** 기본 노출(눈 적응 보정은 aeMap에서 곱한다). */
   set exposure(v: number) {
     this.u<number>('exposure').value = v;
+  }
+
+  /** 눈 적응 보정 텍스처를 쓸지. */
+  set autoExposure(on: boolean) {
+    this.u<number>('aeOn').value = on ? 1 : 0;
+  }
+
+  /** 자동 노출 패스가 매 프레임 결과 텍스처를 넣는 유니폼. */
+  get aeMapUniform(): Uniform<Texture | null> {
+    return this.u<Texture | null>('aeMap');
   }
 
   set contrast(v: number) {
@@ -136,8 +162,14 @@ export class FinishEffect extends Effect {
     this.u<number>('grain').value = v;
   }
 
-  setLift(r: number, g: number, b: number): void {
-    this.u<Vector3>('lift').value.set(r, g, b);
+  /** 그늘 색조 배수(밝기 1로 맞춘 값을 준다). */
+  setShadowTint(r: number, g: number, b: number): void {
+    this.u<Vector3>('shadowTint').value.set(r, g, b);
+  }
+
+  /** 하이라이트 색조 배수(밝기 1로 맞춘 값을 준다). */
+  setHighlightTint(r: number, g: number, b: number): void {
+    this.u<Vector3>('highlightTint').value.set(r, g, b);
   }
 
   /** 화면 전체 번쩍임(번개·충돌). */

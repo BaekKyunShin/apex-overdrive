@@ -1,4 +1,5 @@
 import type { TimeOfDay, Weather } from '../app/launchParams';
+import type { AutoExposureSettings } from '../render/core/autoExposure';
 import skyMetaJson from './skyMeta.json';
 
 export type { TimeOfDay, Weather };
@@ -44,6 +45,21 @@ function luma(c: Rgb): number {
   return c[0] * 0.2126 + c[1] * 0.7152 + c[2] * 0.0722;
 }
 
+/** 색조 배수를 밝기 1로 맞춘다(스플릿 톤이 밝기를 바꾸지 않게). */
+function tint(r: number, g: number, b: number): Rgb {
+  const y = luma([r, g, b]);
+  return [r / y, g / y, b / y];
+}
+
+/** 자동 노출 시간 상수(초): 어두운 곳에 들어갈 때 / 밝은 곳으로 나올 때(90% 적응 ≈ 1.3초 / 0.7초). */
+export const AE_TAU_UP = 0.55;
+export const AE_TAU_DOWN = 0.3;
+
+/** 도시 바닥(아스팔트+보도)·외벽 평균 반사율, 눈 덮인 바닥. */
+const GROUND_ALBEDO: Rgb = [0.15, 0.145, 0.138];
+const FACADE_ALBEDO: Rgb = [0.27, 0.28, 0.3];
+const SNOW_ALBEDO: Rgb = [0.7, 0.72, 0.76];
+
 interface SkyChoice {
   sky: SkyKey;
   intensity: number;
@@ -64,14 +80,37 @@ interface TimePreset {
   hemiIntensity: number;
   fogColor: Rgb;
   fogDensity: number;
+  /** 기본 노출(자동 노출이 기준 밝기에서 쓰는 값). */
   exposure: number;
+  /** 반사맵(하늘+주변) 세기. 1 = 보이는 하늘과 같은 밝기(물리적으로 맞음). */
   envIntensity: number;
   bloomIntensity: number;
+  /** 블룸 문턱(기본 노출을 곱한 화면 기준 밝기, 눈 적응 보정은 빼고). 1 = 흰 종이. */
   bloomThreshold: number;
+  /** 블룸 번짐(0~1, 클수록 넓은 후광). */
+  bloomRadius: number;
+  /** 필름 대비: 로그 공간에서 중간 회색 기준 기울기(1 = 그대로). */
   contrast: number;
   saturation: number;
   /** +면 따뜻하게, −면 차갑게. */
   temperature: number;
+  /** 스플릿 톤: 그늘·하이라이트 색 배수(밝기 1 유지). */
+  shadowTint: Rgb;
+  highlightTint: Rgb;
+  /** 자동 노출: 기준 측광값(log2 휘도)·보정 정도·한계(스톱). */
+  aeRefLog2: number;
+  aeStrength: number;
+  aeMinEv: number;
+  aeMaxEv: number;
+  /** AO(접촉 그늘): 반경(m)·세기(거듭제곱)·깊이 차 감쇠(반경 배수). */
+  aoRadius: number;
+  aoIntensity: number;
+  aoFalloff: number;
+  /** 반사맵에 굽는 주변 반사율(외벽·바닥, 선형). 그늘을 채우는 되튐 빛의 양을 정한다. */
+  facadeAlbedo: Rgb;
+  groundAlbedo: Rgb;
+  /** 밤: 반사맵 바닥을 데우는 가로등 불빛(바닥 휘도). */
+  groundGlow: number;
   stars: number;
   streetLights: number;
   windowLights: number;
@@ -92,29 +131,48 @@ interface WeatherPreset {
   grip: number;
   snowCover: number;
   headlights: boolean;
+  /** 자동 노출 기준 보정(스톱): +면 밝은 장면을 밝게 둔다(눈밭에서 사진가가 +1 보정하듯). */
+  aeBias: number;
 }
 
 const TIMES: Record<TimeOfDay, TimePreset> = {
   day: {
-    clearSky: { sky: 'day', intensity: 1, tint: [1, 1, 1] },
+    // 하늘 사진은 해에 비해 밝게 저장돼 있어 낮춰 쓴다(수평면 햇빛:하늘빛 ≈ 4:1).
+    clearSky: { sky: 'day', intensity: 0.55, tint: [1, 1, 1] },
     sunElevationDeg: 48,
     sunAzimuthDeg: 150,
     sunColor: lin(0xfff1df),
-    sunIntensity: 3.3,
+    sunIntensity: 4.6,
     skyZenith: lin(0x2c6bd0),
     skyHorizon: lin(0xb2cfea),
+    // 반구광 = 반사맵이 못 담는 가까운 되튐(햇빛 받은 벽·노면에서 그늘로 튀는 따뜻한 빛).
     hemiSky: lin(0xb8d4f5),
-    hemiGround: lin(0x5c564c),
-    hemiIntensity: 0.55,
+    hemiGround: lin(0x8c7c68),
+    hemiIntensity: 0.35,
     fogColor: lin(0xb6cbe0),
     fogDensity: 0.0009,
     exposure: 1,
-    envIntensity: 0.6,
+    envIntensity: 1,
+    // 블룸은 광원·해 반사 둘레만(반경을 좁혀 화면 전체에 뿌연 막이 끼지 않게).
     bloomIntensity: 0.35,
-    bloomThreshold: 1.6,
-    contrast: 1.08,
-    saturation: 1.1,
+    bloomThreshold: 1.4,
+    bloomRadius: 0.6,
+    // AgX는 중간 톤 채도를 조금 빼므로 대비·채도로 되살린다(기존 ACES와 비슷한 채도, 그늘은 덜 뭉개짐).
+    contrast: 1.32,
+    saturation: 1.28,
     temperature: 0,
+    shadowTint: tint(0.97, 1, 1.04),
+    highlightTint: tint(1.03, 1, 0.96),
+    aeRefLog2: -3.4,
+    aeStrength: 0.7,
+    aeMinEv: -1,
+    aeMaxEv: 1.4,
+    aoRadius: 1.2,
+    aoIntensity: 1.7,
+    aoFalloff: 1,
+    facadeAlbedo: FACADE_ALBEDO,
+    groundAlbedo: GROUND_ALBEDO,
+    groundGlow: 0,
     stars: 0,
     streetLights: 0,
     windowLights: 0,
@@ -129,17 +187,31 @@ const TIMES: Record<TimeOfDay, TimePreset> = {
     skyZenith: lin(0x34488a),
     skyHorizon: lin(0xff9b58),
     hemiSky: lin(0x8c8fc4),
-    hemiGround: lin(0x4a3428),
-    hemiIntensity: 0.45,
+    hemiGround: lin(0x7a5a44),
+    hemiIntensity: 0.32,
     fogColor: lin(0xe0a27a),
     fogDensity: 0.0012,
-    exposure: 1.05,
-    envIntensity: 0.7,
-    bloomIntensity: 0.55,
-    bloomThreshold: 1.3,
-    contrast: 1.1,
-    saturation: 1.15,
-    temperature: 0.25,
+    exposure: 1.12,
+    envIntensity: 1,
+    bloomIntensity: 0.5,
+    bloomThreshold: 1.25,
+    bloomRadius: 0.65,
+    contrast: 1.32,
+    saturation: 1.45,
+    temperature: 0.35,
+    // 노을: 그늘은 하늘빛 청록, 햇빛은 주황(아주 살짝).
+    shadowTint: tint(0.95, 1, 1.06),
+    highlightTint: tint(1.07, 0.99, 0.93),
+    aeRefLog2: -4.2,
+    aeStrength: 0.7,
+    aeMinEv: -1,
+    aeMaxEv: 1.4,
+    aoRadius: 1.2,
+    aoIntensity: 1.8,
+    aoFalloff: 1,
+    facadeAlbedo: FACADE_ALBEDO,
+    groundAlbedo: GROUND_ALBEDO,
+    groundGlow: 0.004,
     stars: 0,
     streetLights: 0.6,
     windowLights: 0.3,
@@ -155,17 +227,32 @@ const TIMES: Record<TimeOfDay, TimePreset> = {
     skyZenith: lin(0x04060e),
     skyHorizon: lin(0x2c2333),
     hemiSky: lin(0x2a3552),
-    hemiGround: lin(0x15100c),
+    hemiGround: lin(0x2a1d14),
     hemiIntensity: 0.17,
     fogColor: lin(0x161520),
     fogDensity: 0.0009,
     exposure: 1.3,
-    envIntensity: 0.55,
-    bloomIntensity: 1,
-    bloomThreshold: 0.9,
-    contrast: 1.12,
-    saturation: 1.05,
-    temperature: -0.15,
+    envIntensity: 1,
+    // 밤: 가로등·조명탑·전조등·테일램프 둘레에 렌즈 번짐. 너무 넓으면 화면 전체가 뿌옇게 뜬다.
+    bloomIntensity: 0.85,
+    bloomThreshold: 1.3,
+    bloomRadius: 0.65,
+    contrast: 1.3,
+    saturation: 1.28,
+    temperature: -0.1,
+    // 밤: 그늘은 푸르게, 불빛은 따뜻하게.
+    shadowTint: tint(0.95, 1, 1.07),
+    highlightTint: tint(1.05, 1, 0.93),
+    aeRefLog2: -4.3,
+    aeStrength: 0.5,
+    aeMinEv: -0.6,
+    aeMaxEv: 0.8,
+    aoRadius: 1,
+    aoIntensity: 1.5,
+    aoFalloff: 1,
+    facadeAlbedo: FACADE_ALBEDO,
+    groundAlbedo: GROUND_ALBEDO,
+    groundGlow: 0.02,
     stars: 1,
     streetLights: 1,
     windowLights: 1,
@@ -174,10 +261,10 @@ const TIMES: Record<TimeOfDay, TimePreset> = {
 };
 
 const WEATHER: Record<Weather, WeatherPreset> = {
-  clear: { cloudCover: 0.32, fogMul: 1, sunMul: 1, overcast: 0, overcastLevel: 1, wetness: 0, precipitation: 'none', precipitationRate: 0, grip: 1, snowCover: 0, headlights: false },
-  rain: { cloudCover: 0.92, fogMul: 2.2, sunMul: 0.25, overcast: 0.8, overcastLevel: 0.55, wetness: 1, precipitation: 'rain', precipitationRate: 0.85, grip: 0.82, snowCover: 0, headlights: true },
-  fog: { cloudCover: 0.7, fogMul: 6, sunMul: 0.45, overcast: 0.7, overcastLevel: 0.8, wetness: 0.25, precipitation: 'none', precipitationRate: 0, grip: 1, snowCover: 0, headlights: true },
-  snow: { cloudCover: 0.85, fogMul: 2.8, sunMul: 0.35, overcast: 0.75, overcastLevel: 0.9, wetness: 0.3, precipitation: 'snow', precipitationRate: 0.7, grip: 0.68, snowCover: 0.85, headlights: true },
+  clear: { cloudCover: 0.32, fogMul: 1, sunMul: 1, overcast: 0, overcastLevel: 1, wetness: 0, precipitation: 'none', precipitationRate: 0, grip: 1, snowCover: 0, headlights: false, aeBias: 0 },
+  rain: { cloudCover: 0.92, fogMul: 2.2, sunMul: 0.25, overcast: 0.8, overcastLevel: 0.55, wetness: 1, precipitation: 'rain', precipitationRate: 0.85, grip: 0.82, snowCover: 0, headlights: true, aeBias: -0.5 },
+  fog: { cloudCover: 0.7, fogMul: 6, sunMul: 0.45, overcast: 0.7, overcastLevel: 0.8, wetness: 0.25, precipitation: 'none', precipitationRate: 0, grip: 1, snowCover: 0, headlights: true, aeBias: 0.1 },
+  snow: { cloudCover: 0.85, fogMul: 2.8, sunMul: 0.35, overcast: 0.75, overcastLevel: 0.9, wetness: 0.3, precipitation: 'snow', precipitationRate: 0.7, grip: 0.68, snowCover: 0.85, headlights: true, aeBias: 1 },
 };
 
 /** 흐림·눈 날씨의 하늘: 시간대별 밝기·색조. */
@@ -199,8 +286,12 @@ const SKY_BY_WEATHER: Partial<Record<Weather, Record<TimeOfDay, SkyChoice>>> = {
   },
 };
 
-export interface Conditions extends Omit<TimePreset, 'headlights' | 'clearSky'>, Omit<WeatherPreset, 'fogMul' | 'sunMul' | 'headlights' | 'overcastLevel'> {
+export interface Conditions
+  extends Omit<TimePreset, 'headlights' | 'clearSky' | 'aeRefLog2' | 'aeStrength' | 'aeMinEv' | 'aeMaxEv'>,
+    Omit<WeatherPreset, 'fogMul' | 'sunMul' | 'headlights' | 'overcastLevel' | 'aeBias'> {
   time: TimeOfDay;
+  /** 눈 적응(자동 노출) 설정. */
+  autoExposure: AutoExposureSettings;
   weather: Weather;
   headlights: boolean;
   lightning: boolean;
@@ -228,10 +319,21 @@ export function resolveConditions(time: TimeOfDay, weather: Weather): Conditions
   // 맑은 낮·노을은 사진 속 태양 고도를 그대로 써서 그림자와 하늘이 맞게 한다.
   const sunElevationDeg = weather === 'clear' && time !== 'night' ? meta.sun.elevationDeg : t.sunElevationDeg;
   const skyHorizon: Rgb = [0, 1, 2].map((i) => meta.horizon[i]! * choice.intensity * choice.tint[i]!) as Rgb;
-  const { clearSky: _clearSky, ...preset } = t;
+  const { clearSky: _clearSky, aeRefLog2, aeStrength, aeMinEv, aeMaxEv, ...preset } = t;
+  const { aeBias, ...weatherRest } = w;
+  // 젖은 바닥은 어둡고(빛을 거울처럼 튕겨 확산 반사가 준다), 눈 덮인 바닥은 아주 밝다.
+  const ground = scale(mix(t.groundAlbedo, SNOW_ALBEDO, w.snowCover * 0.85), 1 - 0.35 * w.wetness * (1 - w.snowCover));
+  const facade = scale(t.facadeAlbedo, (1 + 0.12 * w.snowCover) * (1 - 0.1 * w.wetness));
   return {
     ...preset,
-    ...w,
+    ...weatherRest,
+    autoExposure: { refLog2: aeRefLog2 + aeBias, strength: aeStrength, minEv: aeMinEv, maxEv: aeMaxEv, tauUp: AE_TAU_UP, tauDown: AE_TAU_DOWN },
+    groundAlbedo: ground,
+    facadeAlbedo: facade,
+    // 흐린 날은 빛이 모두 하늘에서 오므로 접촉 그늘이 더 또렷하다.
+    aoIntensity: t.aoIntensity * (1 + 0.15 * w.overcast),
+    // 비·안개 속 불빛은 공기 중 물방울에 번져 후광이 넓다.
+    bloomRadius: Math.min(0.92, t.bloomRadius + (weather === 'fog' ? 0.08 : weather === 'rain' ? 0.05 : 0)),
     sunElevationDeg,
     skyMap: choice.sky,
     skyIntensity: choice.intensity,
