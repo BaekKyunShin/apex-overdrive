@@ -194,6 +194,15 @@ export class Game {
       'C 카메라 · [ ] 차량 변경 · T 주행 보조 · 1 낮 2 노을 3 밤 · 4 맑음 5 비 6 안개 7 눈 · H 안내 숨기기';
     uiRoot.appendChild(help);
     this.helpEl = help;
+    // 처음 몇 초만 보여 주고 숨긴다(H로 다시 보기).
+    help.style.transition = 'opacity .6s';
+    window.setTimeout(() => {
+      if (!help.hidden) help.style.opacity = '0';
+      window.setTimeout(() => {
+        help.hidden = true;
+        help.style.opacity = '';
+      }, 700);
+    }, 9000);
     window.addEventListener('keydown', (e) => {
       if (e.code === 'KeyH' && this.helpEl) this.helpEl.hidden = !this.helpEl.hidden;
     });
