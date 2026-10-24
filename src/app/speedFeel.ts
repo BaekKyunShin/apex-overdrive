@@ -59,6 +59,14 @@ export interface SpeedFeelState {
   boostStarted: boolean;
 }
 
+/** URL ?comfort=0~1: 번짐·흔들림 계열 배수(멀미가 나면 낮춘다). 없거나 잘못되면 1. */
+export function comfortFromQuery(search: string): number {
+  const raw = new URLSearchParams(search).get('comfort');
+  if (raw === null || raw.trim() === '') return 1;
+  const v = Number(raw);
+  return Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 1;
+}
+
 function ramp(r: Ramp, speed: number): number {
   return smoothstep(r.from, r.to, speed) * r.max;
 }

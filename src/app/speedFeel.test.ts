@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { smoothstep } from '../core/math';
-import { SPEED_FEEL, SpeedFeel } from './speedFeel';
+import { comfortFromQuery, SPEED_FEEL, SpeedFeel } from './speedFeel';
 
 const KMH = 1 / 3.6;
 
@@ -134,5 +134,17 @@ describe('SpeedFeel 멀미 방지 배수', () => {
     const full = new SpeedFeel().update(1 / 60, 60, false).motionBlur;
     const half = new SpeedFeel(SPEED_FEEL, 0.5).update(1 / 60, 60, false).motionBlur;
     expect(half).toBeCloseTo(full * 0.5, 9);
+  });
+});
+
+describe('comfortFromQuery', () => {
+  it('?comfort=0~1을 읽고, 없거나 잘못되면 1, 범위 밖은 자른다', () => {
+    expect(comfortFromQuery('')).toBe(1);
+    expect(comfortFromQuery('?comfort=0')).toBe(0);
+    expect(comfortFromQuery('?quality=low&comfort=0.5')).toBe(0.5);
+    expect(comfortFromQuery('?comfort=7')).toBe(1);
+    expect(comfortFromQuery('?comfort=-2')).toBe(0);
+    expect(comfortFromQuery('?comfort=abc')).toBe(1);
+    expect(comfortFromQuery('?comfort=')).toBe(1);
   });
 });

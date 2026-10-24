@@ -17,6 +17,7 @@ import { qualitySettings, type QualitySettings } from '../render/core/quality';
 import { Environment } from '../render/env/environment';
 import { LampLights } from '../render/track/lampLights';
 import { Precipitation } from '../render/weather/precipitation';
+import { AirStreaks } from '../render/fx/airStreaks';
 import { CarFx } from '../render/fx/carFx';
 import { buildTrackScene, type TrackScene } from '../render/track/trackScene';
 import { AiDriver } from '../sim/ai/driver';
@@ -36,7 +37,7 @@ import { DebugOverlay } from './DebugOverlay';
 import { FixedStepper } from './fixedStep';
 import type { LaunchParams } from './launchParams';
 import { Rivals, rivalSpecs } from './Rivals';
-import { SpeedFeel } from './speedFeel';
+import { comfortFromQuery, SPEED_FEEL, SpeedFeel } from './speedFeel';
 import { openTuningPanel } from './TuningPanel';
 
 const STEP = 1 / 120;
@@ -75,6 +76,8 @@ export class Game {
   private readonly lampLights: LampLights;
   private readonly precipitation: Precipitation;
   private readonly fx: CarFx;
+  /** 고속에서 카메라 곁을 스치는 공기·먼지 줄무늬. */
+  private readonly air: AirStreaks;
   private vehicle!: Vehicle;
   private carView!: CarView;
   private carIndex: number;
@@ -121,8 +124,8 @@ export class Game {
   private assistLevel = 0;
   private cameraMode: CameraMode = 'chase';
   private shake = 0;
-  /** 속도감 세기(표는 speedFeel.ts). */
-  private readonly feel = new SpeedFeel();
+  /** 속도감 세기(표는 speedFeel.ts, ?comfort=0~1로 번짐·흔들림만 줄일 수 있음). */
+  private readonly feel = new SpeedFeel(SPEED_FEEL, comfortFromQuery(location.search));
   /** 모션 블러가 따로 계산할 차들(0번 = 플레이어). */
   private readonly blurBodies: Object3D[] = [];
   /** 가로등·벽 이음매·상대 차를 스칠 때 휙 소리(듣는 위치 = 카메라). */
@@ -156,6 +159,7 @@ export class Game {
     this.lampLights = new LampLights(this.scene, this.trackScene.lamps, this.quality.level === 'high' ? 4 : this.quality.level === 'medium' ? 3 : 2);
     this.precipitation = new Precipitation(this.scene, this.quality.maxParticles * 3);
     this.fx = new CarFx(this.scene, this.quality.maxParticles);
+    this.air = new AirStreaks(this.scene, Math.round(this.quality.maxParticles / 6));
     const found = CARS.findIndex((c) => c.id === params.car);
     this.carIndex = found >= 0 ? found : CARS.findIndex((c) => c.id === 'porsche-911-gt3-rs');
     this.time = params.timeOfDay ?? 'sunset';
@@ -196,6 +200,7 @@ export class Game {
     this.env.apply(this.conditions, this.pipeline, { bakeProps: this.trackScene.bakeProps });
     this.precipitation.apply(this.conditions);
     this.fx.apply(this.conditions);
+    this.air.apply(this.conditions);
     if (announce) this.flash(`${TIME_LABEL[this.time]} · ${WEATHER_LABEL[this.weather]}`);
   }
 
@@ -481,6 +486,7 @@ export class Game {
     this.far.update(dt, target);
     this.applyCamera(target);
     this.updatePassBy(dt);
+    this.air.update(dt, this.camera, feel.air);
     if (feel.boostStarted) this.audio?.boost();
 
     const root = this.carView.model.root;
