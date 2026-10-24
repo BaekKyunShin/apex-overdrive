@@ -9,6 +9,7 @@ import { KeyboardInput } from '../input/keyboard';
 import { DEFAULT_STEERING } from '../input/steeringFilter';
 import { ChaseCamera, DEFAULT_CHASE } from '../render/camera/chase';
 import { buildCar } from '../render/car/buildCar';
+import { modelFitFor, upgradeCarView } from '../render/car/carModels';
 import { CarView, type Pose } from '../render/car/carView';
 import { RenderPipeline } from '../render/core/pipeline';
 import { qualitySettings, type QualitySettings } from '../render/core/quality';
@@ -93,6 +94,7 @@ export class Game {
   private readonly rivalCount: number;
   private readonly timeScale: number;
   private readonly autopilot: boolean;
+  private readonly devModel: boolean;
   private autoDriver?: AiDriver;
   private readonly hudState: HudState = {
     speedKmh: 0, gear: 1, rpm: 0, idleRpm: 800, redlineRpm: 7000, electric: false, limiter: false, nitro: 1, nitroActive: false,
@@ -132,6 +134,7 @@ export class Game {
     // 배속이면 한 프레임에 더 많은 물리 스텝을 허용한다.
     this.stepper = new FixedStepper(STEP, 8 * this.timeScale);
     this.autopilot = params.autopilot;
+    this.devModel = params.devModel;
     this.trackScene = buildTrackScene(this.track, this.def, this.quality, params.seed ?? 7);
     this.scene.add(this.trackScene.group);
     this.lampLights = new LampLights(this.scene, this.trackScene.lamps, this.quality.level === 'high' ? 4 : this.quality.level === 'medium' ? 3 : 2);
@@ -206,6 +209,7 @@ export class Game {
     const model = buildCar(spec);
     this.scene.add(model.root);
     this.carView = new CarView(model);
+    void upgradeCarView(this.carView, this.scene, spec, modelFitFor(spec, this.devModel));
     this.savePrev();
     this.chase.snap(this.cameraTarget());
     this.far.snap(this.cameraTarget());
@@ -220,7 +224,7 @@ export class Game {
     const v = this.vehicle;
     v.placeAt(this.track, slots[mine]!.s, slots[mine]!.lateral);
     v.nitro = 1;
-    this.rivals.spawn(rivalSpecs(CARS[this.carIndex]!, this.rivalCount, this.raceSeed), slots.filter((_, i) => i !== mine), this.raceSeed, this.conditions.grip);
+    this.rivals.spawn(rivalSpecs(CARS[this.carIndex]!, this.rivalCount, this.raceSeed), slots.filter((_, i) => i !== mine), this.raceSeed, this.conditions.grip, this.devModel);
     this.allVehicles.length = 0;
     this.allVehicles.push(v, ...this.rivals.list.map((r) => r.vehicle));
     this.session = new RaceSession(

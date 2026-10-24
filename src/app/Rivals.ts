@@ -2,6 +2,7 @@ import type { Scene } from 'three';
 import { createRng } from '../core/rng';
 import { CARS } from '../data/cars';
 import { buildCar } from '../render/car/buildCar';
+import { modelFitFor, upgradeCarView } from '../render/car/carModels';
 import { CarView, type Pose } from '../render/car/carView';
 import { AiDriver } from '../sim/ai/driver';
 import type { RacingLine } from '../sim/ai/racingLine';
@@ -52,20 +53,23 @@ export class Rivals {
     this.line = line;
   }
 
-  spawn(specs: readonly CarSpec[], slots: readonly { s: number; lateral: number }[], seed: number, gripScale: number): void {
+  spawn(specs: readonly CarSpec[], slots: readonly { s: number; lateral: number }[], seed: number, gripScale: number, devModel = false): void {
     this.dispose();
     const rng = createRng(seed + 17);
     specs.forEach((spec, i) => {
       const slot = slots[i]!;
       const vehicle = new Vehicle(calibrate(spec));
       vehicle.placeAt(this.track, slot.s, slot.lateral);
-      const model = buildCar(spec, PAINTS[i % PAINTS.length]);
+      const paint = PAINTS[i % PAINTS.length];
+      const model = buildCar(spec, paint);
       this.scene.add(model.root);
       // 실력은 조금씩 다르게(0.9 ~ 0.99): 매번 같은 순서로 끝나지 않게.
       const pace = 0.9 + rng.next() * 0.09;
       const ai = new AiDriver(this.track, this.line, vehicle, { pace, seed: i, gripScale });
       const prev = { x: vehicle.x, y: vehicle.y, z: vehicle.z, yaw: vehicle.yaw };
-      this.list.push({ id: `ai${i}`, spec, vehicle, view: new CarView(model), prev, ai, input: emptyInput() });
+      const view = new CarView(model);
+      this.list.push({ id: `ai${i}`, spec, vehicle, view, prev, ai, input: emptyInput() });
+      void upgradeCarView(view, this.scene, spec, modelFitFor(spec, devModel), paint);
     });
   }
 

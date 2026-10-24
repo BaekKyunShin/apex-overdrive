@@ -22,6 +22,8 @@ export interface LaunchParams {
   autopilot: boolean;
   /** 시뮬레이션 배속(시험용, 1~8). */
   timeScale: number;
+  /** 모든 차를 개발 확인용 실사 모델로(배포 안 함). */
+  devModel: boolean;
 }
 
 function pickOne<T extends string>(value: string | null, allowed: readonly T[]): T | undefined {
@@ -55,5 +57,6 @@ export function parseLaunchParams(search: string): LaunchParams {
     screen: q.get('screen') ?? undefined,
     autopilot: flag(q, 'autopilot'),
     timeScale: intParam(q.get('timescale'), 1, 8) ?? 1,
+    devModel: flag(q, 'devmodel'),
   };
 }

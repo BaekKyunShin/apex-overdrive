@@ -7,7 +7,8 @@ import { resolveConditions, type TimeOfDay, type Weather } from '../src/data/con
 import { RenderPipeline } from '../src/render/core/pipeline';
 import { qualitySettings } from '../src/render/core/quality';
 import { buildCar, type CarModel } from '../src/render/car/buildCar';
-import { loadModelCar, type ModelFit } from '../src/render/car/modelCar';
+import { DEV_MODEL_FIT } from '../src/render/car/carModels';
+import { loadModelCar } from '../src/render/car/modelCar';
 import { Environment } from '../src/render/env/environment';
 
 /**
@@ -64,9 +65,6 @@ function applyMode(): void {
   }
 }
 
-/** 개발 확인용 실사 모델(배포 안 함): ?model=dev — 먼저 node scripts/assets/dev-model.mjs 실행 */
-const DEV_FIT: ModelFit = { url: '/dev-assets/ferrari.opt.glb', wheels: ['wheel_fl', 'wheel_fr', 'wheel_rl', 'wheel_rr'], paint: 'Body_Color', brake: 'Taillight', head: 'Projector' };
-
 function setCar(i: number): void {
   index = (i + CARS.length) % CARS.length;
   if (model) {
@@ -75,7 +73,7 @@ function setCar(i: number): void {
   }
   if (params.get('model') === 'dev') {
     model = undefined;
-    void loadModelCar(CARS[index]!, DEV_FIT, params.has('paint') ? parseInt(params.get('paint')!, 16) : undefined).then((m) => {
+    void loadModelCar(CARS[index]!, DEV_MODEL_FIT, params.has('paint') ? parseInt(params.get('paint')!, 16) : undefined).then((m) => {
       model = m;
       scene.add(m.root);
     });

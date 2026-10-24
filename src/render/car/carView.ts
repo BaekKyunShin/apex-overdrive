@@ -22,7 +22,8 @@ const drop = [0, 0, 0, 0];
 
 /** 시뮬레이션 상태를 모델 변환으로 옮긴다(이전·현재 스텝 사이 보간). */
 export class CarView {
-  readonly model: CarModel;
+  /** 직접 만든 차로 시작해 실사 모델이 오면 바뀐다. */
+  model: CarModel;
   /** 0~1: 헤드라이트(밤·악천후). */
   headlights = 0;
 

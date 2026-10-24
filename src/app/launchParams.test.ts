@@ -17,6 +17,7 @@ describe('parseLaunchParams', () => {
       screen: undefined,
       autopilot: false,
       timeScale: 1,
+      devModel: false,
     });
   });
 
@@ -51,5 +52,12 @@ describe('레이스 시험용 옵션', () => {
     expect(parseLaunchParams('?timescale=30').timeScale).toBe(8);
     expect(parseLaunchParams('').autopilot).toBe(false);
     expect(parseLaunchParams('').timeScale).toBe(1);
+  });
+});
+
+describe('개발용 실사 시험 모델', () => {
+  it('devmodel 플래그(기본 꺼짐)', () => {
+    expect(parseLaunchParams('?devmodel=1').devModel).toBe(true);
+    expect(parseLaunchParams('').devModel).toBe(false);
   });
 });
