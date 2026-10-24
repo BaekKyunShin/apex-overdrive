@@ -3,8 +3,38 @@ import type { CarSpec } from '../../sim/vehicle/types';
 import type { CarView } from './carView';
 import { loadModelCar, type ModelFit } from './modelCar';
 
-/** 실사 모델 목록(차 id → 맞춤 설정). Sketchfab에서 받아 public/assets/cars/에 넣으면 여기에 등록한다. */
-export const CAR_MODEL_FITS: Partial<Record<string, ModelFit>> = {};
+/**
+ * 받은 모델은 두 계열의 재질 이름 규칙을 쓴다.
+ * - 'Max' 계열: CarPaint(트림 제외)·LightGlass…Red·TireBlur
+ * - 'Reward' 계열: …Paint_Material·RED_GLASS·…3DWheel…(타이어+림 한 재질)
+ * 바퀴는 타이어(바퀴) 재질·노드 이름으로 자동으로 찾고, 앞뒤는 빨간 불빛 쪽을 뒤로 본다.
+ */
+const TIRE = 'tire|tyre|3dwheel|wheel1a_3d';
+const BRAKE = 'red_glass|light.*red|tail';
+
+function maxFamily(id: string, extra: Partial<ModelFit> = {}): ModelFit {
+  return { url: `${import.meta.env.BASE_URL}assets/cars/${id}.glb`, paint: 'carpaint(?!.*trim)', brake: BRAKE, head: 'light.*clear|headl', tire: TIRE, ...extra };
+}
+
+function rewardFamily(id: string, extra: Partial<ModelFit> = {}): ModelFit {
+  return { url: `${import.meta.env.BASE_URL}assets/cars/${id}.glb`, paint: 'paint_material', brake: BRAKE, head: '^$', tire: TIRE, ...extra };
+}
+
+/** 실사 모델 목록(차 id → 맞춤 설정). scripts/assets/cars.mjs로 받아 optimize-car.mjs로 줄여 public/assets/cars/에 둔다. */
+export const CAR_MODEL_FITS: Partial<Record<string, ModelFit>> = {
+  'mazda-rx7': maxFamily('mazda-rx7'),
+  'audi-r8-v10': maxFamily('audi-r8-v10'),
+  'mercedes-amg-gt-black-series': maxFamily('mercedes-amg-gt-black-series'),
+  'ford-mustang-gt500': rewardFamily('ford-mustang-gt500'),
+  'bmw-m4-csl': rewardFamily('bmw-m4-csl'),
+  'porsche-taycan-turbo-gt': rewardFamily('porsche-taycan-turbo-gt'),
+  'nissan-gtr-nismo': rewardFamily('nissan-gtr-nismo'),
+  'porsche-911-gt3-rs': rewardFamily('porsche-911-gt3-rs'),
+  'ferrari-812-competizione': rewardFamily('ferrari-812-competizione'),
+  'mclaren-720s': rewardFamily('mclaren-720s'),
+  'lamborghini-aventador-svj': rewardFamily('lamborghini-aventador-svj'),
+  'bugatti-chiron-super-sport': rewardFamily('bugatti-chiron-super-sport'),
+};
 
 /** 개발 확인용 실사 모델(three.js 예제 페라리 458, 배포 안 함). 먼저 node scripts/assets/dev-model.mjs */
 export const DEV_MODEL_FIT: ModelFit = {

@@ -7,7 +7,7 @@ import { resolveConditions, type TimeOfDay, type Weather } from '../src/data/con
 import { RenderPipeline } from '../src/render/core/pipeline';
 import { qualitySettings } from '../src/render/core/quality';
 import { buildCar, type CarModel } from '../src/render/car/buildCar';
-import { DEV_MODEL_FIT } from '../src/render/car/carModels';
+import { CAR_MODEL_FITS, DEV_MODEL_FIT } from '../src/render/car/carModels';
 import { loadModelCar } from '../src/render/car/modelCar';
 import { Environment } from '../src/render/env/environment';
 
@@ -71,9 +71,10 @@ function setCar(i: number): void {
     scene.remove(model.root);
     model.dispose();
   }
-  if (params.get('model') === 'dev') {
+  const fit = params.get('model') === 'dev' ? DEV_MODEL_FIT : params.get('model') === 'real' ? CAR_MODEL_FITS[CARS[index]!.id] : undefined;
+  if (fit) {
     model = undefined;
-    void loadModelCar(CARS[index]!, DEV_MODEL_FIT, params.has('paint') ? parseInt(params.get('paint')!, 16) : undefined).then((m) => {
+    void loadModelCar(CARS[index]!, fit, params.has('paint') ? parseInt(params.get('paint')!, 16) : undefined).then((m) => {
       model = m;
       scene.add(m.root);
     });

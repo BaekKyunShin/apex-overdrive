@@ -1,5 +1,113 @@
 [
   {
+    "key": "car-audi-r8-v10",
+    "title": "2019 Audi R8 V10 Performance Quattro",
+    "authors": [
+      "Ddiaz Design"
+    ],
+    "source": "https://sketchfab.com/3d-models/2019-audi-r8-v10-performance-quattro-a8bac7478ad74ef885d5812f56d40715",
+    "license": "CC Attribution-NonCommercial-ShareAlike"
+  },
+  {
+    "key": "car-bmw-m4-csl",
+    "title": "2022 BMW M4 CSL",
+    "authors": [
+      "Ddiaz Design"
+    ],
+    "source": "https://sketchfab.com/3d-models/2022-bmw-m4-csl-cbd90adb3b2c4af28da1ede516d55b79",
+    "license": "CC Attribution-NonCommercial-ShareAlike"
+  },
+  {
+    "key": "car-bugatti-chiron-super-sport",
+    "title": "2022 Bugatti Chiron Super Sport",
+    "authors": [
+      "Ddiaz Design"
+    ],
+    "source": "https://sketchfab.com/3d-models/2022-bugatti-chiron-super-sport-6a7520f6853f433eb200ed10fef96f94",
+    "license": "CC Attribution-NonCommercial-ShareAlike"
+  },
+  {
+    "key": "car-ferrari-812-competizione",
+    "title": "2023 Ferrari 812 Competizione",
+    "authors": [
+      "Ddiaz Design"
+    ],
+    "source": "https://sketchfab.com/3d-models/2023-ferrari-812-competizione-2a1c6415c50048e0abdca02067fae59d",
+    "license": "CC Attribution-NonCommercial-ShareAlike"
+  },
+  {
+    "key": "car-ford-mustang-gt500",
+    "title": "2020 Ford Mustang Shelby GT500",
+    "authors": [
+      "Ddiaz Design"
+    ],
+    "source": "https://sketchfab.com/3d-models/2020-ford-mustang-shelby-gt500-5e864cfc33294b34b7a43c96646bc9f4",
+    "license": "CC Attribution-NonCommercial-ShareAlike"
+  },
+  {
+    "key": "car-lamborghini-aventador-svj",
+    "title": "2019 Lamborghini Aventador SVJ",
+    "authors": [
+      "Ddiaz Design"
+    ],
+    "source": "https://sketchfab.com/3d-models/2019-lamborghini-aventador-svj-1910d24bbad34fdda0c4fe30f01b3cc1",
+    "license": "CC Attribution"
+  },
+  {
+    "key": "car-mazda-rx7",
+    "title": "2002 Mazda RX-7 Spirit R Type A (FD)",
+    "authors": [
+      "Ddiaz Design"
+    ],
+    "source": "https://sketchfab.com/3d-models/2002-mazda-rx-7-spirit-r-type-a-fd-60b2b5e9f5ce45cbb41832793d0e0e68",
+    "license": "CC Attribution-NonCommercial-ShareAlike"
+  },
+  {
+    "key": "car-mclaren-720s",
+    "title": "2017 McLaren 720S",
+    "authors": [
+      "Ddiaz Design"
+    ],
+    "source": "https://sketchfab.com/3d-models/2017-mclaren-720s-738727995dd7489086975659fe852637",
+    "license": "CC Attribution"
+  },
+  {
+    "key": "car-mercedes-amg-gt-black-series",
+    "title": "Mercedes-Benz AMG GT Black Series",
+    "authors": [
+      "Tiaan Pretorius"
+    ],
+    "source": "https://sketchfab.com/3d-models/mercedes-benz-amg-gt-black-series-a1c89ee2c731474dacc20701555915c5",
+    "license": "CC Attribution-NonCommercial"
+  },
+  {
+    "key": "car-nissan-gtr-nismo",
+    "title": "2024 Nissan GT-R Nismo",
+    "authors": [
+      "Ddiaz Design"
+    ],
+    "source": "https://sketchfab.com/3d-models/2024-nissan-gt-r-nismo-20a14338df064c06a3606bab6894adbc",
+    "license": "CC Attribution-NonCommercial-ShareAlike"
+  },
+  {
+    "key": "car-porsche-911-gt3-rs",
+    "title": "2023 Porsche 911 GT3 RS 2.7 Carrera Tribute 992",
+    "authors": [
+      "Ddiaz Design"
+    ],
+    "source": "https://sketchfab.com/3d-models/2023-porsche-911-gt3-rs-27-carrera-tribute-992-f17a982d5d8a4d97baef4b00b51a4e9a",
+    "license": "CC Attribution-NonCommercial-ShareAlike"
+  },
+  {
+    "key": "car-porsche-taycan-turbo-gt",
+    "title": "2025 Porsche Taycan Turbo GT Weissach Package",
+    "authors": [
+      "Ddiaz Design"
+    ],
+    "source": "https://sketchfab.com/3d-models/2025-porsche-taycan-turbo-gt-weissach-package-4e1abafe7cf5413587a421377624ba08",
+    "license": "CC Attribution-NonCommercial-ShareAlike"
+  },
+  {
     "key": "facade-Facade001",
     "title": "Facade001",
     "authors": [

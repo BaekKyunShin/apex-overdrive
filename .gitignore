@@ -18,3 +18,6 @@ e2e/output
 
 # 라이선스 확인 안 된 개발 확인용 모델(배포 안 함)
 public/dev-assets
+
+# Vite 의존성 캐시
+.vite-cache

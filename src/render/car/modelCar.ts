@@ -30,8 +30,10 @@ export interface ModelFit {
   url: string;
   /** 모델의 앞 방향. 없으면 앞·뒤 바퀴 위치로 알아낸다. */
   forward?: ForwardAxis;
-  /** 바퀴 노드 이름: 앞왼쪽, 앞오른쪽, 뒤왼쪽, 뒤오른쪽(차 기준). */
-  wheels: readonly [string, string, string, string];
+  /** 바퀴 노드 이름: 앞왼쪽, 앞오른쪽, 뒤왼쪽, 뒤오른쪽(차 기준). 없으면 타이어 재질로 자동으로 찾는다. */
+  wheels?: readonly [string, string, string, string];
+  /** 자동 찾기용 타이어 재질 이름(정규식). 기본 tire|tyre. */
+  tire?: string;
   paint?: string;
   brake?: string;
   head?: string;
@@ -138,12 +140,131 @@ function mergeByMaterial(group: Object3D): void {
   }
 }
 
-/** 바퀴 묶음의 실제 중심(지오메트리 경계상자 중심, 부모 좌표). */
-function centerIn(parent: Object3D, node: Object3D): Vector3 {
+
+interface WheelParts {
+  /** 굴러가는 부품(타이어·림·디스크). */
+  spin: Object3D[];
+  /** 조향만 따라가는 부품(캘리퍼). */
+  fixed: Object3D[];
+}
+
+function groupBox(parts: readonly Object3D[]): Box3 {
+  const box = new Box3();
+  for (const p of parts) box.expandByObject(p);
+  return box;
+}
+
+/** 부품 묶음의 경계상자 중심(parent 좌표). */
+function groupCenter(parent: Object3D, parts: readonly Object3D[]): Vector3 {
   parent.updateMatrixWorld(true);
-  const box = new Box3().setFromObject(node);
-  const c = box.getCenter(new Vector3());
-  return parent.worldToLocal(c);
+  return parent.worldToLocal(groupBox(parts).getCenter(new Vector3()));
+}
+
+function groupSize(parts: readonly Object3D[]): Vector3 {
+  return groupBox(parts).getSize(new Vector3());
+}
+
+function namedWheels(scene: Object3D, names: readonly string[], id: string): { wheels: WheelParts[]; forward?: ForwardAxis } {
+  const wheels = names.map((name) => {
+    const n = scene.getObjectByName(name);
+    if (!n) throw new Error(`${id}: 바퀴 노드 '${name}' 없음`);
+    return { spin: [n], fixed: [] };
+  });
+  // 이름 순서(앞왼·앞오·뒤왼·뒤오)로 앞 방향을 알 수 있다.
+  return { wheels, forward: frontFromNamed(scene, wheels) };
+}
+
+function frontFromNamed(scene: Object3D, w: WheelParts[]): ForwardAxis {
+  scene.updateMatrixWorld(true);
+  const c = w.map((x) => groupBox(x.spin).getCenter(new Vector3()));
+  const dx = (c[0]!.x + c[1]!.x - c[2]!.x - c[3]!.x) / 2;
+  const dz = (c[0]!.z + c[1]!.z - c[2]!.z - c[3]!.z) / 2;
+  return Math.abs(dz) >= Math.abs(dx) ? (dz > 0 ? '+z' : '-z') : dx > 0 ? '+x' : '-x';
+}
+
+/**
+ * 타이어 재질 메시 4개를 바퀴로 보고, 각 타이어 원통 안에 중심이 있는 부품을 그 바퀴에 묶는다.
+ * 캘리퍼(재질 이름 calip)는 돌지 않는 부품으로 따로 둔다. 앞뒤는 불빛 재질(빨강 = 뒤)로 정한다.
+ */
+function autoWheels(holder: Object3D, scene: Object3D, tireRe: RegExp, id: string): { wheels: WheelParts[]; forward?: ForwardAxis } {
+  holder.updateMatrixWorld(true);
+  const meshes: Mesh[] = [];
+  scene.traverse((o) => {
+    if ((o as Mesh).isMesh) meshes.push(o as Mesh);
+  });
+  const matName = (m: Mesh) => (Array.isArray(m.material) ? m.material.map((x) => x.name).join(' ') : m.material.name);
+  // 재질 이름이나 노드 이름(부모 2단계까지)에 타이어·바퀴 표시가 있으면 바퀴 부품으로 본다.
+  const nodeName = (m: Object3D) => `${m.name} ${m.parent?.name ?? ''} ${m.parent?.parent?.name ?? ''}`;
+  const tires = meshes.filter((m) => tireRe.test(matName(m)) || tireRe.test(nodeName(m)));
+  if (tires.length < 4) throw new Error(`${id}: 타이어 메시를 4개 못 찾음(${tires.length})`);
+  // 타이어가 여럿으로 쪼개져 있으면 위치로 4묶음으로 모은다.
+  const boxes = tires.map((t) => new Box3().setFromObject(t));
+  const centers = boxes.map((b) => b.getCenter(new Vector3()));
+  const all = new Box3();
+  for (const b of boxes) all.union(b);
+  const mid = all.getCenter(new Vector3());
+  const sizeAll = all.getSize(new Vector3());
+  const longIsZ = sizeAll.z >= sizeAll.x;
+  const groups = new Map<string, number[]>();
+  centers.forEach((c, i) => {
+    const key = `${(longIsZ ? c.z : c.x) > (longIsZ ? mid.z : mid.x) ? 'a' : 'b'}${(longIsZ ? c.x : c.z) > (longIsZ ? mid.x : mid.z) ? 'l' : 'r'}`;
+    const g = groups.get(key) ?? [];
+    g.push(i);
+    groups.set(key, g);
+  });
+  if (groups.size !== 4) throw new Error(`${id}: 바퀴 4개로 나누지 못함`);
+  const wheels: WheelParts[] = [];
+  for (const idx of groups.values()) {
+    const box = new Box3();
+    for (const i of idx) box.union(boxes[i]!);
+    const c = box.getCenter(new Vector3());
+    const size = box.getSize(new Vector3());
+    const across = longIsZ ? 'x' : 'z';
+    const r = Math.max(size.y, longIsZ ? size.z : size.x) / 2;
+    const halfW = size[across] / 2;
+    const spin: Object3D[] = idx.map((i) => tires[i]!);
+    const fixed: Object3D[] = [];
+    for (const m of meshes) {
+      if (spin.includes(m)) continue;
+      const b = new Box3().setFromObject(m);
+      const mc = b.getCenter(new Vector3());
+      const ms = b.getSize(new Vector3());
+      const along = longIsZ ? mc.z - c.z : mc.x - c.x;
+      const radial = Math.hypot(mc.y - c.y, along);
+      const lateral = Math.abs(mc[across] - c[across]);
+      if (radial > r * 0.9 || lateral > halfW + r * 0.35 || Math.max(ms.y, longIsZ ? ms.z : ms.x) > r * 2.2) continue;
+      (/calip/i.test(matName(m)) ? fixed : spin).push(m);
+    }
+    wheels.push({ spin, fixed });
+  }
+  // 앞뒤: 빨간 불빛 재질이 모인 쪽이 뒤
+  let forward: ForwardAxis | undefined;
+  const red = meshes.filter((m) => /red|tail|brake/i.test(matName(m)) && /light|lamp|glass/i.test(matName(m)));
+  if (red.length) {
+    const rc = groupBox(red).getCenter(new Vector3());
+    const towardRear = longIsZ ? rc.z - mid.z : rc.x - mid.x;
+    forward = longIsZ ? (towardRear > 0 ? '-z' : '+z') : towardRear > 0 ? '-x' : '+x';
+  }
+  return { wheels, forward };
+}
+
+/** 앞 방향 단서가 없으면 바퀴 배치의 긴 축을 앞으로 본다(앞뒤는 알 수 없으니 +쪽). */
+function frontFromWheels(holder: Object3D, wheels: WheelParts[]): ForwardAxis {
+  const box = new Box3();
+  for (const w of wheels) box.union(groupBox(w.spin));
+  const s = box.getSize(new Vector3());
+  void holder;
+  return s.z >= s.x ? '+z' : '+x';
+}
+
+/** 회전을 마친 holder 좌표에서 앞왼쪽·앞오른쪽·뒤왼쪽·뒤오른쪽 순서로 정렬(+Z 앞, +X 왼쪽). */
+function orderWheels(holder: Object3D, wheels: WheelParts[]): WheelParts[] {
+  holder.updateMatrixWorld(true);
+  const withC = wheels.map((w) => ({ w, c: groupCenter(holder, w.spin) }));
+  withC.sort((a, b) => b.c.z - a.c.z);
+  const fronts = withC.slice(0, 2).sort((a, b) => b.c.x - a.c.x);
+  const rears = withC.slice(2).sort((a, b) => b.c.x - a.c.x);
+  return [...fronts, ...rears].map((x) => x.w);
 }
 
 /**
@@ -160,26 +281,18 @@ export async function loadModelCar(car: CarSpec, fit: ModelFit, paint?: number):
   const holder = new Group();
   holder.add(scene);
   holder.updateMatrixWorld(true);
-  const named = fit.wheels.map((name) => {
-    const n = scene.getObjectByName(name);
-    if (!n) throw new Error(`${car.id}: 바퀴 노드 '${name}' 없음`);
-    return n;
-  });
+  // 바퀴 찾기: 이름이 주어지면 그 노드, 아니면 타이어 재질 메시 4개와 그 원통 안의 부품(림·디스크·캘리퍼)
+  const rig = fit.wheels ? namedWheels(scene, fit.wheels, car.id) : autoWheels(holder, scene, fit.tire ? new RegExp(fit.tire, 'i') : /tire|tyre/i, car.id);
   let forward = fit.forward;
-  if (!forward) {
-    // 뒷바퀴 → 앞바퀴 방향이 차의 앞
-    const c = named.map((n) => centerIn(holder, n));
-    const dx = (c[0]!.x + c[1]!.x - c[2]!.x - c[3]!.x) / 2;
-    const dz = (c[0]!.z + c[1]!.z - c[2]!.z - c[3]!.z) / 2;
-    forward = Math.abs(dz) >= Math.abs(dx) ? (dz > 0 ? '+z' : '-z') : dx > 0 ? '+x' : '-x';
-  }
+  if (!forward) forward = rig.forward ?? frontFromWheels(holder, rig.wheels);
   holder.rotation.y = forwardYaw(forward);
   holder.updateMatrixWorld(true);
+  // 회전 뒤 좌표로 앞왼쪽·앞오른쪽·뒤왼쪽·뒤오른쪽 순서를 다시 정한다(+Z 앞, +X 왼쪽).
+  const ordered = orderWheels(holder, rig.wheels);
 
   // 회전 뒤 경계상자와 축 위치로 크기·위치 맞추기
   const box = new Box3().setFromObject(holder);
-  const wheelNodes = named;
-  const wheelCenters = wheelNodes.map((n) => centerIn(holder, n));
+  const wheelCenters = ordered.map((w) => groupCenter(holder, w.spin));
   const front = (wheelCenters[0]!.z + wheelCenters[1]!.z) / 2;
   const rear = (wheelCenters[2]!.z + wheelCenters[3]!.z) / 2;
   const f = bodyFrame(car, bodySpecFor(car));
@@ -193,19 +306,24 @@ export async function loadModelCar(car: CarSpec, fit: ModelFit, paint?: number):
   body.add(holder);
   body.updateMatrixWorld(true);
 
-  // 바퀴: 차체(롤·피치) 밖의 피벗에 매단다 → 회전(x)·조향(y)·서스펜션(높이)
+  // 바퀴: 차체(롤·피치) 밖에 조향 피벗(y) → 그 안에 회전 피벗(x). 캘리퍼는 돌지 않게 조향 피벗에 바로 붙인다.
   const pivots: Group[] = [];
+  const spinners: Group[] = [];
   const placements: WheelPlacement[] = [];
   root.updateMatrixWorld(true);
-  wheelNodes.forEach((node, i) => {
-    const c = centerIn(root, node);
-    const pivot = new Group();
-    pivot.position.copy(c);
-    root.add(pivot);
+  ordered.forEach((w, i) => {
+    const c = groupCenter(root, w.spin);
+    const steer = new Group();
+    steer.position.copy(c);
+    root.add(steer);
+    const spin = new Group();
+    steer.add(spin);
     root.updateMatrixWorld(true);
-    pivot.attach(node);
-    pivots.push(pivot);
-    const size = new Box3().setFromObject(node).getSize(new Vector3());
+    for (const part of w.spin) spin.attach(part);
+    for (const part of w.fixed) steer.attach(part);
+    pivots.push(steer);
+    spinners.push(spin);
+    const size = groupSize(w.spin);
     placements.push({ x: c.x, y: c.y, z: c.z, radius: Math.max(size.y, size.z) / 2, width: size.x, front: i < 2 });
   });
   const baseY = pivots.map((p) => p.position.y);
@@ -236,7 +354,7 @@ export async function loadModelCar(car: CarSpec, fit: ModelFit, paint?: number):
       replaced.set(m, p);
     }
     const phys = m as MeshPhysicalMaterial;
-    if (phys.transmission > 0 || /glass|window/i.test(m.name)) {
+    if (phys.transmission > 0 || (/window|windshield/i.test(m.name) && !/surround|frame/i.test(m.name))) {
       // 투과(굴절) 재질은 화면을 한 번 더 그려 무거우므로 반투명 반사 유리로 바꾼다.
       phys.transmission = 0;
       phys.transparent = true;
@@ -256,7 +374,7 @@ export async function loadModelCar(car: CarSpec, fit: ModelFit, paint?: number):
   forEachMaterial(root, (m) => materials.add(m));
   // 차체(바퀴 뺀 나머지)와 바퀴마다 같은 재질끼리 합쳐 그리기 횟수를 줄인다.
   mergeByMaterial(holder);
-  for (const p of pivots) mergeByMaterial(p);
+  for (const p of spinners) mergeByMaterial(p);
   materials.clear();
   forEachMaterial(root, (m) => materials.add(m));
   for (const m of brakeMats) m.emissive?.set(0xff1a1a);
@@ -285,8 +403,9 @@ export async function loadModelCar(car: CarSpec, fit: ModelFit, paint?: number):
     updateWheels(spin, steer, drop) {
       for (let i = 0; i < 4; i++) {
         const p = pivots[i]!;
-        p.rotation.set(spin[i]!, steer[i]!, 0, 'YXZ');
+        p.rotation.y = steer[i]!;
         p.position.y = baseY[i]! + drop[i]!;
+        spinners[i]!.rotation.x = spin[i]!;
       }
     },
     setLights(l: BodyLights) {

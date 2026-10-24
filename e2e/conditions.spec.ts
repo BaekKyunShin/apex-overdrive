@@ -3,8 +3,8 @@ import { expect, test, type Page } from '@playwright/test';
 const TIMES = ['day', 'sunset', 'night'] as const;
 const WEATHERS = ['clear', 'rain', 'fog', 'snow'] as const;
 
-/** 성능 예산(높음 품질, 도심 서킷 출발선 기준). */
-const BUDGET = { calls: 160, triangles: 1_500_000 };
+/** 성능 예산(높음 품질, 도심 서킷 출발선, 실사 차 8대 기준). */
+const BUDGET = { calls: 650, triangles: 3_000_000 };
 
 async function open(page: Page, query: string): Promise<string[]> {
   const errors: string[] = [];
