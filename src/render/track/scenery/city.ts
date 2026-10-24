@@ -105,8 +105,6 @@ export function buildCityScenery(track: Track, def: TrackDef, quality: QualitySe
   const water = buildWater(minX - 4000, minZ - 6000, maxX + 4000, seaMaxZ + 40, -1.2);
   materials.push(water.material as Material);
   add(water, false, true);
-  const concrete = new MeshStandardMaterial({ color: 0x8e9196, roughness: 0.9 });
-  materials.push(concrete);
   {
     const pos: number[] = [];
     const idx: number[] = [];
