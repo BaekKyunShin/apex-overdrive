@@ -97,6 +97,94 @@ describe('ChaseCamera 거리 유지', () => {
   });
 });
 
+describe('드리프트 카메라', () => {
+  const DEG = Math.PI / 180;
+  const V = 25;
+  /** 차는 +Z(yaw 0)를 보는데 진행 방향은 오른쪽으로 slipDeg만큼 틀어진 왼쪽 드리프트(z는 진행 거리). */
+  const sliding = (slipDeg: number, z = 0): CameraTarget => {
+    const vel = -slipDeg * DEG;
+    return target({ z, speed: V, vx: Math.sin(vel) * V, vz: Math.cos(vel) * V });
+  };
+  /** 화면이 바라보는 방향(카메라 → 바라보는 점). */
+  const viewYaw = (cam: ChaseCamera): number => Math.atan2(cam.look.x - cam.position.x, cam.look.z - cam.position.z);
+  /** 카메라가 차 뒤에서 옆으로 돌아간 각(0 = 바로 뒤, 클수록 옆면이 보인다). */
+  const around = (cam: ChaseCamera, t: CameraTarget): number => Math.atan2(cam.position.x - t.x, t.z - cam.position.z);
+  const NO_SWING = { ...DEFAULT_CHASE, driftVelocityBlend: DEFAULT_CHASE.velocityBlend, driftSide: 0, driftPull: 0 };
+
+  function settled(slipDeg: number, cfg = DEFAULT_CHASE, seconds = 3): { cam: ChaseCamera; t: CameraTarget } {
+    const cam = new ChaseCamera(cfg);
+    const t = sliding(slipDeg);
+    cam.snap(t);
+    settle(cam, t, seconds);
+    return { cam, t };
+  }
+
+  it('미끄럼각이 클수록 화면이 진행 방향을 더 따른다', () => {
+    const follow = (slipDeg: number): number => viewYaw(settled(slipDeg).cam) / (-slipDeg * DEG);
+    expect(follow(20)).toBeGreaterThan(follow(10) + 0.1);
+    expect(follow(35)).toBeGreaterThan(follow(20));
+    expect(follow(35)).toBeGreaterThan(0.75);
+  });
+
+  it('드리프트 중에는 카메라가 바깥으로 돌아 차 옆면이 더 보인다', () => {
+    const swing = settled(30);
+    const plain = settled(30, NO_SWING);
+    expect(around(swing.cam, swing.t)).toBeGreaterThan(around(plain.cam, plain.t) + 10 * DEG);
+  });
+
+  it('스핀처럼 미끄럼각이 아주 커져도 드리프트 카메라가 더 휘둘리지 않는다', () => {
+    const extra = (slipDeg: number): number => {
+      const swing = settled(slipDeg);
+      const plain = settled(slipDeg, NO_SWING);
+      return Math.hypot(swing.cam.position.x - plain.cam.position.x, swing.cam.position.z - plain.cam.position.z);
+    };
+    const drift = extra(40);
+    expect(drift).toBeGreaterThan(1);
+    for (const slipDeg of [60, 120, 170]) expect(extra(slipDeg), `${slipDeg}°`).toBeLessThan(drift + 0.3);
+  });
+
+  it('작은 미끄럼(8° 미만)에서는 평소 카메라와 똑같다', () => {
+    const swing = settled(6);
+    const plain = settled(6, NO_SWING);
+    expect(swing.cam.position.x).toBeCloseTo(plain.cam.position.x, 9);
+    expect(swing.cam.position.z).toBeCloseTo(plain.cam.position.z, 9);
+    expect(viewYaw(swing.cam)).toBeCloseTo(viewYaw(plain.cam), 9);
+  });
+
+  it('미끄럼이 사라지면 부드럽게 평소 자리로 돌아온다', () => {
+    const cam = new ChaseCamera(DEFAULT_CHASE);
+    const calm = new ChaseCamera(DEFAULT_CHASE);
+    cam.snap(sliding(30));
+    settle(cam, sliding(30), 2);
+    // 한 프레임 만에 튀지 않는다.
+    const before = { ...cam.position };
+    cam.update(1 / 120, sliding(0));
+    expect(Math.hypot(cam.position.x - before.x, cam.position.z - before.z)).toBeLessThan(0.1);
+    settle(cam, sliding(0), 3);
+    calm.snap(sliding(0));
+    settle(calm, sliding(0), 3);
+    expect(cam.position.x).toBeCloseTo(calm.position.x, 2);
+    expect(cam.position.z).toBeCloseTo(calm.position.z, 2);
+  });
+
+  it('드리프트로 들어가고 나오는 움직임이 프레임 속도와 무관하다', () => {
+    const run = (dt: number): { x: number; z: number } => {
+      const cam = new ChaseCamera(DEFAULT_CHASE);
+      cam.snap(sliding(0));
+      let z = 0;
+      for (let t = 0; t < 1.5; t += dt) {
+        z += V * dt;
+        cam.update(dt, sliding(t < 0.9 ? 32 : 0, z));
+      }
+      return { x: cam.position.x, z: cam.position.z - z };
+    };
+    const slow = run(1 / 30);
+    const fast = run(1 / 240);
+    expect(slow.x).toBeCloseTo(fast.x, 1);
+    expect(slow.z).toBeCloseTo(fast.z, 1);
+  });
+});
+
 describe('상용 레이싱 게임 같은 속도감', () => {
   it('시속 250km에서는 정지 때보다 시야각이 25° 이상 넓다', () => {
     const cam = new ChaseCamera(DEFAULT_CHASE);

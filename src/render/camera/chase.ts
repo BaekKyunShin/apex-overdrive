@@ -24,6 +24,19 @@ export interface ChaseConfig {
   shakeAmount: number;
   /** 종가속 1m/s²당 뒤로 밀리는 거리(m, 최대 ±1.2). */
   accelPull: number;
+  /** 드리프트가 다 걸렸을 때 진행 방향을 따르는 비율(평소 velocityBlend보다 크다). */
+  driftVelocityBlend: number;
+  /** 드리프트 때 미끄럼각 1rad당 차 옆면이 보이는 쪽으로 도는 거리(m). */
+  driftSide: number;
+  /** 드리프트가 다 걸렸을 때 더 물러나는 거리(m). 옆으로 선 차를 화면에 담는다. */
+  driftPull: number;
+  /** 이 미끄럼각(rad)부터 드리프트 카메라가 걸리기 시작해 driftSlipFull에서 다 걸린다. */
+  driftSlipMin: number;
+  driftSlipFull: number;
+  /** 드리프트 카메라의 추가 움직임은 이 미끄럼각(rad)에서 멈춘다(스핀 때 휘둘리지 않게). */
+  driftSlipMax: number;
+  /** 드리프트 카메라로 들어가고 나오는 빠르기(1/s). */
+  driftLambda: number;
 }
 
 /**
@@ -48,6 +61,13 @@ export const DEFAULT_CHASE: ChaseConfig = {
   rollPerG: 0.032,
   shakeAmount: 0.06,
   accelPull: 0.12,
+  driftVelocityBlend: 0.82,
+  driftSide: 2.4,
+  driftPull: 0.6,
+  driftSlipMin: 8 * (Math.PI / 180),
+  driftSlipFull: 26 * (Math.PI / 180),
+  driftSlipMax: 40 * (Math.PI / 180),
+  driftLambda: 3,
 };
 
 export interface CameraTarget {
@@ -83,6 +103,9 @@ export class ChaseCamera {
   private nitroBlend = 0;
   private latG = 0;
   private pull = 0;
+  /** 드리프트 카메라가 걸린 정도(0~1)와 감쇠한 미끄럼각(rad, 왼쪽 드리프트면 음수). */
+  private drift = 0;
+  private slip = 0;
   /** 차 기준 카메라 오프셋(감쇠 대상). 절대 위치를 감쇠하면 속도만큼 지연이 쌓인다. */
   private readonly offset = { x: 0, z: 0 };
   private time = 0;
@@ -93,15 +116,26 @@ export class ChaseCamera {
     this.fov = cfg.fovBase;
   }
 
+  /** 차 방향에서 진행 방향까지의 각(rad). 느리거나 후진이면 0. */
+  private slipOf(t: CameraTarget): number {
+    if (Math.abs(t.speed) < 3 || t.speed < 0) return 0;
+    return angleDelta(t.yaw, Math.atan2(t.vx, t.vz));
+  }
+
   private goalYaw(t: CameraTarget): number {
     const sp = Math.abs(t.speed);
     if (sp < 3 || t.speed < 0) return t.yaw;
-    const velYaw = Math.atan2(t.vx, t.vz);
-    return t.yaw + angleDelta(t.yaw, velYaw) * this.cfg.velocityBlend * smoothstep(3, 15, sp);
+    // 드리프트가 걸릴수록 차 방향보다 진행 방향을 더 따른다(더 따르는 몫은 driftSlipMax까지만).
+    const cfg = this.cfg;
+    const slip = this.slipOf(t);
+    const extra = clamp(slip, -cfg.driftSlipMax, cfg.driftSlipMax) * (cfg.driftVelocityBlend - cfg.velocityBlend) * this.drift;
+    return t.yaw + (slip * cfg.velocityBlend + extra) * smoothstep(3, 15, sp);
   }
 
   /** 보간 없이 즉시 제자리로(레이스 시작·리셋). */
   snap(t: CameraTarget): void {
+    this.drift = 0;
+    this.slip = 0;
     this.camYaw = this.goalYaw(t);
     this.latG = 0;
     this.roll = 0;
@@ -121,6 +155,11 @@ export class ChaseCamera {
     const cfg = this.cfg;
     this.time += dt;
     const sp = Math.abs(t.speed);
+    // 드리프트 카메라: 미끄럼각이 driftSlipMin을 넘으면 서서히 걸리고, 미끄럼이 사라지면 서서히 풀린다.
+    const slip = this.slipOf(t);
+    const want = smoothstep(cfg.driftSlipMin, cfg.driftSlipFull, Math.abs(slip)) * smoothstep(5, 12, sp);
+    this.drift = damp(this.drift, want, cfg.driftLambda, dt);
+    this.slip = damp(this.slip, clamp(slip, -cfg.driftSlipMax, cfg.driftSlipMax), cfg.driftLambda, dt);
     this.camYaw += angleDelta(this.camYaw, this.goalYaw(t)) * (1 - Math.exp(-cfg.yawLambda * dt));
     const fx = Math.sin(this.camYaw);
     const fz = Math.cos(this.camYaw);
@@ -129,8 +168,9 @@ export class ChaseCamera {
     this.latG = damp(this.latG, t.accelLat / 9.81, 5, dt);
 
     this.pull = damp(this.pull, clamp((t.accelLong ?? 0) * cfg.accelPull, -1.2, 1.2), 3, dt);
-    const dist = cfg.distance + cfg.distancePerSpeed * sp + this.pull;
-    const side = -this.latG * cfg.lateralShift;
+    const dist = cfg.distance + cfg.distancePerSpeed * sp + this.pull + cfg.driftPull * this.drift;
+    // 드리프트 중에는 차가 도는 쪽으로 돌아 옆면이 더 보이게 한다(왼쪽 드리프트 → 왼쪽).
+    const side = -this.latG * cfg.lateralShift - this.slip * cfg.driftSide * this.drift;
     this.offset.x = damp(this.offset.x, -fx * dist + lx * side, cfg.posLambda, dt);
     this.offset.z = damp(this.offset.z, -fz * dist + lz * side, cfg.posLambda, dt);
     this.position.x = t.x + this.offset.x;

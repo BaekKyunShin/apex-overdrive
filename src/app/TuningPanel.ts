@@ -1,6 +1,7 @@
 import type { ChaseConfig } from '../render/camera/chase';
 import type { SteeringConfig } from '../input/steeringFilter';
 import type { VehicleParams } from '../sim/vehicle/types';
+import { BRAKE_DRIFT, DRIFT_HOLD } from '../sim/vehicle/vehicle';
 
 /** 개발용 실시간 튜닝 패널(F4). lil-gui는 개발 빌드에서만 불러온다. */
 export async function openTuningPanel(target: { params: () => VehicleParams; steering: SteeringConfig; chase: ChaseConfig }): Promise<() => void> {
@@ -26,5 +27,17 @@ export async function openTuningPanel(target: { params: () => VehicleParams; ste
   cam.add(target.chase, 'fovMax', 50, 100, 1);
   cam.add(target.chase, 'velocityBlend', 0, 1, 0.01);
   cam.add(target.chase, 'lateralShift', 0, 1.5, 0.01);
+  cam.add(target.chase, 'driftVelocityBlend', 0, 1.2, 0.01);
+  cam.add(target.chase, 'driftSide', 0, 6, 0.1);
+  cam.add(target.chase, 'driftPull', 0, 2, 0.05);
+  const drift = gui.addFolder('Drift (브레이크 탭·각 유지)');
+  drift.add(BRAKE_DRIFT, 'tapMax', 0.1, 0.6, 0.01).name('tap max (s)');
+  drift.add(BRAKE_DRIFT, 'minSteer', 0.2, 1, 0.05);
+  drift.add(BRAKE_DRIFT, 'rearGrip', 0.2, 1, 0.01).name('kick rear grip');
+  drift.add(BRAKE_DRIFT, 'yawAccel', 0, 6, 0.1).name('kick yaw');
+  drift.add(DRIFT_HOLD, 'angle', 0.2, 0.8, 0.01).name('hold angle (rad)');
+  drift.add(DRIFT_HOLD, 'kp', 0, 30, 0.5).name('hold kp');
+  drift.add(DRIFT_HOLD, 'kd', 0, 8, 0.1).name('hold kd');
+  drift.add(DRIFT_HOLD, 'push', 0, 8, 0.1).name('speed push');
   return () => gui.destroy();
 }
