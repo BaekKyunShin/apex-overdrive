@@ -28,6 +28,8 @@ import type { QualitySettings } from '../../core/quality';
 import { buildTerrainGeometry, buildWater, createPavementMaterial } from '../terrain';
 import { buildingInstances, createBuildingMaterial } from './buildingMaterial';
 import { planCity, type CityPlan, type LampSpot } from './cityPlan';
+import { planStreetProps } from './propsPlan';
+import { buildStreetProps } from './streetProps';
 
 export interface Scenery {
   group: Group;
@@ -162,6 +164,10 @@ export function buildCityScenery(track: Track, def: TrackDef, quality: QualitySe
     geometries.push(m.geometry);
     return m;
   };
+
+  // 보도 소품: 신호등·보도 가로등·벤치·화분·소화전·볼라드·휴지통·표지판(배치 메시 2개 + 밤 불빛 웅덩이).
+  const streetProps = buildStreetProps(planStreetProps(track, def, plan, CITY_OVERPASS, seed, quality.sceneryDensity));
+  group.add(streetProps.group);
 
   // 지면: 도로 높이를 따르는 격자. 도로·런오프 아래는 0.45m 더 낮춰 겹침을 피한다.
   const { minX, maxX, minZ, maxZ } = plan.bounds;
@@ -386,12 +392,14 @@ export function buildCityScenery(track: Track, def: TrackDef, quality: QualitySe
     lamps: plan.lamps,
     plan,
     applyConditions(c: Conditions) {
+      streetProps.applyConditions(c);
       lampHead.emissiveIntensity = c.streetLights * 9;
       ledMat.emissiveIntensity = 0.9 + c.streetLights * 1.2;
       bakeWin.emissiveIntensity = c.windowLights * 0.16;
       bakeWin.color.set(c.time === 'night' ? 0x15181d : 0x4a5160);
     },
     dispose() {
+      streetProps.dispose();
       for (const g of geometries) g.dispose();
       for (const m of materials) m.dispose();
     },
