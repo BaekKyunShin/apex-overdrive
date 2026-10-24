@@ -58,6 +58,8 @@ export interface VehicleParams {
   halfLength: number;
   halfWidth: number;
   muLat: number;
+  /** 정상 선회에서 실제로 쓰는 횡그립 비율(하중 이동·하중 민감도 손실 반영). 안정성 보조의 요레이트 한계에 쓴다. */
+  latEfficiency: number;
   muLong: number;
   /** 구동 시 종방향 그립 배수(론치 컨트롤 효과). */
   driveGrip: number;

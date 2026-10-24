@@ -123,6 +123,7 @@ export function calibrate(spec: CarSpec): VehicleParams {
   const t = spec.targets;
 
   p.muLat = bisect(0.5, 2.5, 30, (mu) => steadyStateLateralG({ ...p, muLat: mu }) > t.lateralG);
+  p.latEfficiency = steadyStateLateralG(p) / p.muLat;
 
   const baseTorque = p.peakTorque;
   const accelAt = (scale: number): number => {

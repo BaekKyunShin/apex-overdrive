@@ -15,7 +15,7 @@ export interface SteeringConfig {
 
 export const DEFAULT_STEERING: SteeringConfig = {
   rateIn: 4.5,
-  rateInFast: 2.4,
+  rateInFast: 1.7,
   rateOut: 6.5,
   speedLow: 8,
   speedHigh: 60,

@@ -538,10 +538,11 @@ export class Vehicle {
       if (assists.stability && !input.handbrake && !this.driftMode) {
         // ESC: 조향각·속도로 기대되는 요레이트보다 더 돌면(오버스티어) 그만큼 되돌린다.
         const wheelbase = p.cgToFront + p.cgToRear;
-        const limit = (p.muLat * GRAVITY * 1.05) / absU;
+        // 정상 선회에서 낼 수 있는 횡가속도 → 요레이트 한계.
+        const limit = (p.muLat * p.latEfficiency * GRAVITY * 1.06) / absU;
         const target = clamp((u * delta) / (wheelbase + 0.0015 * u * u), -limit, limit);
-        const over = Math.abs(this.yawRate) > Math.abs(target) + 0.04 || this.yawRate * target < -0.0016;
-        if (over) moment -= (this.yawRate - target) * p.inertiaYaw * 6;
+        const over = Math.abs(this.yawRate) > Math.abs(target) + 0.015 || this.yawRate * target < -0.0016;
+        if (over) moment -= (this.yawRate - target) * p.inertiaYaw * 20;
         // 큰 미끄럼(11° 이상)은 추가로 되돌린다.
         if (Math.abs(beta) > 0.2 && beta * this.yawRate < 0) moment += (beta - Math.sign(beta) * 0.2) * p.inertiaYaw * 22;
       }
