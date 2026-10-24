@@ -94,6 +94,19 @@ describe('SpeedFeel 니트로 순간 폭발', () => {
     expect(count).toBe(1);
   });
 
+  it('시야각 반동은 튀지 않고 0.1초 안에 대부분 올랐다가 1.5초 뒤 거의 0으로 돌아온다', () => {
+    const feel = new SpeedFeel();
+    run(feel, 1, 40, false);
+    const first = feel.update(1 / 60, 40, true).fov;
+    expect(first).toBeLessThan(SPEED_FEEL.burst.fov * 0.5);
+    let peak = 0;
+    for (let t = 0; t < 0.12; t += 1 / 60) peak = Math.max(peak, feel.update(1 / 60, 40, true).fov);
+    expect(peak).toBeGreaterThan(SPEED_FEEL.burst.fov * 0.6);
+    expect(peak).toBeLessThanOrEqual(SPEED_FEEL.burst.fov);
+    run(feel, 1.5, 40, true);
+    expect(feel.update(1 / 60, 40, true).fov).toBeLessThan(0.1);
+  });
+
   it('폭발 순간 방사형 블러·색수차가 니트로를 계속 누를 때보다 세다', () => {
     const feel = new SpeedFeel();
     run(feel, 1, 50, false);

@@ -625,7 +625,7 @@ export class Game {
       cam.rotateZ(ch.roll);
       cam.translateX(ch.shakeOffset.x);
       cam.translateY(ch.shakeOffset.y);
-      cam.fov = ch.fov;
+      cam.fov = ch.fov + target.fovKick;
     }
     cam.updateProjectionMatrix();
     cam.updateMatrixWorld();

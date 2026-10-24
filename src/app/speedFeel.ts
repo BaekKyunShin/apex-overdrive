@@ -1,4 +1,4 @@
-import { smoothstep } from '../core/math';
+import { damp, smoothstep } from '../core/math';
 
 /** 속도(m/s) 구간에서 0 → max로 부드럽게 오르는 세기. */
 export interface Ramp {
@@ -38,7 +38,7 @@ export const SPEED_FEEL: SpeedFeelTuning = {
   vignette: { from: 25, to: 80, max: 1 },
   desaturate: { from: 30, to: 85, max: 1 },
   air: { from: 100 / 3.6, to: 220 / 3.6, max: 1 },
-  burst: { decay: 4.5, cooldown: 1.2, radial: 0.5, aberration: 0.7, motionBlur: 0.35, fov: 5, shake: 0.45 },
+  burst: { decay: 4.5, cooldown: 1.2, radial: 0.5, aberration: 0.7, motionBlur: 0.35, fov: 6, shake: 0.45 },
 };
 
 export interface SpeedFeelState {
@@ -51,7 +51,7 @@ export interface SpeedFeelState {
   air: number;
   /** 0~1: 니트로 켠 순간 1에서 빠르게 줄어드는 값. */
   burst: number;
-  /** 폭발로 더하는 시야각(도). */
+  /** 폭발로 더하는 시야각(도). 튀지 않게 빠르게(약 0.08초) 따라 오른 뒤 줄어든다. */
   fov: number;
   /** 폭발로 더하는 카메라 흔들림. */
   shake: number;
@@ -85,6 +85,7 @@ export class SpeedFeel {
   private burstLevel = 0;
   /** 마지막 폭발 뒤 지난 시간(초). */
   private sinceBurst = Infinity;
+  private kick = 0;
 
   constructor(tuning: SpeedFeelTuning = SPEED_FEEL, comfort = 1) {
     this.t = tuning;
@@ -113,7 +114,8 @@ export class SpeedFeel {
     s.vignette = ramp(t.vignette, sp);
     s.desaturate = ramp(t.desaturate, sp);
     s.air = ramp(t.air, sp);
-    s.fov = b * t.burst.fov * c;
+    this.kick = damp(this.kick, b * t.burst.fov * c, 25, dt);
+    s.fov = this.kick < 1e-4 ? 0 : this.kick;
     s.shake = b * t.burst.shake * c;
     return s;
   }
