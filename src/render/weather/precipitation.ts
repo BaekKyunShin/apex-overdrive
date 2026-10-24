@@ -1,17 +1,34 @@
 import {
-  AdditiveBlending,
   Color,
+  CustomBlending,
   InstancedBufferAttribute,
   InstancedBufferGeometry,
   Mesh,
-  NormalBlending,
+  OneFactor,
+  OneMinusSrcAlphaFactor,
   PlaneGeometry,
   ShaderMaterial,
+  SrcAlphaFactor,
   Vector3,
+  ZeroFactor,
   type Camera,
+  type Material,
   type Scene,
 } from 'three';
 import type { Conditions } from '../../data/conditions';
+import { WET_UNIFORMS } from './wetSurface';
+
+/**
+ * 색은 보통(또는 가산) 혼합, 알파는 그대로 둔다: 노면이 알파에 적어 둔 반사 세기(ssr.ts)를 빗줄기가 지우지 않게.
+ */
+function keepAlpha<M extends Material>(m: M, additive: boolean): M {
+  m.blending = CustomBlending;
+  m.blendSrc = SrcAlphaFactor;
+  m.blendDst = additive ? OneFactor : OneMinusSrcAlphaFactor;
+  m.blendSrcAlpha = ZeroFactor;
+  m.blendDstAlpha = OneFactor;
+  return m;
+}
 
 /**
  * 비·눈: 카메라를 감싼 상자 안의 입자를 GPU에서 순환 배치한다(CPU 갱신 없음).
@@ -122,25 +139,27 @@ export class Precipitation {
     for (let i = 0; i < seeds.length; i++) seeds[i] = Math.random();
     geo.setAttribute('aSeed', new InstancedBufferAttribute(seeds, 4));
     geo.instanceCount = maxParticles;
-    const mat = new ShaderMaterial({
-      vertexShader: VERT,
-      fragmentShader: FRAG,
-      transparent: true,
-      depthWrite: false,
-      blending: NormalBlending,
-      uniforms: {
-        uCam: { value: new Vector3() },
-        uBox: { value: new Vector3(56, 26, 56) },
-        uFall: { value: new Vector3(0, -9, 0) },
-        uRel: { value: new Vector3(0, -9, 0) },
-        uTime: { value: 0 },
-        uLength: { value: 0.75 },
-        uWidth: { value: 0.012 },
-        uSnow: { value: 0 },
-        uColor: { value: new Color(0.75, 0.8, 0.88) },
-        uOpacity: { value: 0.35 },
-      },
-    });
+    const mat = keepAlpha(
+      new ShaderMaterial({
+        vertexShader: VERT,
+        fragmentShader: FRAG,
+        transparent: true,
+        depthWrite: false,
+        uniforms: {
+          uCam: { value: new Vector3() },
+          uBox: { value: new Vector3(56, 26, 56) },
+          uFall: { value: new Vector3(0, -9, 0) },
+          uRel: { value: new Vector3(0, -9, 0) },
+          uTime: { value: 0 },
+          uLength: { value: 0.75 },
+          uWidth: { value: 0.012 },
+          uSnow: { value: 0 },
+          uColor: { value: new Color(0.75, 0.8, 0.88) },
+          uOpacity: { value: 0.35 },
+        },
+      }),
+      false,
+    );
     this.mesh = new Mesh(geo, mat);
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 10;
@@ -159,20 +178,22 @@ export class Precipitation {
     sgeo.instanceCount = count;
     this.splash = new Mesh(
       sgeo,
-      new ShaderMaterial({
-        vertexShader: SPLASH_VERT,
-        fragmentShader: SPLASH_FRAG,
-        transparent: true,
-        depthWrite: false,
-        blending: AdditiveBlending,
-        uniforms: {
-          uCenter: { value: new Vector3() },
-          uTime: { value: 0 },
-          uRadius: { value: 16 },
-          uColor: { value: new Color(0.6, 0.65, 0.72) },
-          uOpacity: { value: 0.5 },
-        },
-      }),
+      keepAlpha(
+        new ShaderMaterial({
+          vertexShader: SPLASH_VERT,
+          fragmentShader: SPLASH_FRAG,
+          transparent: true,
+          depthWrite: false,
+          uniforms: {
+            uCenter: { value: new Vector3() },
+            uTime: { value: 0 },
+            uRadius: { value: 16 },
+            uColor: { value: new Color(0.6, 0.65, 0.72) },
+            uOpacity: { value: 0.5 },
+          },
+        }),
+        true,
+      ),
     );
     this.splash.frustumCulled = false;
     this.splash.renderOrder = 9;
@@ -182,6 +203,8 @@ export class Precipitation {
 
   apply(c: Conditions): void {
     this.kind = c.precipitation;
+    // 노면 웅덩이 빗방울 파문 세기(비가 아니면 0).
+    WET_UNIFORMS.uRain.value = this.kind === 'rain' ? c.precipitationRate : 0;
     const u = this.mesh.material.uniforms;
     const night = c.time === 'night';
     this.mesh.visible = this.kind !== 'none';

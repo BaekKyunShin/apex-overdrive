@@ -276,7 +276,7 @@ export class Game {
     this.stepper = new FixedStepper(STEP, 8 * this.timeScale);
     this.autopilot = params.autopilot;
     this.devModel = params.devModel;
-    this.trackScene = buildTrackScene(this.track, this.def, this.quality, params.seed ?? 7);
+    this.trackScene = buildTrackScene(this.track, this.def, this.quality, params.seed ?? 7, this.line);
     this.scene.add(this.trackScene.group);
     const lamps = this.trackScene.lamps;
     this.passBy = new PassBySounds({ xs: lamps.map((l) => l.x), zs: lamps.map((l) => l.z) }, wallJoints(this.track));
