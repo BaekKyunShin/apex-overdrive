@@ -1,3 +1,4 @@
+import { N8AOPostPass } from 'n8ao';
 import { BloomEffect, EffectComposer, EffectPass, RenderPass } from 'postprocessing';
 import { HalfFloatType, NoToneMapping, PCFShadowMap, SRGBColorSpace, WebGLRenderer, type Camera, type Scene } from 'three';
 import { FinishEffect, type ToneMode } from './finishEffect';
@@ -22,6 +23,8 @@ export class RenderPipeline {
   readonly speed?: SpeedEffect;
   readonly bloom: BloomEffect;
   readonly finish: FinishEffect;
+  /** 앰비언트 오클루전(품질 낮음에서는 없음). */
+  readonly ao?: N8AOPostPass;
   private readonly renderPass: RenderPass;
   private quality: QualitySettings;
 
@@ -52,6 +55,18 @@ export class RenderPipeline {
       effects.unshift(this.speed as never);
     }
     this.composer.addPass(this.renderPass);
+    if (quality.ao) {
+      // 물체가 맞닿는 곳(벽 밑, 차 밑, 건물 사이)의 은은한 그늘. 톤매핑 전 선형 값에 곱한다.
+      const ao = new N8AOPostPass(scene, camera, 1, 1);
+      ao.configuration.aoRadius = 1.8;
+      ao.configuration.distanceFalloff = 1;
+      ao.configuration.intensity = 2.4;
+      ao.configuration.gammaCorrection = false;
+      ao.configuration.halfRes = quality.level !== 'high';
+      ao.setQualityMode(quality.level === 'high' ? 'Medium' : 'Low');
+      this.composer.addPass(ao);
+      this.ao = ao;
+    }
     this.composer.addPass(new EffectPass(camera, ...effects));
   }
 

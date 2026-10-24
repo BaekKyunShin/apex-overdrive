@@ -24,3 +24,11 @@ describe('qualitySettings', () => {
     expect(qualitySettings('low').msaa).toBe(0);
   });
 });
+
+describe('앰비언트 오클루전', () => {
+  it('낮음에서는 끄고, 중간·높음에서는 켠다', () => {
+    expect(qualitySettings('low').ao).toBe(false);
+    expect(qualitySettings('medium').ao).toBe(true);
+    expect(qualitySettings('high').ao).toBe(true);
+  });
+});
