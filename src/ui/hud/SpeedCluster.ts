@@ -69,6 +69,7 @@ export class SpeedCluster {
   private readonly ledsHidden: HiddenSlot;
   private readonly ledsLimiter: ClassSlot;
   private readonly hot: ClassSlot;
+  private readonly nitroGroup: SVGGElement;
   private readonly nitroFill: AttrSlot;
   private readonly nitroActive: ClassSlot;
   private readonly nitroEmpty: ClassSlot;
@@ -139,6 +140,7 @@ export class SpeedCluster {
     this.tip = new AttrSlot(tip, 'transform');
 
     const nitro = svg('g', { class: 'hud-nitro' }, s);
+    this.nitroGroup = nitro;
     const nitroArc = arcPath(C, C, ARC_R, NITRO_FROM_DEG, NITRO_TO_DEG);
     svg('path', { class: 'hud-nitro__track', d: nitroArc }, nitro);
     const nitroFill = svg(
@@ -175,6 +177,24 @@ export class SpeedCluster {
     const gv = h('div', 'hud-g__value', g);
     this.gValue = new TextSlot(h('span', 'hud-num', gv));
     h('span', 'hud-k', gv, 'G');
+  }
+
+  /** 니트로 아크의 화면 사각형(드리프트 점수가 날아갈 곳). */
+  nitroRect(): DOMRect {
+    return this.nitroGroup.getBoundingClientRect();
+  }
+
+  /** 드리프트 점수가 니트로로 들어온 순간 아크를 번쩍인다. */
+  pulseNitro(): void {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    this.nitroGroup.animate(
+      [
+        { filter: 'drop-shadow(0 0 0 rgba(52, 224, 255, 0)) brightness(1)' },
+        { filter: 'drop-shadow(0 0 10px rgba(52, 224, 255, 1)) brightness(1.9)', offset: 0.18 },
+        { filter: 'drop-shadow(0 0 0 rgba(52, 224, 255, 0)) brightness(1)' },
+      ],
+      { duration: 720, easing: 'ease-out' },
+    );
   }
 
   private rebuildDial(s: HudState): void {
@@ -232,8 +252,10 @@ export class SpeedCluster {
     this.nitroActive.set(s.nitroActive);
     this.nitroEmpty.set(n < 0.02);
 
-    this.drift.set(s.drifting);
-    if (s.drifting) this.driftAngle.set(formatDriftAngle(s.driftAngleDeg));
+    // 드리프트 점수 계기가 떠 있으면 각도를 거기서 보여 주므로 이 태그는 접는다.
+    const tag = s.drifting && !(s.drift && s.drift.points > 0);
+    this.drift.set(tag);
+    if (tag) this.driftAngle.set(formatDriftAngle(s.driftAngleDeg));
 
     // 충돌 순간 같은 튐을 눌러 점이 떨리지 않게 살짝 거른다.
     this.gLat = damp(this.gLat, s.gLat, 12, dt);

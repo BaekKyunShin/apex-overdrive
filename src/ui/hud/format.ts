@@ -44,3 +44,21 @@ export function gearLabel(gear: number, electric: boolean): string {
 export function formatDriftAngle(deg: number): string {
   return `${Math.round(Math.abs(deg))}°`;
 }
+
+/** 드리프트 점수 "1,234"(정수, 세 자리마다 쉼표). */
+export function formatPoints(points: number): string {
+  return String(Math.round(Math.max(0, points))).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+}
+
+const DRIFT_GRADES: readonly [number, string][] = [
+  [5000, 'LEGENDARY DRIFT'],
+  [2000, 'INSANE DRIFT'],
+  [800, 'GREAT DRIFT'],
+  [300, 'GOOD DRIFT'],
+];
+
+/** 확정된 드리프트 점수에 붙이는 등급 이름. */
+export function driftGrade(points: number): string {
+  for (const [min, name] of DRIFT_GRADES) if (points >= min) return name;
+  return 'DRIFT';
+}

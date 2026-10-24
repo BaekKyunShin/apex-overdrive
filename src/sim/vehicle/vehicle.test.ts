@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { CARS } from '../../data/cars';
 import { purePursuitSteer } from '../ai/purePursuit';
 import type { Track } from '../track/track';
+import { calibrate } from './calibrate';
 import { deriveParams } from './params';
 import { bankedTrack, bumpyTrack, flatTrack, slopeTrack } from './testTracks';
 import { FULL_ASSISTS, NO_ASSISTS, emptyInput, type Assists, type DriverInput } from './types';
@@ -201,5 +202,159 @@ describe('drift intent', () => {
     });
     expect(v.driftMode || sliding > 0.5).toBe(true);
     expect(sliding).toBeGreaterThan(0.5);
+  });
+});
+
+describe('브레이크 탭 드리프트(NFS식)', () => {
+  const track = flatTrack();
+  const LEFT = -1;
+
+  /** 게임과 같은 보정 차를 시속 kmh로 직진시킨다. */
+  function carAt(id: string, kmh: number): Vehicle {
+    const v = new Vehicle(calibrate(CARS.find((c) => c.id === id)!));
+    v.placeAt(track, 0);
+    v.setSpeed(kmh / 3.6);
+    return v;
+  }
+
+  /** 미끄럼각(절댓값) 최대치를 재며 달린다. */
+  function peakSlip(v: Vehicle, seconds: number, input: Partial<DriverInput>, assists: Assists = FULL_ASSISTS): number {
+    let peak = 0;
+    run(v, track, seconds, input, assists, () => (peak = Math.max(peak, Math.abs(v.bodySlipAngle))));
+    return peak;
+  }
+
+  for (const car of CARS) {
+    it(`${car.id}: 시속 100km에서 조향을 꺾은 채 브레이크를 톡 치면 1초 안에 15° 넘게 미끄러지고, 가속하며 이어 간다`, () => {
+      const v = carAt(car.id, 100);
+      // 탭(0.15초) → 바로 가속하며 같은 쪽으로 계속 꺾는다. 탭 시작부터 1초 안을 잰다.
+      const entry = Math.max(peakSlip(v, 0.15, { steer: LEFT, brake: 1 }), peakSlip(v, 0.85, { steer: LEFT, throttle: 1 }));
+      expect(entry).toBeGreaterThan(15 * DEG);
+      // 가속 페달을 밟고 조향을 유지하면 드리프트가 이어지되 스핀하지 않는다.
+      let sliding = 0;
+      let peak = 0;
+      run(v, track, 1.5, { steer: LEFT, throttle: 1 }, FULL_ASSISTS, () => {
+        if (Math.abs(v.bodySlipAngle) > 12 * DEG) sliding += DT;
+        peak = Math.max(peak, Math.abs(v.bodySlipAngle));
+      });
+      expect(sliding).toBeGreaterThan(1.0);
+      expect(peak).toBeLessThan(60 * DEG);
+    });
+
+    it(`${car.id}: 브레이크를 길게 밟으며 꺾어 들어가면(트레일 브레이킹) 8° 넘게 미끄러지지 않는다`, () => {
+      const v = carAt(car.id, 100);
+      const braking = peakSlip(v, 1.0, { steer: LEFT, brake: 1 });
+      const exit = peakSlip(v, 1.0, { steer: LEFT, throttle: 0.5 });
+      expect(Math.max(braking, exit)).toBeLessThan(8 * DEG);
+    });
+  }
+
+  it('조향 없이 브레이크만 톡 치면 드리프트가 시작되지 않는다(직진 감속)', () => {
+    const v = carAt('mazda-rx7', 100);
+    const peak = Math.max(peakSlip(v, 0.15, { brake: 1 }), peakSlip(v, 1.0, { throttle: 1 }));
+    expect(peak).toBeLessThan(2 * DEG);
+    expect(v.driftMode).toBe(false);
+  });
+
+  it('톡 친 직후(0.1초 안) 꺾어도 드리프트로 받아 준다(키를 거의 동시에 누를 때)', () => {
+    const v = carAt('mazda-rx7', 100);
+    run(v, track, 0.15, { brake: 1 });
+    run(v, track, 0.05, { throttle: 1 });
+    expect(peakSlip(v, 1.0, { steer: LEFT, throttle: 1 })).toBeGreaterThan(15 * DEG);
+  });
+
+  it('직진에서 톡 친 뒤 한참 있다가 꺾으면 보통 코너링이다', () => {
+    const v = carAt('mazda-rx7', 100);
+    run(v, track, 0.15, { brake: 1 });
+    run(v, track, 0.4, { throttle: 0.5 });
+    expect(peakSlip(v, 1.2, { steer: LEFT, throttle: 0.5 })).toBeLessThan(8 * DEG);
+  });
+
+  it('살짝만 꺾었거나 느리면(시속 60km 미만) 톡 쳐도 드리프트가 아니다', () => {
+    const light = carAt('mazda-rx7', 100);
+    expect(Math.max(peakSlip(light, 0.15, { steer: LEFT * 0.3, brake: 1 }), peakSlip(light, 1.0, { steer: LEFT * 0.3, throttle: 1 }))).toBeLessThan(8 * DEG);
+    const slow = carAt('mazda-rx7', 45);
+    expect(Math.max(peakSlip(slow, 0.15, { steer: LEFT, brake: 1 }), peakSlip(slow, 1.0, { steer: LEFT, throttle: 0.6 }))).toBeLessThan(8 * DEG);
+  });
+
+  it('가속 페달을 밟은 채 브레이크를 톡 쳐도(왼발 브레이크) 드리프트로 들어간다', () => {
+    const v = carAt('mazda-rx7', 100);
+    const entry = Math.max(peakSlip(v, 0.12, { steer: LEFT, brake: 1, throttle: 1 }), peakSlip(v, 0.88, { steer: LEFT, throttle: 1 }));
+    expect(entry).toBeGreaterThan(15 * DEG);
+  });
+
+  it('오른쪽으로 꺾으면 오른쪽으로 돈다', () => {
+    const v = carAt('mazda-rx7', 100);
+    const yaw0 = v.yaw;
+    run(v, track, 0.15, { steer: 1, brake: 1 });
+    run(v, track, 0.85, { steer: 1, throttle: 1 });
+    expect(v.yaw).toBeLessThan(yaw0 - 0.3);
+    expect(v.bodySlipAngle).toBeGreaterThan(10 * DEG);
+  });
+
+  it('드리프트 보조를 끄거나 AI(직접 조향)면 브레이크 탭 보조가 없다', () => {
+    const tap = (assists: Assists, steerMode: DriverInput['steerMode']): number => {
+      const v = carAt('mazda-rx7', 100);
+      run(v, track, 0.15, { steer: LEFT, brake: 1, steerMode }, assists);
+      run(v, track, 0.05, { steer: LEFT, throttle: 1, steerMode }, assists);
+      return v.driftKick;
+    };
+    expect(tap(FULL_ASSISTS, 'keyboard')).toBeGreaterThan(0);
+    expect(tap(FULL_ASSISTS, 'analog')).toBeGreaterThan(0);
+    expect(tap({ ...FULL_ASSISTS, drift: false }, 'keyboard')).toBe(0);
+    expect(tap(FULL_ASSISTS, 'direct')).toBe(0);
+  });
+});
+
+describe('드리프트 유지와 탈출(게임 보정 차)', () => {
+  const track = flatTrack();
+  const LEFT = -1;
+
+  /** 시속 100km에서 핸드브레이크로 드리프트를 시작해 1초 동안 가속하며 이어 간다. */
+  function drifting(id: string): Vehicle {
+    const v = new Vehicle(calibrate(CARS.find((c) => c.id === id)!));
+    v.placeAt(track, 0);
+    v.setSpeed(100 / 3.6);
+    run(v, track, 0.3, { steer: LEFT, handbrake: true });
+    run(v, track, 1.0, { steer: LEFT, throttle: 1 });
+    return v;
+  }
+
+  /** 미끄럼각이 limit 아래로 처음 내려온 시각(초). 끝까지 안 내려오면 Infinity. */
+  function settleTime(v: Vehicle, seconds: number, input: Partial<DriverInput>, limit: number): number {
+    let t = 0;
+    let at = Infinity;
+    run(v, track, seconds, input, FULL_ASSISTS, () => {
+      t += DT;
+      if (at === Infinity && Math.abs(v.bodySlipAngle) < limit) at = t;
+    });
+    return at;
+  }
+
+  for (const id of ['mazda-rx7', 'nissan-gtr-nismo', 'porsche-911-gt3-rs', 'bugatti-chiron-super-sport']) {
+    it(`${id}: 핸드브레이크 드리프트도 가속 페달과 조향으로 30° 안팎을 유지한다`, () => {
+      const v = drifting(id);
+      let lo = Infinity;
+      let hi = 0;
+      run(v, track, 2, { steer: LEFT, throttle: 1 }, FULL_ASSISTS, () => {
+        lo = Math.min(lo, Math.abs(v.bodySlipAngle));
+        hi = Math.max(hi, Math.abs(v.bodySlipAngle));
+      });
+      expect(v.driftMode).toBe(true);
+      expect(lo).toBeGreaterThan(18 * DEG);
+      expect(hi).toBeLessThan(45 * DEG);
+    });
+  }
+
+  it('가속 페달을 떼면 1초 안에 그립을 되찾는다', () => {
+    const v = drifting('mazda-rx7');
+    expect(settleTime(v, 1.5, { steer: LEFT }, 5 * DEG)).toBeLessThan(1.0);
+  });
+
+  it('조향을 놓으면 펴지고, 반대로 꺾으면 더 빨리 빠져나온다', () => {
+    const release = settleTime(drifting('mazda-rx7'), 1.5, { throttle: 1 }, 5 * DEG);
+    const counter = settleTime(drifting('mazda-rx7'), 1.5, { steer: -LEFT, throttle: 1 }, 5 * DEG);
+    expect(release).toBeLessThan(1.0);
+    expect(counter).toBeLessThan(release);
   });
 });

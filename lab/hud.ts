@@ -1,11 +1,12 @@
 import '../src/ui/styles/fonts';
 import '../src/ui/styles/global.css';
-import { TAU, clamp, wrapAngle } from '../src/core/math';
+import { DEG, TAU, clamp, wrapAngle } from '../src/core/math';
+import { DriftScore } from '../src/sim/race/drift';
 import { Hud, type HudState, type MinimapMarker, type NotifyKind } from '../src/ui/hud/Hud';
 
 // HUD 확인용: 가짜 경기(속도·기어·랩·순위)를 돌려 HUD를 움직인다.
 // 주소 옵션: ?t=초(그 시점까지 빨리 감기) &pause(멈춤) &ev(전기차) &track=proving(실제 트랙)
-// 키: Space 멈춤, 1 정보 알림, 2 신기록, 3 경고, E 전기차 전환
+// 키: Space 멈춤, 1 정보 알림, 2 신기록, 3 경고, 4 드리프트 중 벽 충돌, E 전기차 전환
 // 콘솔: lab.override = { limiter: true, rpm: 8000 } 처럼 상태를 덮어쓸 수 있다.
 
 const params = new URLSearchParams(location.search);
@@ -355,13 +356,16 @@ async function main(): Promise<void> {
   const ff = Number(params.get('t') ?? 0);
   for (let t = 0; t < ff; t += 1 / 60) race.step(1 / 60, null);
 
-  const lab = { hud, race, paused: params.has('pause'), override: {} as Partial<HudState> };
+  // 드리프트 계기: 가짜 경기의 미끄럼각으로 실제 점수 규칙을 돌린다.
+  const drift = new DriftScore();
+  const lab = { hud, race, drift, wallHit: false, paused: params.has('pause'), override: {} as Partial<HudState> };
   (window as unknown as { lab: typeof lab }).lab = lab;
   addEventListener('keydown', (e) => {
     if (e.code === 'Space') lab.paused = !lab.paused;
     else if (e.key === '1') hud.notify('FINAL LAP');
     else if (e.key === '2') hud.notify('NEW BEST LAP', 'record');
     else if (e.key === '3') hud.notify('WRONG WAY', 'warning');
+    else if (e.key === '4') lab.wallHit = true;
     else if (e.key === 'e') race.electric = !race.electric;
   });
 
@@ -374,7 +378,12 @@ async function main(): Promise<void> {
     travel += race.v * dt * 0.08;
     drawScene(ctx, canvas.width, canvas.height, travel, clamp(race.curvature() * 60, -1, 1));
     // 멈춘 동안에도 HUD 보간(G미터 등)은 마저 진행되게 한 프레임 시간을 넘긴다.
-    hud.update({ ...race.state(), ...lab.override }, race.markers(), dt || 1 / 60);
+    if (dt > 0) {
+      drift.update(dt, race.driftAngle * DEG, race.v, lab.wallHit);
+      lab.wallHit = false;
+      if (drift.lastEvent) hud.driftEvent(drift.lastEvent);
+    }
+    hud.update({ ...race.state(), drift, ...lab.override }, race.markers(), dt || 1 / 60);
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);

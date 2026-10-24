@@ -27,6 +27,29 @@ export interface HudState {
   /** 없으면 순위 표시를 숨긴다. */
   position?: number;
   totalCars?: number;
+  /** 진행 중인 드리프트 점수. 없거나 점수가 0이면 드리프트 계기를 숨긴다. */
+  drift?: DriftHudState;
+}
+
+/** 드리프트 계기에 넘기는 값(sim의 DriftScore가 그대로 맞는다). */
+export interface DriftHudState {
+  /** 쌓이는 중인 점수. */
+  points: number;
+  /** 배수 1~5. */
+  combo: number;
+  /** 다음 배수까지의 진행도(0~1). */
+  comboProgress: number;
+  /** 확정까지 남은 여유(1 = 미끄러지는 중 → 0 = 곧 확정). */
+  grace: number;
+  /** 지금 점수가 쌓이는 중. */
+  sliding: boolean;
+}
+
+/** 드리프트가 끝난 순간: 확정(니트로로 들어감) 또는 실패(벽에 부딪혀 잃음). */
+export interface DriftHudEvent {
+  kind: 'banked' | 'failed';
+  points: number;
+  combo: number;
 }
 
 /** 닫힌 중심선(약 1m 간격, 수천 점). 그릴 때 단순화한다. */

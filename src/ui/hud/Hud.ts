@@ -1,6 +1,7 @@
 import './hud.css';
 import { Banner } from './Banner';
 import { h } from './dom';
+import { DriftMeter } from './DriftMeter';
 import { LapPanel } from './LapPanel';
 import { Minimap } from './Minimap';
 import { PositionBadge } from './PositionBadge';
@@ -8,9 +9,9 @@ import { Results, type ResultRow } from './Results';
 import { StartLights } from './StartLights';
 import { Standings, type SectorColor, type StandingRow } from './Standings';
 import { SpeedCluster } from './SpeedCluster';
-import type { HudState, MinimapMarker, MinimapTrack, NotifyKind } from './types';
+import type { DriftHudEvent, HudState, MinimapMarker, MinimapTrack, NotifyKind } from './types';
 
-export type { HudState, MinimapMarker, MinimapTrack, NotifyKind } from './types';
+export type { DriftHudEvent, DriftHudState, HudState, MinimapMarker, MinimapTrack, NotifyKind } from './types';
 export type { ResultRow } from './Results';
 export type { SectorColor, StandingRow } from './Standings';
 
@@ -22,6 +23,7 @@ export class Hud {
   private readonly minimap: Minimap;
   private readonly cluster: SpeedCluster;
   private readonly banner: Banner;
+  private readonly driftMeter: DriftMeter;
   private readonly lights: StartLights;
   private readonly results: Results;
   private readonly standings: Standings;
@@ -33,6 +35,7 @@ export class Hud {
     this.minimap = new Minimap(this.root);
     this.cluster = new SpeedCluster(this.root);
     this.banner = new Banner(this.root);
+    this.driftMeter = new DriftMeter(this.root, { target: () => this.cluster.nitroRect(), arrive: () => this.cluster.pulseNitro() });
     this.lights = new StartLights(this.root);
     this.results = new Results(this.root);
     this.standings = new Standings(this.root);
@@ -67,6 +70,12 @@ export class Hud {
     this.position.update(state);
     this.cluster.update(state, dt);
     this.minimap.update(markers);
+    this.driftMeter.update(state.drift, state.driftAngleDeg, dt);
+  }
+
+  /** 드리프트가 끝난 순간: 확정이면 +점수가 니트로 게이지로 날아가고, 실패면 빨간 DRIFT FAILED. */
+  driftEvent(e: DriftHudEvent): void {
+    this.driftMeter.event(e);
   }
 
   /** 가운데 알림 띠(약 1.8초 뒤 사라짐). record = 금색, warning = 깜박이는 빨강. */
@@ -80,6 +89,7 @@ export class Hud {
 
   dispose(): void {
     this.banner.dispose();
+    this.driftMeter.dispose();
     this.root.remove();
   }
 }

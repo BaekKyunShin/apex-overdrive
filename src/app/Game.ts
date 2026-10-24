@@ -1,6 +1,7 @@
 import { Group, Object3D, PerspectiveCamera, Scene, SpotLight, Timer, Vector3, type WebGLRenderer } from 'three';
 import { AudioEngine, EngineVoice, RoadVoice } from '../audio/AudioEngine';
 import { PassBySounds, wallJoints, type PassByListener, type WhooshShape } from '../audio/passBy';
+import { DriftVoice } from '../audio/driftVoice';
 import { damp, smoothstep } from '../core/math';
 import { CARS } from '../data/cars';
 import { resolveConditions, type Conditions, type TimeOfDay, type Weather } from '../data/conditions';
@@ -112,6 +113,7 @@ export class Game {
   private readonly rivals: Rivals;
   private session!: RaceSession;
   private readonly drift = new DriftScore();
+  private driftVoice?: DriftVoice;
   private readonly pairContact = createContact();
   private readonly allVehicles: Vehicle[] = [];
   private wrongWayShown = false;
@@ -666,10 +668,13 @@ export class Game {
     if (pp.wrongWay && !this.wrongWayShown) this.hud.notify('WRONG WAY', 'warning');
     this.wrongWayShown = pp.wrongWay;
     const banked = this.drift.update(dt, v.bodySlipAngle, Math.abs(v.speed), wallHit);
-    if (banked > 0) {
-      this.hud.notify(`DRIFT +${banked}`, 'info');
-      v.nitro = Math.min(1, v.nitro + banked / 5000);
-    }
+    if (banked > 0) v.nitro = Math.min(1, v.nitro + banked / 5000);
+    // 드리프트 계기: 확정되면 +점수가 니트로 게이지로 날아가고, 벽에 부딪혀 잃으면 DRIFT FAILED.
+    if (this.drift.lastEvent) this.hud.driftEvent(this.drift.lastEvent);
+    // 드리프트 소리: 각이 클수록 높아지는 타이어 비명, 확정되면 차임(소리는 첫 입력 뒤에 켜진다).
+    if (this.audio && !this.driftVoice) this.driftVoice = new DriftVoice(this.audio);
+    this.driftVoice?.update(v.bodySlipAngle, v.speed, !v.airborne);
+    if (banked > 0) this.driftVoice?.chime(banked);
     if (session.phase === 'finished' && !this.resultsShown) {
       this.resultsShown = true;
       this.showResults();
@@ -708,6 +713,7 @@ export class Game {
     st.gLat = v.accelLat / 9.81;
     st.drifting = v.drifting;
     st.driftAngleDeg = Math.abs(v.bodySlipAngle) * 57.3;
+    st.drift = this.drift;
     st.lap = Math.min(pp.lapsDone + 1, this.laps);
     st.lapTimeMs = session.phase === 'countdown' ? 0 : pp.lapTimeMs;
     st.bestLapMs = pp.bestLapMs;
