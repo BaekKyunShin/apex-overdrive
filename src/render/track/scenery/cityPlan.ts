@@ -353,8 +353,11 @@ export function planCity(track: Track, def: TrackDef, overpass: Overpass, seed: 
     });
   }
 
-  // 나무: 해안 산책로(바다 쪽)와 빈 보도.
+  // 나무: 해안 산책로(바다 쪽)는 15m마다 빽빽이, 시내 보도는 구획(120m)마다 가로수 줄을 심거나 비운다.
+  // 가로등 기둥(5.5m)·다른 나무(8m)·건물 벽(2.5m, 수관이 벽을 뚫지 않게)을 피한다.
   const trees: TreeSpot[] = [];
+  const TREE_BLOCK = 120;
+  const rowBlocks = Array.from({ length: Math.ceil(track.length / TREE_BLOCK) * 2 }, () => rng.chance(0.5 * density));
   for (let s = 6; s < track.length; s += 15) {
     const i = idx(s);
     for (const side of [1, -1] as const) {
@@ -363,10 +366,11 @@ export function planCity(track: Track, def: TrackDef, overpass: Overpass, seed: 
       const x = track.px[i]! + track.lx[i]! * off;
       const z = track.pz[i]! + track.lz[i]! * off;
       const promenade = isSea(track.px[i]! + track.lx[i]! * side * (wall + 24), track.pz[i]! + track.lz[i]! * side * (wall + 24));
-      if (!promenade && !rng.chance(0.18 * density)) continue;
-      if (isSea(x, z) || !field.clear(x, z, 2.5) || taken.overlaps(x, z, 0, 3, 3, 0.5)) continue;
+      if (!promenade && !rowBlocks[Math.floor(s / TREE_BLOCK) * 2 + (side > 0 ? 0 : 1)]) continue;
+      if (isSea(x, z) || !field.clear(x, z, 2.5) || taken.overlaps(x, z, 0, 5, 5)) continue;
+      if (lamps.some((l) => Math.hypot(l.x - x, l.z - z) < 5.5) || trees.some((t) => Math.hypot(t.x - x, t.z - z) < 8)) continue;
       taken.tryAdd(x, z, 0, 2, 2);
-      trees.push({ x, z, y: groundAt(x, z), scale: rng.range(0.8, 1.25) });
+      trees.push({ x, z, y: groundAt(x, z), scale: rng.range(0.85, 1.15) });
     }
   }
 
