@@ -82,6 +82,7 @@ function setView(view: string): void {
     side: [7.4, 0.9, 0.2],
     top: [0.01, 9, 0.2],
     low: [3.6, 0.45, 4.8],
+    chase: [0, 2.05, -6.6],
   };
   const v = views[view] ?? views['3q']!;
   camera.position.set(...v);

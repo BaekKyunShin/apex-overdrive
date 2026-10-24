@@ -43,6 +43,7 @@ interface Profiles {
   wBelt: Profile;
   wRoof: Profile;
   wLow: Profile;
+  crease?: Profile;
 }
 
 function makeProfiles(spec: BodySpec): Profiles {
@@ -57,6 +58,7 @@ function makeProfiles(spec: BodySpec): Profiles {
     wBelt: new Profile(p.wBelt),
     wRoof: new Profile(p.wRoof),
     wLow: new Profile(p.wLow),
+    crease: spec.shoulderCrease ? new Profile(spec.shoulderCrease) : undefined,
   };
 }
 
@@ -168,6 +170,8 @@ function catmull(p0: Pt, p1: Pt, p2: Pt, p3: Pt, s: number): Pt {
 /** 키포인트 구간별 샘플 수(K0→K1, …, K6→K7). */
 const SEGMENTS = [3, 4, 5, 4, 8, 6, 6];
 export const SECTION_POINTS = SEGMENTS.reduce((a, b) => a + b, 0) + 1;
+/** 단면 샘플 중 벨트(K4) 점의 번호. */
+export const BELT_INDEX = SEGMENTS.slice(0, 4).reduce((a, b) => a + b, 0);
 
 /** 한 정점 위치의 단면 반쪽(x ≥ 0) 샘플과 단면 매개변수 v. */
 function halfSection(z: number, f: BodyFrame, spec: BodySpec, P: Profiles, ws: number): { pts: Pt[]; v: number[] } {
@@ -204,19 +208,36 @@ function halfSection(z: number, f: BodyFrame, spec: BodySpec, P: Profiles, ws: n
   const before: Pt = [2 * keys[0]![0] - keys[1]![0], 2 * keys[0]![1] - keys[1]![1]];
   const after: Pt = [-keys[6]![0], keys[6]![1]];
   const ext = [before, ...keys, after];
+  // 어깨 주름: K4 양옆 구간의 접선을 각 구간 방향으로 꺾어 벨트에서 모서리를 만든다.
+  const crease = P.crease ? Math.min(1, Math.max(0, P.crease.at(t))) : 0;
+  const k3 = keys[3]!;
+  const k4 = keys[4]!;
+  const k5 = keys[5]!;
+  const mixPt = (a: Pt, b: Pt, w: number): Pt => [a[0] + (b[0] - a[0]) * w, a[1] + (b[1] - a[1]) * w];
   const pts: Pt[] = [];
   const v: number[] = [];
   for (let s = 0; s < SEGMENTS.length; s++) {
     const n = SEGMENTS[s]!;
+    let p0 = ext[s]!;
+    let p3 = ext[s + 3]!;
+    if (crease > 0 && s === 3) p3 = mixPt(p3, [2 * k4[0] - k3[0], 2 * k4[1] - k3[1]], crease);
+    if (crease > 0 && s === 4) p0 = mixPt(p0, [2 * k4[0] - k5[0], 2 * k4[1] - k5[1]], crease);
     for (let k = 0; k < n; k++) {
       const u = k / n;
-      pts.push(catmull(ext[s]!, ext[s + 1]!, ext[s + 2]!, ext[s + 3]!, u));
+      pts.push(catmull(p0, ext[s + 1]!, ext[s + 2]!, p3, u));
       v.push(s + u);
     }
   }
   pts.push(keys[7]!);
   v.push(7);
   return { pts, v };
+}
+
+/** z 위치의 단면 반쪽 샘플(x ≥ 0, 아래 → 지붕 중앙). 검증·부품 배치용. */
+export function sectionAt(car: CarSpec, spec: BodySpec, z: number): [number, number][] {
+  const f = bodyFrame(car, spec);
+  const P = makeProfiles(spec);
+  return halfSection(z, f, spec, P, widthScale(f, spec, P)).pts;
 }
 
 /**

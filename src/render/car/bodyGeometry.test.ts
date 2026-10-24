@@ -2,7 +2,7 @@ import type { BufferGeometry } from 'three';
 import { describe, expect, it } from 'vitest';
 import { CARS, carById } from '../../data/cars';
 import { bodySpecFor } from './specs';
-import { bodyFrame, buildBodyGeometry, wheelPlacements } from './bodyGeometry';
+import { BELT_INDEX, bodyFrame, buildBodyGeometry, sectionAt, wheelPlacements } from './bodyGeometry';
 import { PORSCHE_911_GT3_RS } from './specs/porsche911';
 
 const car = carById('porsche-911-gt3-rs')!;
@@ -154,4 +154,28 @@ describe('12종 기본 차체', () => {
       for (let i = 0; i < p.count * 3; i++) expect(Number.isFinite(p.array[i])).toBe(true);
     });
   }
+});
+
+describe('어깨 주름(shoulderCrease)', () => {
+  /** 단면 K4(벨트) 점에서 꺾이는 각(rad). */
+  function turnAtBelt(crease: number): number {
+    const s = { ...spec, shoulderCrease: [[0, crease], [1, crease]] as [number, number][] };
+    const f = bodyFrame(car, s);
+    const pts = sectionAt(car, s, f.axleRear - 0.6);
+    const k = BELT_INDEX;
+    const a = Math.atan2(pts[k]![1] - pts[k - 1]![1], pts[k]![0] - pts[k - 1]![0]);
+    const b = Math.atan2(pts[k + 1]![1] - pts[k]![1], pts[k + 1]![0] - pts[k]![0]);
+    return Math.abs(Math.atan2(Math.sin(b - a), Math.cos(b - a)));
+  }
+
+  it('주름을 주면 벨트 점에서 단면이 더 날카롭게 꺾인다', () => {
+    expect(turnAtBelt(1)).toBeGreaterThan(turnAtBelt(0) * 1.8);
+  });
+
+  it('주름이 없으면 기존 단면과 같다', () => {
+    const f = bodyFrame(car, spec);
+    const a = sectionAt(car, { ...spec, shoulderCrease: undefined }, f.axleRear - 0.6);
+    const b = sectionAt(car, { ...spec, shoulderCrease: [[0, 0], [1, 0]] }, f.axleRear - 0.6);
+    expect(b).toEqual(a);
+  });
 });

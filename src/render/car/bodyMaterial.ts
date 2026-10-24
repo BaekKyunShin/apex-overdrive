@@ -1,10 +1,10 @@
 import { CanvasTexture, Color, DataTexture, LinearFilter, MeshPhysicalMaterial, SRGBColorSpace, Vector2, Vector4, type Texture } from 'three';
 import { patchMaterial } from '../core/materialPatch';
-import { STAMP_KINDS, type BodySpec, type StampAxis } from './bodySpec';
+import { STAMP_KINDS, type BodySpec } from './bodySpec';
+import { packStamp } from './stamps';
 import type { BodySampler } from './bodyGeometry';
 
 export const MAX_STAMPS = 24;
-const AXIS: Record<StampAxis, number> = { side: 0, top: 1, front: 2, rear: 3 };
 
 const VERTEX_HEADER = /* glsl */ `
 attribute vec3 aSurf;
@@ -25,10 +25,12 @@ uniform vec2 uCarbon;
 uniform vec4 uStampA[MAX_STAMPS];
 uniform vec4 uStampB[MAX_STAMPS];
 uniform vec4 uStampC[MAX_STAMPS];
+uniform vec4 uStampD[MAX_STAMPS];
 uniform float uStampCount;
 uniform sampler2D uLetterTex;
 uniform vec4 uLetterRect;
 uniform vec4 uLights;
+uniform float uEnvBoost;
 
 float apexIn(float d) {
   float w = max(fwidth(d), 1e-4);
@@ -86,13 +88,19 @@ for (int i = 0; i < MAX_STAMPS; i++) {
   vec4 A = uStampA[i];
   vec4 B = uStampB[i];
   vec4 C = uStampC[i];
+  vec2 tl = uStampD[i].xy;
   int axis = int(A.y + 0.5);
   vec2 q = pM.xy;
   float depth = -pM.z;
   float facing = -nM.z;
   if (axis == 0) { q = pM.zy; depth = pM.x; facing = nSide; }
   else if (axis == 1) { q = pM.xz; depth = pM.y; facing = nM.y; }
-  else if (axis == 2) { q = pM.xy; depth = pM.z; facing = nM.z; }
+  else if (axis == 2) {
+    // 앞 무늬: 위로 tilt만큼 기울인 방향(0, sin, cos)으로 투영
+    q = vec2(pM.x, pM.y * tl.x - pM.z * tl.y);
+    depth = pM.y * tl.y + pM.z * tl.x;
+    facing = nM.y * tl.y + nM.z * tl.x;
+  }
   vec2 d = q - A.zw;
   float cr = cos(B.w);
   float sr = sin(B.w);
@@ -136,7 +144,10 @@ float wire = smoothstep(0.32, 0.4, max(mf.x, mf.y));
 col = mix(col, mix(vec3(0.0025), vec3(0.03), wire), openingW);
 float slat = fract(louverUV.y * 26.0);
 col = mix(col, mix(vec3(0.004), vec3(0.035), smoothstep(0.55, 0.95, slat)), louverW);
-col = mix(col, vec3(0.03), headW);
+// 램프: 은색 반사경 + 검은 테두리
+float hr = length(headUV);
+float lampRim = smoothstep(0.8, 0.86, hr);
+col = mix(col, mix(vec3(0.34, 0.35, 0.37), vec3(0.012), lampRim), headW);
 col = mix(col, vec3(0.14, 0.004, 0.006), tailW);
 col = mix(col, vec3(0.35, 0.13, 0.01), amberW);
 col = mix(col, vec3(0.75), max(chromeW, letterW));
@@ -152,6 +163,7 @@ roughnessFactor = mix(roughnessFactor, 0.55, max(openingW, louverW));
 roughnessFactor = mix(roughnessFactor, 0.05, max(glassW, max(headW, tailW)));
 roughnessFactor = mix(roughnessFactor, 0.12, max(chromeW, letterW));
 roughnessFactor = mix(roughnessFactor, 0.6, seamW);
+roughnessFactor = mix(roughnessFactor, 0.2, headW * (1.0 - lampRim));
 `;
 
 const METALNESS = /* glsl */ `
@@ -180,6 +192,16 @@ const EMISSIVE = /* glsl */ `
   totalEmissiveRadiance += vec3(1.0, 0.02, 0.025) * tailW * tailCore * (2.2 + uLights.y * 14.0 + head * 2.0);
   totalEmissiveRadiance += vec3(1.0, 0.35, 0.02) * amberW * 0.4;
 }
+`;
+
+/** 페인트 반사 강조: 주변(하늘·건물) 반사를 키워 광택을 살린다. 확산광에는 영향 없음. */
+const ENV_BOOST = /* glsl */ `
+#if defined( USE_ENVMAP ) && defined( RE_IndirectSpecular )
+  radiance *= uEnvBoost;
+  #ifdef USE_CLEARCOAT
+    clearcoatRadiance *= uEnvBoost;
+  #endif
+#endif
 `;
 
 const CLEARCOAT = /* glsl */ `
@@ -242,17 +264,14 @@ export function createBodyMaterial(spec: BodySpec, s: BodySampler): MeshPhysical
   const stampA: Vector4[] = [];
   const stampB: Vector4[] = [];
   const stampC: Vector4[] = [];
+  const stampD: Vector4[] = [];
   for (let i = 0; i < MAX_STAMPS; i++) {
     const st = spec.stamps[i];
-    if (!st) {
-      stampA.push(new Vector4());
-      stampB.push(new Vector4());
-      stampC.push(new Vector4());
-      continue;
-    }
-    stampA.push(new Vector4(STAMP_KINDS[st.kind], AXIS[st.axis], st.center[0], st.center[1]));
-    stampB.push(new Vector4(st.half[0], st.half[1], Math.min(st.radius ?? 0, Math.min(st.half[0], st.half[1])), ((st.rotate ?? 0) * Math.PI) / 180));
-    stampC.push(new Vector4(st.depth?.[0] ?? -99, st.depth?.[1] ?? 99, st.facing ?? 0.15, st.style ?? 0));
+    const p = st ? packStamp(st) : { a: new Vector4(), b: new Vector4(), c: new Vector4(), d: new Vector4(1, 0, 0, 0) };
+    stampA.push(p.a);
+    stampB.push(p.b);
+    stampC.push(p.c);
+    stampD.push(p.d);
   }
   const letters = spec.letters;
   const uniforms = {
@@ -270,10 +289,12 @@ export function createBodyMaterial(spec: BodySpec, s: BodySampler): MeshPhysical
     uStampA: { value: stampA },
     uStampB: { value: stampB },
     uStampC: { value: stampC },
+    uStampD: { value: stampD },
     uStampCount: { value: Math.min(spec.stamps.length, MAX_STAMPS) },
     uLetterTex: { value: makeLetterTexture(letters?.text ?? '', letters?.tracking ?? 0.3) },
     uLetterRect: { value: new Vector4(0, letters?.y ?? 0, letters ? letters.width / 2 : 0, letters ? letters.height / 2 : 0) },
     uLights: { value: new Vector4(0, 0, 0, 1) },
+    uEnvBoost: { value: 1.7 },
   };
   patchMaterial(material, {
     key: 'apex-car-body',
@@ -287,6 +308,7 @@ export function createBodyMaterial(spec: BodySpec, s: BodySampler): MeshPhysical
       ['#include <metalnessmap_fragment>', METALNESS],
       ['#include <emissivemap_fragment>', EMISSIVE],
       ['#include <lights_physical_fragment>', CLEARCOAT],
+      ['#include <lights_fragment_maps>', ENV_BOOST],
     ],
   });
   const lights = uniforms.uLights.value;

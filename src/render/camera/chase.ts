@@ -27,12 +27,12 @@ export interface ChaseConfig {
 }
 
 export const DEFAULT_CHASE: ChaseConfig = {
-  distance: 6.8,
-  height: 2.0,
-  lookHeight: 1.05,
+  distance: 5.8,
+  height: 1.75,
+  lookHeight: 0.98,
   lookAhead: 5,
   distancePerSpeed: 0.018,
-  fovBase: 58,
+  fovBase: 60,
   fovMax: 74,
   fovSpeed: 85,
   nitroKick: 6,

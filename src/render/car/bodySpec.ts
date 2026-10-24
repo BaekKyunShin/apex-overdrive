@@ -81,6 +81,10 @@ export interface Stamp {
   facing?: number;
   /** 라이트 무늬 종류(0 기본, 1 = 911식 4점 DRL, 2 = 가로 LED 바). */
   style?: number;
+  /** 앞 무늬만: 위로 기울인 투영 각(도). 0이면 정면. 펜더 위 원형 램프처럼 비스듬한 면에 둥글게 찍는다. */
+  tilt?: number;
+  /** 기울인 앞 무늬의 중심 z(m). center는 이때 (x, y) 3D 위치. */
+  z?: number;
 }
 
 export type WingType = 'none' | 'ducktail' | 'swanNeck' | 'pedestal';
@@ -139,6 +143,8 @@ export interface BodySpec {
   archGap: number;
   /** 아치 위 펜더가 바깥으로 부푸는 정도(반폭 비율). */
   archFlare: number;
+  /** 벨트(K4) 어깨선 주름 세기(0 매끈 ~ 1 날카로움)를 t에 따라. 없으면 0. */
+  shoulderCrease?: ProfilePoints;
   stamps: Stamp[];
   parts: PartsSpec;
   wheel: WheelStyle;
