@@ -276,7 +276,7 @@ export class Game {
     this.stepper = new FixedStepper(STEP, 8 * this.timeScale);
     this.autopilot = params.autopilot;
     this.devModel = params.devModel;
-    this.trackScene = buildTrackScene(this.track, this.def, this.quality, params.seed ?? 7);
+    this.trackScene = buildTrackScene(this.track, this.def, this.quality, params.seed ?? 7, this.line);
     this.scene.add(this.trackScene.group);
     const lamps = this.trackScene.lamps;
     this.passBy = new PassBySounds({ xs: lamps.map((l) => l.x), zs: lamps.map((l) => l.z) }, wallJoints(this.track));
@@ -921,6 +921,8 @@ export class Game {
     this.carView.headlights = this.conditions.headlights ? 1 : 0;
     this.carView.update(v, this.prev, alpha);
     this.rivals.updateViews(alpha, this.conditions.headlights ? 1 : 0, this.camera.position);
+    // 빗길: 앞서 달리는 상대 차들도 물보라를 일으킨다(가까운 차만, 같은 프레임 입자 갱신에 들어가게 fx.update 앞).
+    for (const r of this.rivals.list) this.fx.spray(dt, r.vehicle, r.view.model);
     // 배기 사건(오버런 팡팡·변속·리미터): 소리와 배기구 불꽃이 같은 일정을 쓴다.
     const e0 = v.params.engine;
     const ef = this.exhaust.update(dt, { rpm: v.rpm, throttle: v.throttle, gear: v.gearbox.gear, redline: e0.redlineRpm, electric: e0.electric, limiter: v.limiter });

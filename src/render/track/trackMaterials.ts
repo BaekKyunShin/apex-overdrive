@@ -3,16 +3,24 @@ import {
   Color,
   DataTexture,
   DoubleSide,
+  FloatType,
+  LinearFilter,
   MeshStandardMaterial,
+  RGBAFormat,
   RGFormat,
+  RedFormat,
   RepeatWrapping,
   SRGBColorSpace,
+  ShaderChunk,
   TextureLoader,
   UnsignedByteType,
   Vector2,
   type Texture,
 } from 'three';
+import { clamp } from '../../core/math';
 import { patchMaterial } from '../core/materialPatch';
+import { ROAD_SSR_UNIFORMS, SSR_RECEIVER_GLSL, ssrAlphaGlsl, ssrRadianceGlsl } from '../core/ssrState';
+import { WET_GLSL, WET_UNIFORMS } from '../weather/wetSurface';
 import { makeAsphaltTexture } from './textures';
 
 /** 실사 텍스처(public/assets/textures). 그림이 오기 전에도 재질 구성이 같도록 바로 Texture를 만든다. */
@@ -25,19 +33,34 @@ export function photoTexture(key: string, map: 'color' | 'normal' | 'orm'): Text
   return t;
 }
 
-const NOISE = /* glsl */ `
-float rHash(vec2 p) {
-  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
-  p3 += dot(p3, p3.yzx + 33.33);
-  return fract((p3.x + p3.y) * p3.z);
+/** 레이싱 라인 표: 트랙을 따라 라인이 중앙에서 얼마나 옆에 있는지(타이어 고무 자국용). */
+export interface RoadLine {
+  /** 트랙 샘플마다 중앙선에서 왼쪽(+)으로 옮긴 거리(m). */
+  offset: ArrayLike<number>;
+  /** 한 바퀴 길이(m). */
+  length: number;
 }
-float rNoise(vec2 p) {
-  vec2 i = floor(p);
-  vec2 f = fract(p);
-  vec2 u = f * f * (3.0 - 2.0 * f);
-  return mix(mix(rHash(i), rHash(i + vec2(1.0, 0.0)), u.x), mix(rHash(i + vec2(0.0, 1.0)), rHash(i + vec2(1.0, 1.0)), u.x), u.y);
+
+/** 라인 표에 담는 옆 거리 범위(±m)와 최대 칸 수(텍스처 폭). */
+const LINE_RANGE = 12;
+const LINE_SAMPLES_MAX = 2048;
+
+/** 레이싱 라인 옆 거리를 1차원 텍스처(8비트, 약 9cm 단위)로. 없으면 1칸짜리(쓰지 않음). */
+function racingLineTexture(line?: RoadLine): DataTexture {
+  const src = line?.offset;
+  const n = src && src.length > 0 ? Math.min(LINE_SAMPLES_MAX, src.length) : 1;
+  const data = new Uint8Array(n);
+  for (let k = 0; k < n; k++) {
+    const o = src && src.length > 0 ? src[Math.min(src.length - 1, Math.floor(((k + 0.5) / n) * src.length))]! : 0;
+    data[k] = Math.round(clamp(o / LINE_RANGE / 2 + 0.5, 0, 1) * 255);
+  }
+  const t = new DataTexture(data, n, 1, RedFormat, UnsignedByteType);
+  t.wrapS = RepeatWrapping;
+  t.magFilter = LinearFilter;
+  t.minFilter = LinearFilter;
+  t.needsUpdate = true;
+  return t;
 }
-`;
 
 export interface LampLayout {
   spacing: number;
@@ -47,13 +70,47 @@ export interface LampLayout {
   /** 슬롯마다 도로 가장자리에서 가로등 머리까지 바깥쪽 거리(m, 0~10). */
   headOut: number[];
   height: number;
+  /** 슬롯마다 가로등 머리(발광면) 월드 위치 xyz(젖은 노면 반사 줄기). 없으면 반사 줄기를 생략. */
+  head?: Float32Array;
+}
+
+/** 가로등 세기(LampLights 점광원과 같은 cd, 밤 1 기준). */
+const LAMP_CANDELA = 650;
+
+/** 슬롯별 가로등 머리 위치(RGBA32F: xyz, 있음 1). */
+function lampHeadTexture(lamps?: LampLayout): DataTexture {
+  const n = Math.max(1, lamps?.present.length ?? 1);
+  const data = new Float32Array(n * 4);
+  lamps?.present.forEach((p, k) => {
+    if (!p || !lamps.head) return;
+    data.set([lamps.head[k * 3]!, lamps.head[k * 3 + 1]!, lamps.head[k * 3 + 2]!, 1], k * 4);
+  });
+  const t = new DataTexture(data, n, 1, RGBAFormat, FloatType);
+  t.needsUpdate = true;
+  return t;
 }
 
 /**
- * 도로 노면: 아스팔트 결 + 큰 얼룩, 출발선 체크무늬·그리드 칸, 젖음(어두워짐·반사·웅덩이·빗방울 파문),
- * 눈(가장자리부터 쌓임), 밤 가로등 불빛 웅덩이(광원 대신 진행거리 기준으로 계산).
+ * 노면은 가로등 점광원(LampLights, 가까운 몇 개)의 정반사를 빼고, 모든 가로등의 정반사를 직접 계산한다
+ * (화면 밖 가로등도 젖은 노면에 세로 줄기를 남기고, 가까운 몇 개만 반사가 생기는 일이 없게). 확산광은 그대로.
  */
-export function createRoadMaterial(startS: number, lamps?: LampLayout): MeshStandardMaterial {
+function roadLightsBegin(): string {
+  const chunk = ShaderChunk.lights_fragment_begin;
+  const call = 'RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );';
+  const start = chunk.indexOf('#if ( NUM_POINT_LIGHTS > 0 )');
+  const at = chunk.indexOf(call, start);
+  if (start < 0 || at < 0) throw new Error('roadLightsBegin: 점광원 반복문을 찾지 못함');
+  const keep = `{ vec3 rKeepSpec = reflectedLight.directSpecular; ${call} reflectedLight.directSpecular = mix(reflectedLight.directSpecular, rKeepSpec, rLampSpecOn); }`;
+  return chunk.slice(0, at) + keep + chunk.slice(at + call.length);
+}
+
+/**
+ * 도로 노면: 아스팔트 결 + 큰 얼룩, 레이싱 라인 고무 자국, 출발선 체크무늬·그리드 칸,
+ * 마른 날 스치는 각 광택(노을 해 쪽 반사 띠), 젖음(틈부터 물이 차 어두워지고 매끈해짐·웅덩이·가장자리 배수로·빗방울 파문),
+ * 눈(가장자리부터 쌓임), 밤 가로등 불빛 웅덩이(광원 대신 진행거리 기준으로 계산).
+ * 젖은 날 반사(ssr.ts)가 켜지면 환경 반사는 반사 패스가 맡고, 알파에 −반사 세기(물 덮임)를 적는다.
+ */
+export function createRoadMaterial(startS: number, lamps?: LampLayout, line?: RoadLine): MeshStandardMaterial {
   // 실사 아스팔트(Poly Haven asphalt_track, 2m 한 장). 노드 테스트 환경에서는 계산 텍스처.
   const photo = typeof document !== 'undefined';
   const orm = photo ? photoTexture('asphalt', 'orm') : null;
@@ -75,21 +132,28 @@ export function createRoadMaterial(startS: number, lamps?: LampLayout): MeshStan
   });
   const mask = new DataTexture(maskData, present.length, 1, RGFormat, UnsignedByteType);
   mask.needsUpdate = true;
-  return patchMaterial(m, {
+  const road = patchMaterial(m, {
     key: 'apex-road',
     uniforms: {
       uStartS: { value: startS },
       uLampMask: { value: mask },
+      uLampPos: { value: lampHeadTexture(lamps) },
+      uLampI: { value: lamps?.head ? LAMP_CANDELA : 0 },
       uLampCount: { value: present.length },
       uLampSpacing: { value: lamps?.spacing ?? 1000 },
       uLampOffset: { value: lamps?.offset ?? 0 },
       uLampH: { value: lamps?.height ?? 8.7 },
       uLampColor: { value: new Color(1, 0.78, 0.52) },
+      uLine: { value: racingLineTexture(line) },
+      uLineLen: { value: line?.length ?? 1 },
+      uLineOn: { value: line ? 1 : 0 },
+      ...ROAD_SSR_UNIFORMS,
+      ...WET_UNIFORMS,
     },
     vertexHeader: 'attribute vec3 aRoad;\nvarying vec3 vRoad;\nvarying vec3 vRoadW;',
     vertexAfter: [['#include <begin_vertex>', 'vRoad = aRoad; vRoadW = (modelMatrix * vec4(position, 1.0)).xyz;']],
     fragmentHeader:
-      NOISE +
+      WET_GLSL +
       /* glsl */ `
 varying vec3 vRoad;
 varying vec3 vRoadW;
@@ -100,6 +164,13 @@ uniform float uLampSpacing;
 uniform float uLampOffset;
 uniform float uLampH;
 uniform vec3 uLampColor;
+uniform sampler2D uLampPos;
+uniform float uLampI;
+uniform sampler2D uLine;
+uniform float uLineLen;
+uniform float uLineOn;
+uniform float uRain;
+${SSR_RECEIVER_GLSL}
 float lampPool(float s, float lat, float hw) {
   float sum = 0.0;
   float k0 = floor((s - uLampOffset) / uLampSpacing);
@@ -116,19 +187,29 @@ float lampPool(float s, float lat, float hw) {
   }
   return sum;
 }
-vec2 rippleGrad(vec2 p, float t) {
-  vec2 g = vec2(0.0);
-  for (int i = 0; i < 2; i++) {
-    vec2 q = p * (1.7 + float(i) * 0.9) + float(i) * 7.3;
-    vec2 c = floor(q);
-    vec2 f = fract(q) - 0.5;
-    float h = rHash(c);
-    float ph = fract(t * 1.4 + h);
-    float d = length(f);
-    float ring = sin((d - ph * 0.45) * 55.0) * smoothstep(0.5, 0.0, d) * (1.0 - ph) * step(d, ph * 0.45 + 0.06);
-    g += (f / max(d, 1e-3)) * ring;
-  }
-  return g * 0.3;
+/**
+ * 젖은 노면 위 가로등 반사 줄기: 시선 방향(화면 세로)으로 늘인 비등방 GGX.
+ * 등방 GGX는 추적 카메라 높이에서 둥근 얼룩이 되므로 물막 위 반사가 세로로 길게 끌리는 모습을 따로 만든다.
+ */
+float streakGGX(vec3 N, vec3 V, vec3 L, float alpha, float stretch) {
+  vec3 H = normalize(L + V);
+  vec3 Vp = V - N * dot(V, N);
+  float lv = length(Vp);
+  vec3 T = lv > 1e-4 ? Vp / lv : vec3(1.0, 0.0, 0.0);
+  vec3 B = cross(N, T);
+  float at = alpha * stretch;
+  float ab = alpha;
+  float ht = dot(H, T) / at;
+  float hb = dot(H, B) / ab;
+  float hn = dot(H, N);
+  float d = ht * ht + hb * hb + hn * hn;
+  float D = 1.0 / (3.14159265 * at * ab * d * d);
+  float nl = max(dot(N, L), 1e-3);
+  float nv = max(dot(N, V), 1e-3);
+  float a2 = at * ab;
+  float vis = 0.5 / max(nl * sqrt(nv * nv * (1.0 - a2) + a2) + nv * sqrt(nl * nl * (1.0 - a2) + a2), 1e-5);
+  float F = 0.02 + 0.98 * pow(1.0 - max(dot(V, H), 0.0), 5.0);
+  return F * vis * D * nl;
 }
 `,
     fragmentAfter: [
@@ -141,6 +222,9 @@ float rhw = vRoad.z;
 vec2 rw = vRoadW.xz;
 float big = rNoise(rw * 0.035) * 0.6 + rNoise(rw * 0.11) * 0.4;
 diffuseColor.rgb *= 0.82 + 0.3 * big;
+// 레이싱 라인: 타이어 고무가 묻어 조금 어둡다(거칠기에서는 더 매끈).
+float rRub = uLineOn * rubberLine(rl - (texture2D(uLine, vec2(rs / uLineLen, 0.5)).r - 0.5) * ${(2 * LINE_RANGE).toFixed(1)}, rs);
+diffuseColor.rgb *= 1.0 - 0.32 * rRub;
 // 차선: 양쪽 가장자리 실선 + 가운데 점선(12m 주기)
 float rLw = fwidth(rl) + 1e-4;
 float rEdge = 1.0 - smoothstep(0.1 - rLw, 0.1 + rLw, abs(abs(rl) - (rhw - 0.55)));
@@ -158,46 +242,146 @@ for (int k = 0; k < 10; k++) {
   float legs = step(rs, sk) * step(sk - 1.6, rs) * step(abs(abs(rl - lk) - 1.2), 0.07);
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.78), max(bar, legs));
 }
-// 젖음·웅덩이
-float puddleN = rNoise(rw * 0.13) * 0.65 + rNoise(rw * 0.41) * 0.35;
-float rPuddle = smoothstep(0.6, 0.7, puddleN) * uWetness;
-diffuseColor.rgb *= mix(1.0, 0.48, uWetness) * mix(1.0, 0.65, rPuddle);
+// 젖음: 아스팔트 틈(AO가 어두운 곳)부터 물이 차고, 웅덩이·가장자리 배수로에 고인다. 바퀴 자국은 물이 밀려 덜 고인다.
+#ifdef USE_AOMAP
+float rCav = clamp((0.86 - texture2D(aoMap, vAoMapUv).r) * 2.6, 0.0, 1.0);
+#else
+float rCav = 0.3;
+#endif
+float rGut = gutterWater(rl, rhw);
+float rPuddle = puddleCoverage(puddleField(rw) + rGut * 0.2 + rCav * 0.1 - rRub * 0.08, uWetness);
+// 물 덮임(반사 세기): 축축한 노면 0.5~0.95(틈에 물이 찬 만큼), 고인 물 1. 도색 선은 물막이 고르게 덮는다.
+float rWater = mix(0.5 + 0.3 * rCav + 0.15 * rGut, 1.0, rPuddle);
+rWater = mix(rWater, 0.78, rPaint);
+diffuseColor.rgb *= mix(1.0, 0.5, uWetness * (0.8 + 0.2 * rCav)) * mix(1.0, 0.62, rPuddle);
 // 눈: 가장자리부터, 가운데는 바퀴 자국만 남는다
 // 가운데 눈은 진행 방향으로 길게 늘어진 줄(바퀴가 지나간 자리는 비고 사이에만 남는다).
 float rRut = smoothstep(0.42, 0.72, rNoise(vec2(rl * 1.4, rs * 0.06))) * (0.5 + 0.5 * rNoise(vec2(rl * 0.3, rs * 0.02)));
 float rSnow = uSnow * (smoothstep(rhw - 3.2, rhw - 0.2, abs(rl)) * (0.6 + 0.4 * rNoise(rw * 0.7)) + 0.35 * rRut);
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.82, 0.85, 0.9), clamp(rSnow, 0.0, 1.0));
+float rSsr = uWetness * rWater * (1.0 - clamp(rSnow, 0.0, 1.0));
+// 가로등 정반사를 직접 계산하는 동안(불 켜짐)은 가로등 점광원의 정반사를 뺀다(roadLightsBegin).
+float rLampSpecOn = uLampI > 0.0 && uStreetLights > 0.01 ? 1.0 : 0.0;
 `,
       ],
       [
         '#include <roughnessmap_fragment>',
-        'roughnessFactor = mix(roughnessFactor, 0.55, rPaint); roughnessFactor = mix(roughnessFactor, 0.17, uWetness); roughnessFactor = mix(roughnessFactor, 0.035, rPuddle); roughnessFactor = mix(roughnessFactor, 0.9, clamp(rSnow, 0.0, 1.0));',
+        /* glsl */ `
+// 마른 노면: 스치는 각에서는 거친 알갱이가 서로 가려 더 매끈해 보인다(노을 해 쪽 은은한 광택 띠). 고무 라인은 더 매끈.
+float rGraze = 1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition)));
+roughnessFactor *= (1.0 - 0.38 * rGraze * rGraze * rGraze) * (1.0 - 0.22 * rRub);
+roughnessFactor = mix(roughnessFactor, 0.55, rPaint);
+// 젖음: 물막이 틈을 채운 만큼 매끈해지고, 고인 물은 거울.
+roughnessFactor = mix(roughnessFactor, mix(0.34, 0.2, rCav), uWetness);
+roughnessFactor = mix(roughnessFactor, 0.03, rPuddle);
+roughnessFactor = mix(roughnessFactor, 0.9, clamp(rSnow, 0.0, 1.0));
+`,
       ],
       [
         '#include <normal_fragment_maps>',
         /* glsl */ `
-// 파문은 가까운 곳에서만(멀면 점 무늬로 깨진다).
-float rNear = 1.0 - smoothstep(6.0, 22.0, length(vViewPosition));
-if (rPuddle * rNear > 0.01) {
-  vec2 rg = rippleGrad(rw, uTime) * rPuddle * rNear;
+// 물이 고이면 수면은 평평하다(아스팔트 결이 물에 잠긴다). 물막만 있어도 결이 조금 무뎌진다.
+normal = normalize(mix(normal, normalize(vNormal), clamp(rPuddle + uWetness * 0.3, 0.0, 1.0)));
+// 빗방울 파문은 가까운 고인 물에서만(멀면 점 무늬로 깨진다). 파문은 비친 모습도 흔든다(rShake).
+float rNear = 1.0 - smoothstep(8.0, 30.0, length(vViewPosition));
+vec2 rShake = vec2(0.0);
+if (uRain * rPuddle * rNear > 0.01) {
+  vec2 rg = rippleGrad(rw, uTime) * uRain;
   vec3 nW = normalize(vec3(-rg.x, 1.0, -rg.y));
   normal = normalize(mix(normal, normalize((viewMatrix * vec4(nW, 0.0)).xyz), rPuddle * rNear));
+  rShake = rg * (rPuddle * rNear * 0.012 / (1.0 + length(vViewPosition) * 0.08));
 }
 `,
       ],
       ['#include <emissivemap_fragment>', 'totalEmissiveRadiance += diffuseColor.rgb * uLampColor * lampPool(rs, rl, rhw) * uStreetLights * 520.0;'],
+      // 젖은 날: 환경 반사 대신 화면 반사(반사 패스가 지난 프레임에 만든 것, 정보 없는 곳은 환경맵 그대로).
+      ['#include <lights_fragment_maps>', ssrRadianceGlsl('vRoadW', 'rShake')],
+      [
+        '#include <lights_fragment_end>',
+        /* glsl */ `
+// 모든 가로등의 정반사: 젖을수록 시선 방향으로 길게 늘어난 빛줄기(마른 날은 거의 등방).
+// 앞쪽 3칸·뒤 1칸만 보고, 멀면 서서히 끈다.
+if (rLampSpecOn > 0.5) {
+  float rK0 = floor((rs - uLampOffset) / uLampSpacing);
+  float rA = max(material.roughness * material.roughness, mix(0.004, 0.025, uWetness));
+  float rStretch = mix(1.2, 3.6, uWetness);
+  for (int j = -1; j <= 3; j++) {
+    int k = int(rK0) + j;
+    if (k < 0 || float(k) >= uLampCount) continue;
+    vec4 lp = texelFetch(uLampPos, ivec2(k, 0), 0);
+    if (lp.w < 0.5) continue;
+    vec3 toL = lp.xyz - vRoadW;
+    float d2 = dot(toL, toL);
+    vec3 L = normalize((viewMatrix * vec4(toL, 0.0)).xyz);
+    float fade = 1.0 - smoothstep(9000.0, 16000.0, d2);
+    reflectedLight.directSpecular += uLampColor * (uLampI * uStreetLights * fade / max(d2, 4.0) * streakGGX(normal, geometryViewDir, L, rA, rStretch));
+  }
+}
+`,
+      ],
+      ['#include <dithering_fragment>', ssrAlphaGlsl('rSsr')],
     ],
   });
+  // 노면만: 가로등 점광원의 정반사를 빼는 조명 조각(위의 직접 계산과 겹치지 않게).
+  const patched = road.onBeforeCompile;
+  road.onBeforeCompile = (shader, renderer) => {
+    patched.call(road, shader, renderer);
+    shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_begin>', roadLightsBegin());
+  };
+  return road;
 }
 
-/** 런오프(포장 갓길): 정점 색 + 젖음. */
+/** 런오프(포장 갓길): 정점 색 + 젖음. 아스팔트 갓길은 젖으면 노면처럼 웅덩이가 생기고 반사를 받는다. */
 export function createRunoffMaterial(): MeshStandardMaterial {
   const m = new MeshStandardMaterial({ vertexColors: true, roughness: 0.92 });
   return patchMaterial(m, {
     key: 'apex-runoff',
+    uniforms: { ...ROAD_SSR_UNIFORMS },
+    vertexHeader: 'varying vec3 vRunW;',
+    vertexAfter: [['#include <begin_vertex>', 'vRunW = (modelMatrix * vec4(position, 1.0)).xyz;']],
+    fragmentHeader: WET_GLSL + SSR_RECEIVER_GLSL + 'varying vec3 vRunW;',
     fragmentAfter: [
-      ['#include <color_fragment>', 'diffuseColor.rgb *= 1.0 - uWetness * 0.35; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.85, 0.88, 0.92), uSnow * 0.8);'],
-      ['#include <roughnessmap_fragment>', 'roughnessFactor = mix(roughnessFactor, 0.35, uWetness);'],
+      [
+        '#include <color_fragment>',
+        /* glsl */ `
+// 아스팔트 갓길(어둡고 회색)만 물이 고이고 반사를 받는다. 잔디·자갈은 젖어 어두워지기만.
+float oMax = max(vColor.r, max(vColor.g, vColor.b));
+float oAsph = (1.0 - smoothstep(0.07, 0.11, oMax)) * (1.0 - smoothstep(0.015, 0.04, oMax - min(vColor.r, min(vColor.g, vColor.b))));
+float oPuddle = puddleCoverage(puddleField(vRunW.xz) + 0.05, uWetness) * oAsph;
+float oSsr = uWetness * oAsph * mix(0.35 + 0.2 * rNoise(vRunW.xz * 2.7), 1.0, oPuddle) * (1.0 - uSnow);
+diffuseColor.rgb *= (1.0 - uWetness * 0.35) * mix(1.0, 0.7, oPuddle);
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.85, 0.88, 0.92), uSnow * 0.8);
+`,
+      ],
+      ['#include <roughnessmap_fragment>', 'roughnessFactor = mix(roughnessFactor, 0.35, uWetness); roughnessFactor = mix(roughnessFactor, 0.04, oPuddle);'],
+      ['#include <lights_fragment_maps>', ssrRadianceGlsl('vRunW')],
+      ['#include <dithering_fragment>', ssrAlphaGlsl('oSsr')],
+    ],
+  });
+}
+
+/** 연석(빨강·흰 띠, 정점 색): 젖으면 칠이 어둡고 매끈해지며 노면처럼 반사를 받는다. */
+export function createCurbMaterial(): MeshStandardMaterial {
+  return patchMaterial(new MeshStandardMaterial({ vertexColors: true, roughness: 0.55 }), {
+    key: 'apex-curb',
+    uniforms: { ...ROAD_SSR_UNIFORMS },
+    vertexHeader: 'varying vec3 vCurbW;',
+    vertexAfter: [['#include <begin_vertex>', 'vCurbW = (modelMatrix * vec4(position, 1.0)).xyz;']],
+    fragmentHeader: WET_GLSL + SSR_RECEIVER_GLSL + 'varying vec3 vCurbW;',
+    fragmentAfter: [
+      [
+        '#include <color_fragment>',
+        /* glsl */ `
+// 젖으면 칠이 어두워지고, 눈은 얼룩으로 쌓인다(칠이 고르게 바래 보이지 않게).
+diffuseColor.rgb *= 1.0 - uWetness * 0.3;
+float cSnow = uSnow * smoothstep(0.38, 0.62, rNoise(vCurbW.xz * 0.9) * 0.7 + rNoise(vCurbW.xz * 3.7) * 0.3);
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.85, 0.88, 0.92), cSnow);
+float cSsr = uWetness * 0.62 * (1.0 - cSnow);
+`,
+      ],
+      ['#include <roughnessmap_fragment>', 'roughnessFactor = mix(roughnessFactor, 0.16, uWetness);'],
+      ['#include <lights_fragment_maps>', ssrRadianceGlsl('vCurbW')],
+      ['#include <dithering_fragment>', ssrAlphaGlsl('cSsr')],
     ],
   });
 }
@@ -253,7 +437,7 @@ export function createWallMaterial(): MeshStandardMaterial {
     uniforms: { uBanner: { value: makeBannerAtlas() }, uConcrete: { value: photo ? photoTexture('concrete', 'color') : null }, uConcreteOn: { value: photo ? 1 : 0 } },
     vertexHeader: 'varying vec2 vWallUv;',
     vertexAfter: [['#include <begin_vertex>', 'vWallUv = uv;']],
-    fragmentHeader: 'uniform sampler2D uBanner;\nuniform sampler2D uConcrete;\nuniform float uConcreteOn;\nvarying vec2 vWallUv;',
+    fragmentHeader: WET_GLSL + 'uniform sampler2D uBanner;\nuniform sampler2D uConcrete;\nuniform float uConcreteOn;\nvarying vec2 vWallUv;',
     fragmentAfter: [
       [
         '#include <color_fragment>',
@@ -270,10 +454,14 @@ vec3 wBanner = textureGrad(uBanner, wo + vec2(wu * 0.5, (vWallUv.y - 0.12) / 0.7
 // 실사 콘크리트(벽 길이 12m = u 1, 텍스처 한 장 ≈ 2m)
 vec3 wConcrete = uConcreteOn > 0.5 ? texture2D(uConcrete, vec2(vWallUv.x * 6.0, vWallUv.y * 0.48)).rgb * 1.25 : vec3(1.0);
 diffuseColor.rgb = mix(diffuseColor.rgb * wConcrete * (0.92 + 0.08 * step(0.5, fract(vWallUv.x * 4.0))), wBanner, wIn);
-diffuseColor.rgb *= 1.0 - uWetness * 0.25;
+// 젖은 벽: 위에서 흘러내린 물 자국(가는 세로 줄)이 더 어둡고 번들거린다. 광고판(비닐)은 물막이 고르게 덮여 더 매끈.
+float wRun = rNoise(vec2(vWallUv.x * 150.0, vWallUv.y * 1.6 + vWallUv.x * 3.0));
+float wWet = uWetness * (0.65 + 0.35 * wRun);
+diffuseColor.rgb *= 1.0 - 0.32 * wWet * (1.0 - 0.5 * wIn);
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.88, 0.9, 0.94), uSnow * step(vWallUv.y, -0.5));
 `,
       ],
+      ['#include <roughnessmap_fragment>', 'roughnessFactor = mix(roughnessFactor, mix(0.42, 0.18, wIn), wWet);'],
     ],
   });
 }

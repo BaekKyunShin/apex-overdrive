@@ -7,6 +7,7 @@ import { FinishEffect, type ToneMode } from './finishEffect';
 import type { MotionBlur } from './motionBlur';
 import type { QualitySettings } from './quality';
 import { SpeedEffect } from './speedEffect';
+import { RoadReflections } from './ssr';
 
 type Rgb3 = readonly [number, number, number];
 
@@ -39,6 +40,8 @@ export interface PipelineOptions {
   /** 카메라 모션 블러(깊이 버퍼 필요). 기본: 품질 낮음이 아니면 켠다. */
   motionBlur?: boolean;
   toneMode?: ToneMode;
+  /** 젖은 노면 화면 공간 반사(ssr.ts). 기본: 품질 낮음이 아니면 켠다(마른 날은 패스가 스스로 쉰다). */
+  reflections?: boolean;
   /** 픽셀 읽기(테스트·스크린샷)용. */
   preserveDrawingBuffer?: boolean;
 }
@@ -58,6 +61,8 @@ export class RenderPipeline {
   readonly ao?: N8AOPostPass;
   /** 카메라 모션 블러(품질 낮음에서는 없음). 세기 0이면 화면이 바뀌지 않는다. */
   readonly motionBlur?: MotionBlur;
+  /** 젖은 노면 반사(품질 낮음에서는 없음). */
+  readonly reflections?: RoadReflections;
   /** 눈 적응(GPU 자동 노출, 실수형 렌더 타깃을 못 쓰면 없음). setExposure에 설정을 주면 켜진다. */
   readonly autoExposure?: AutoExposurePass;
   private baseExposure = 1;
@@ -118,6 +123,11 @@ export class RenderPipeline {
       ao.setQualityMode(quality.level === 'high' ? 'Medium' : 'Low');
       this.composer.addPass(ao);
       this.ao = ao;
+    }
+    // 젖은 노면 반사: AO 뒤(반사된 장면에 AO가 들어가고 반사가 AO로 어두워지지 않게), 블러·블룸 앞(같이 번지고 빛나게).
+    if ((opts.reflections ?? quality.level !== 'low') && perspective) {
+      this.reflections = new RoadReflections(camera as PerspectiveCamera);
+      this.composer.addPass(this.reflections);
     }
     // 눈 적응: 톤매핑 전 화면(AO 뒤)을 측광해 GPU 안에서 노출 보정까지 끝낸다(CPU로 읽지 않아 GPU 대기 끊김이 없다).
     // 화면 버퍼는 읽기만 한다. 그리기: 적응 매 프레임 1회 + 측광 2프레임에 1회.
