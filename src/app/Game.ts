@@ -23,6 +23,7 @@ import { LampLights } from '../render/track/lampLights';
 import { Precipitation } from '../render/weather/precipitation';
 import { AirStreaks } from '../render/fx/airStreaks';
 import { CarFx } from '../render/fx/carFx';
+import { SlipstreamFx, type SlipLead } from '../render/fx/slipstreamFx';
 import { buildTrackScene, type TrackScene } from '../render/track/trackScene';
 import { AiDriver } from '../sim/ai/driver';
 import { buildRacingLine, type RacingLine } from '../sim/ai/racingLine';
@@ -111,6 +112,9 @@ export class Game {
   private readonly fx: CarFx;
   /** 고속에서 카메라 곁을 스치는 공기·먼지 줄무늬. */
   private readonly air: AirStreaks;
+  /** 슬립스트림을 타는 동안 앞차 꽁무니에서 내 차를 감싸 흐르는 바람 터널. */
+  private readonly slipFx: SlipstreamFx;
+  private readonly slipLeadPose: SlipLead = { x: 0, y: 0, z: 0, yaw: 0, halfLength: 2.2 };
   private vehicle!: Vehicle;
   private carView!: CarView;
   private carIndex: number;
@@ -229,6 +233,7 @@ export class Game {
     this.precipitation = new Precipitation(this.scene, this.quality.maxParticles * 3);
     this.fx = new CarFx(this.scene, this.quality.maxParticles);
     this.air = new AirStreaks(this.scene, Math.round(this.quality.maxParticles / 6));
+    this.slipFx = new SlipstreamFx(this.scene, 160);
     const found = CARS.findIndex((c) => c.id === params.car);
     this.carIndex = found >= 0 ? found : CARS.findIndex((c) => c.id === 'porsche-911-gt3-rs');
     this.time = params.timeOfDay ?? 'sunset';
@@ -270,6 +275,7 @@ export class Game {
     this.precipitation.apply(this.conditions);
     this.fx.apply(this.conditions);
     this.air.apply(this.conditions);
+    this.slipFx.apply(this.conditions);
     if (announce) this.flash(`${TIME_LABEL[this.time]} · ${WEATHER_LABEL[this.weather]}`);
   }
 
@@ -698,6 +704,7 @@ export class Game {
     this.applyCamera(target);
     this.updatePassBy(dt);
     this.air.update(dt, this.camera, feel.air);
+    this.updateSlipFx(dt);
     if (feel.boostStarted) this.audio?.boost();
 
     const root = this.carView.model.root;
@@ -831,6 +838,17 @@ export class Game {
     this.rivalDist.length = 0;
     for (let i = 1; i < es.length; i++) this.rivalDist.push(es[i]!.progress.distance);
     this.overtakes.reset(es[0]!.progress.distance, this.rivalDist);
+  }
+
+  /** 바람 터널: 슬립스트림을 주는 앞차(그려진 위치)에서 내 차로. 레이스 중이 아니면 사라진다. */
+  private updateSlipFx(dt: number): void {
+    const r = this.session.phase === 'racing' && this.slipIndex >= 0 ? this.rivals.list[this.slipIndex] : undefined;
+    let lead: SlipLead | null = null;
+    if (r) {
+      const p = r.view.model.root.position;
+      lead = Object.assign(this.slipLeadPose, { x: p.x, y: p.y, z: p.z, yaw: r.vehicle.yaw, halfLength: r.vehicle.params.halfLength });
+    }
+    this.slipFx.update(dt, lead, this.carView.model.root.position, r ? this.slip : 0);
   }
 
   /** 플레이어가 받는 슬립스트림 세기(가장 센 앞차)와 그 차 번호를 기억한다. */
