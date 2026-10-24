@@ -26,7 +26,12 @@ export class CarFx {
   private lastGear = 1;
   private wet = 0;
   private snow = 0;
+  private night = false;
   private emitCarry = new Float32Array(16);
+  /** 물보라 입자 이월(차마다 따로: 바퀴 4 물줄기 + 뒷바퀴 2 물안개 + 2 테일램프 빛). */
+  private readonly sprayCarry = new WeakMap<object, Float32Array>();
+  /** 플레이어 차 위치(상대 차 물보라를 가까운 차만 뿌리게). */
+  private readonly playerAt = new Vector3();
 
   constructor(scene: Scene, maxParticles: number) {
     this.pool = new ParticlePool(maxParticles);
@@ -38,6 +43,7 @@ export class CarFx {
     this.wet = c.wetness;
     this.snow = c.snowCover;
     const night = c.time === 'night';
+    this.night = night;
     const k = night ? 0.28 : c.time === 'sunset' ? 0.75 : 0.95;
     this.renderer.setLight(k, k * (night ? 1.05 : 0.97), k * (night ? 1.2 : 0.95));
   }
@@ -55,6 +61,114 @@ export class CarFx {
     this.pool.spawn(spawn);
   }
 
+  /** 물보라 이월 칸(차마다 8칸). */
+  private sprayCount(owner: object, slot: number, rate: number, dt: number): number {
+    let carry = this.sprayCarry.get(owner);
+    if (!carry) {
+      carry = new Float32Array(8);
+      this.sprayCarry.set(owner, carry);
+    }
+    const v = carry[slot]! + rate * dt;
+    const n = Math.floor(v);
+    carry[slot] = v - n;
+    return n;
+  }
+
+  /**
+   * 젖은 노면 바퀴 물보라(at = 바퀴 접지점 월드 위치). 뒷바퀴: 바퀴가 걷어 올린 굵은 물줄기 + 차 뒤로 길게 남는 물안개,
+   * 밤에는 테일램프 빛에 붉게 물든 안개(가산). 앞바퀴: 옆으로 옅은 물줄기.
+   * mist: 물안개 양(플레이어 차는 카메라가 그 안을 지나므로 옅게, 앞서 가는 상대 차는 진하게).
+   */
+  private sprayWheel(owner: object, i: number, at: Vector3, v: Vehicle, speed: number, dt: number, mist: number): void {
+    const rear = i >= 2;
+    const fast = Math.min(1, (speed - 8) / 30) * this.wet;
+    // 밤에는 주변광(uLight)이 어두워 물안개가 안 보이므로 색을 조금 올려 둔다(가로등·뒤차 불빛에 비친 안개).
+    const tone = this.night ? 1.05 : 0.88;
+    const back = 2.5 + speed * 0.06;
+    const nJet = this.sprayCount(owner, i, (rear ? 30 : 10) * fast, dt);
+    for (let k = 0; k < nJet; k++) {
+      const out = (Math.random() - 0.5) * (rear ? 1.6 : 3);
+      this.emit({
+        x: at.x + (Math.random() - 0.5) * 0.25,
+        y: at.y + 0.15,
+        z: at.z + (Math.random() - 0.5) * 0.25,
+        vx: v.vx * 0.72 - fwd.x * back + fwd.z * out,
+        vy: 0.6 + Math.random() * (rear ? 1.9 : 1.1),
+        vz: v.vz * 0.72 - fwd.z * back - fwd.x * out,
+        life: 0.32 + Math.random() * 0.3,
+        size0: 0.22,
+        size1: rear ? 1.5 : 1,
+        r: tone,
+        g: tone * 1.02,
+        b: tone * 1.06,
+        a: rear ? 0.26 : 0.14,
+        drag: 1.8,
+        gravity: -6,
+        glow: false,
+      });
+    }
+    if (!rear) return;
+    const nMist = this.sprayCount(owner, 4 + i - 2, 15 * fast * mist, dt);
+    for (let k = 0; k < nMist; k++) {
+      this.emit({
+        x: at.x + (Math.random() - 0.5) * 0.5,
+        y: at.y + 0.3 + Math.random() * 0.3,
+        z: at.z + (Math.random() - 0.5) * 0.5,
+        vx: v.vx * 0.84 + (Math.random() - 0.5) * 1.4,
+        vy: 0.3 + Math.random() * 0.6,
+        vz: v.vz * 0.84 + (Math.random() - 0.5) * 1.4,
+        life: 0.9 + Math.random() * 0.8,
+        size0: 0.7,
+        size1: 3.4 + Math.random() * 1.4,
+        r: tone,
+        g: tone * 1.02,
+        b: tone * 1.06,
+        a: this.night ? 0.08 : 0.1,
+        drag: 1.1,
+        gravity: 0.15,
+        glow: false,
+      });
+    }
+    if (!this.night) return;
+    const nGlow = this.sprayCount(owner, 6 + i - 2, 6 * fast * mist, dt);
+    for (let k = 0; k < nGlow; k++) {
+      this.emit({
+        x: at.x - fwd.x * 0.6,
+        y: at.y + 0.55,
+        z: at.z - fwd.z * 0.6,
+        vx: v.vx * 0.86,
+        vy: 0.25,
+        vz: v.vz * 0.86,
+        life: 0.55 + Math.random() * 0.35,
+        size0: 1.1,
+        size1: 3.2,
+        r: 0.42,
+        g: 0.035,
+        b: 0.02,
+        a: 0.2,
+        drag: 1.2,
+        gravity: 0.1,
+        glow: true,
+      });
+    }
+  }
+
+  /** 상대 차 물보라(젖은 날, 플레이어 가까이 있는 차만). update() 뒤에 부른다. */
+  spray(dt: number, v: Vehicle, model: CarModel): void {
+    if (this.wet <= 0.4 || v.airborne) return;
+    const speed = Math.abs(v.speed);
+    if (speed <= 8) return;
+    const root = model.root;
+    if (root.position.distanceToSquared(this.playerAt) > 90 * 90) return;
+    root.updateMatrixWorld();
+    fwd.set(Math.sin(v.yaw), 0, Math.cos(v.yaw));
+    for (let i = 0; i < 4; i++) {
+      const wp = model.wheels[i]!;
+      tmp.set(wp.x, 0, wp.z).applyMatrix4(root.matrixWorld);
+      this.sprayWheel(v, i, tmp, v, speed, dt, 1);
+    }
+  }
+
   /**
    * contact: 이번 프레임 가장 센 충돌, 없으면 닿은 채 긁는 접점(impulse 0, slide > 0).
    * pops: 이번 프레임 오버런 팝 세기(exhaustVoice의 ExhaustEvents, 소리와 같은 값).
@@ -63,6 +177,7 @@ export class CarFx {
     this.time += dt;
     const root = model.root;
     root.updateMatrixWorld();
+    this.playerAt.copy(root.position);
     const speed = Math.abs(v.speed);
     fwd.set(Math.sin(v.yaw), 0, Math.cos(v.yaw));
 
@@ -126,30 +241,8 @@ export class CarFx {
           });
         }
       }
-      // 빗길 뒷바퀴 물보라
-      if (i >= 2 && this.wet > 0.4 && speed > 12 && !v.airborne) {
-        const n = this.count(8 + i, speed * this.wet * 0.9, dt);
-        for (let k = 0; k < n; k++) {
-          this.emit({
-            x: tmp.x,
-            y: tmp.y + 0.25,
-            z: tmp.z,
-            vx: v.vx * 0.55 + (Math.random() - 0.5) * 2.5 - fwd.x * 4,
-            vy: 1.2 + Math.random() * 1.6,
-            vz: v.vz * 0.55 + (Math.random() - 0.5) * 2.5 - fwd.z * 4,
-            life: 0.7 + Math.random() * 0.5,
-            size0: 0.4,
-            size1: 2.6,
-            r: 0.85,
-            g: 0.88,
-            b: 0.92,
-            a: 0.22,
-            drag: 2.2,
-            gravity: -3,
-            glow: false,
-          });
-        }
-      }
+      // 빗길 물보라: 뒷바퀴 물줄기 + 뒤로 끌리는 물안개(밤엔 테일램프 빛), 앞바퀴는 옆으로 옅게.
+      if (this.wet > 0.4 && speed > 8 && !v.airborne) this.sprayWheel(v, i, tmp, v, speed, dt, 0.45);
     }
     this.skids.flush(this.time);
 
