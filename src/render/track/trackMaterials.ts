@@ -367,11 +367,17 @@ export function createCurbMaterial(): MeshStandardMaterial {
     uniforms: { ...ROAD_SSR_UNIFORMS },
     vertexHeader: 'varying vec3 vCurbW;',
     vertexAfter: [['#include <begin_vertex>', 'vCurbW = (modelMatrix * vec4(position, 1.0)).xyz;']],
-    fragmentHeader: SSR_RECEIVER_GLSL + 'varying vec3 vCurbW;',
+    fragmentHeader: WET_GLSL + SSR_RECEIVER_GLSL + 'varying vec3 vCurbW;',
     fragmentAfter: [
       [
         '#include <color_fragment>',
-        'diffuseColor.rgb *= 1.0 - uWetness * 0.3; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.85, 0.88, 0.92), uSnow * 0.5); float cSsr = uWetness * 0.62 * (1.0 - uSnow);',
+        /* glsl */ `
+// 젖으면 칠이 어두워지고, 눈은 얼룩으로 쌓인다(칠이 고르게 바래 보이지 않게).
+diffuseColor.rgb *= 1.0 - uWetness * 0.3;
+float cSnow = uSnow * smoothstep(0.38, 0.62, rNoise(vCurbW.xz * 0.9) * 0.7 + rNoise(vCurbW.xz * 3.7) * 0.3);
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.85, 0.88, 0.92), cSnow);
+float cSsr = uWetness * 0.62 * (1.0 - cSnow);
+`,
       ],
       ['#include <roughnessmap_fragment>', 'roughnessFactor = mix(roughnessFactor, 0.16, uWetness);'],
       ['#include <lights_fragment_maps>', ssrRadianceGlsl('vCurbW')],
