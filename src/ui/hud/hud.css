@@ -726,3 +726,76 @@
     transition: none;
   }
 }
+
+/* 출발 신호등 */
+.hud-lights {
+  position: absolute;
+  top: calc(120 * var(--u));
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: calc(18 * var(--u));
+  padding: calc(16 * var(--u)) calc(24 * var(--u));
+  border-radius: calc(8 * var(--u));
+}
+.hud-lights__lamp {
+  width: calc(46 * var(--u));
+  height: calc(46 * var(--u));
+  border-radius: 50%;
+  background: #2a0c10;
+  box-shadow: inset 0 0 calc(10 * var(--u)) rgba(0, 0, 0, 0.8);
+}
+.hud-lights__lamp.is-on {
+  background: radial-gradient(circle at 40% 35%, #ff8a8a, #ff1a2d 45%, #a3000f);
+  box-shadow: 0 0 calc(26 * var(--u)) rgba(255, 30, 50, 0.85);
+}
+.hud-lights__go {
+  position: absolute;
+  top: calc(110 * var(--u));
+  left: 50%;
+  transform: translateX(-50%) skewX(var(--hud-slant));
+  font-size: calc(96 * var(--u));
+  font-style: italic;
+  color: var(--sector-green);
+  text-shadow: 0 0 calc(30 * var(--u)) rgba(47, 224, 122, 0.7);
+}
+
+/* 결과표 */
+.hud-results {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  min-width: calc(640 * var(--u));
+  padding: calc(28 * var(--u)) calc(36 * var(--u));
+  border-radius: calc(6 * var(--u));
+}
+.hud-results__title {
+  font-size: calc(40 * var(--u));
+  font-style: italic;
+  font-weight: 800;
+  margin-bottom: calc(18 * var(--u));
+  border-bottom: 2px solid var(--accent);
+  padding-bottom: calc(10 * var(--u));
+}
+.hud-results__row {
+  display: grid;
+  grid-template-columns: calc(56 * var(--u)) 1fr calc(150 * var(--u)) calc(150 * var(--u));
+  gap: calc(12 * var(--u));
+  padding: calc(7 * var(--u)) 0;
+  font-size: calc(20 * var(--u));
+  border-bottom: 1px solid var(--hud-line);
+}
+.hud-results__row.is-player {
+  color: var(--gold, #ffc542);
+}
+.hud-results__time,
+.hud-results__best {
+  text-align: right;
+}
+.hud-results__hint {
+  margin-top: calc(16 * var(--u));
+  color: var(--text-dim);
+  font-size: calc(14 * var(--u));
+  text-align: right;
+}

@@ -4,10 +4,13 @@ import { h } from './dom';
 import { LapPanel } from './LapPanel';
 import { Minimap } from './Minimap';
 import { PositionBadge } from './PositionBadge';
+import { Results, type ResultRow } from './Results';
+import { StartLights } from './StartLights';
 import { SpeedCluster } from './SpeedCluster';
 import type { HudState, MinimapMarker, MinimapTrack, NotifyKind } from './types';
 
 export type { HudState, MinimapMarker, MinimapTrack, NotifyKind } from './types';
+export type { ResultRow } from './Results';
 
 /** 레이스 HUD. 부모(위치 지정된 요소)를 가득 채우고 마우스 입력은 통과시킨다. */
 export class Hud {
@@ -17,6 +20,8 @@ export class Hud {
   private readonly minimap: Minimap;
   private readonly cluster: SpeedCluster;
   private readonly banner: Banner;
+  private readonly lights: StartLights;
+  private readonly results: Results;
 
   constructor(parent: HTMLElement) {
     this.root = h('div', 'hud', parent);
@@ -25,6 +30,21 @@ export class Hud {
     this.minimap = new Minimap(this.root);
     this.cluster = new SpeedCluster(this.root);
     this.banner = new Banner(this.root);
+    this.lights = new StartLights(this.root);
+    this.results = new Results(this.root);
+  }
+
+  /** 출발 신호등: 켜진 등 수와 카운트다운 중인지. */
+  setStart(lightsOn: number, counting: boolean, dt: number): void {
+    this.lights.update(lightsOn, counting, dt);
+  }
+
+  showResults(rows: readonly ResultRow[], title: string): void {
+    this.results.show(rows, title);
+  }
+
+  hideResults(): void {
+    this.results.hide();
   }
 
   /** 트랙 중심선을 미니맵에 한 번 그린다. startIndex = 출발선 점 번호. */

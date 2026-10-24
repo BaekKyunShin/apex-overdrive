@@ -17,21 +17,28 @@ import { LampLights } from '../render/track/lampLights';
 import { Precipitation } from '../render/weather/precipitation';
 import { CarFx } from '../render/fx/carFx';
 import { buildTrackScene, type TrackScene } from '../render/track/trackScene';
-import { createContact, resolveWalls } from '../sim/collision/collision';
+import { buildRacingLine, type RacingLine } from '../sim/ai/racingLine';
+import { createContact, resolveCarPair, resolveWalls } from '../sim/collision/collision';
+import { DriftScore } from '../sim/race/drift';
+import { RaceSession, gridSlots } from '../sim/race/session';
+import { slipstreamFactor } from '../sim/race/slipstream';
 import { SURFACES } from '../sim/track/surfaces';
 import { buildTrack, type Track } from '../sim/track/track';
 import { calibrate } from '../sim/vehicle/calibrate';
 import { FULL_ASSISTS, NO_ASSISTS, emptyInput, type Assists, type CarSpec } from '../sim/vehicle/types';
 import { Vehicle } from '../sim/vehicle/vehicle';
 import { formatLapTime } from '../ui/hud/format';
-import { Hud, type HudState, type MinimapMarker } from '../ui/hud/Hud';
-import { LapTimer } from '../sim/race/lapTimer';
+import { Hud, type HudState, type MinimapMarker, type ResultRow } from '../ui/hud/Hud';
 import { DebugOverlay } from './DebugOverlay';
 import { FixedStepper } from './fixedStep';
 import type { LaunchParams } from './launchParams';
+import { Rivals, rivalSpecs } from './Rivals';
 import { openTuningPanel } from './TuningPanel';
 
 const STEP = 1 / 120;
+/** AI 상대 수와 플레이어 출발 칸(0부터, 5번째). */
+const RIVAL_COUNT = 7;
+const PLAYER_GRID = 4;
 
 const ASSIST_LEVELS: { label: string; assists: Assists }[] = [
   { label: '주행 보조: 전체', assists: FULL_ASSISTS },
@@ -72,12 +79,20 @@ export class Game {
   private readonly input = emptyInput();
   private readonly prev: Pose = { x: 0, y: 0, z: 0, yaw: 0 };
   private readonly hud: Hud;
-  private readonly laps: LapTimer;
+  private readonly line: RacingLine;
+  private readonly rivals: Rivals;
+  private session!: RaceSession;
+  private readonly drift = new DriftScore();
+  private readonly pairContact = createContact();
+  private readonly allVehicles: Vehicle[] = [];
+  private wrongWayShown = false;
+  private resultsShown = false;
+  private readonly raceSeed: number;
   private readonly hudState: HudState = {
     speedKmh: 0, gear: 1, rpm: 0, idleRpm: 800, redlineRpm: 7000, electric: false, limiter: false, nitro: 1, nitroActive: false,
     gLong: 0, gLat: 0, drifting: false, driftAngleDeg: 0, lap: 1, totalLaps: 3, lapTimeMs: 0,
   };
-  private readonly markers: MinimapMarker[] = [{ x: 0, z: 0, yaw: 0, kind: 'player' }];
+  private readonly markers: MinimapMarker[] = [];
   private helpEl?: HTMLDivElement;
   private readonly debug: DebugOverlay;
   private readonly timer = new Timer();
@@ -103,6 +118,8 @@ export class Game {
 
     this.def = (params.track && trackById(params.track)) || TRACKS[0]!;
     this.track = buildTrack(this.def.layout);
+    this.line = buildRacingLine(this.track, { margin: 1.5, lateralAccel: 10, brakeAccel: 9, topSpeed: 90 });
+    this.raceSeed = params.seed ?? 7;
     this.trackScene = buildTrackScene(this.track, this.def, this.quality, params.seed ?? 7);
     this.scene.add(this.trackScene.group);
     this.lampLights = new LampLights(this.scene, this.trackScene.lamps, this.quality.level === 'high' ? 4 : this.quality.level === 'medium' ? 3 : 2);
@@ -127,14 +144,14 @@ export class Game {
 
     this.hud = new Hud(uiRoot);
     this.hud.setTrack({ xs: this.track.px, zs: this.track.pz }, Math.round(this.def.startS / this.track.spacing) % this.track.count);
-    this.laps = new LapTimer(this.track.length, this.def.startS);
-    this.laps.reset(this.def.startS);
     this.hudState.totalLaps = this.def.laps;
+    this.rivals = new Rivals(this.scene, this.track, this.line);
     this.debug = new DebugOverlay(uiRoot, params.debug);
     this.addHelp(uiRoot);
 
     this.applyConditions(false);
     this.spawnCar(CARS[this.carIndex]!);
+    this.startRace();
 
     this.timer.connect(document);
     window.addEventListener('resize', () => this.resize());
@@ -181,6 +198,55 @@ export class Game {
     this.chase.snap(this.cameraTarget());
     this.far.snap(this.cameraTarget());
     this.flash(`${spec.brand} ${spec.model}`);
+  }
+
+  /** 그리드에 줄 세우고 신호등부터 다시 시작한다. */
+  private startRace(): void {
+    const total = 1 + RIVAL_COUNT;
+    const slots = gridSlots(total, this.def.startS, this.track.length);
+    const mine = Math.min(PLAYER_GRID, total - 1);
+    const v = this.vehicle;
+    v.placeAt(this.track, slots[mine]!.s, slots[mine]!.lateral);
+    v.nitro = 1;
+    this.rivals.spawn(rivalSpecs(CARS[this.carIndex]!, RIVAL_COUNT, this.raceSeed), slots.filter((_, i) => i !== mine), this.raceSeed, this.conditions.grip);
+    this.allVehicles.length = 0;
+    this.allVehicles.push(v, ...this.rivals.list.map((r) => r.vehicle));
+    this.session = new RaceSession(
+      this.track.length,
+      this.def.startS,
+      this.def.laps,
+      [{ id: 'player', isPlayer: true, s: () => this.vehicle.q.s }, ...this.rivals.list.map((r) => ({ id: r.id, isPlayer: false, s: () => r.vehicle.q.s }))],
+      { countdownSeconds: 4, holdSeconds: 0.3 + Math.random() * 0.7 },
+    );
+    this.markers.length = 0;
+    this.markers.push({ x: 0, z: 0, yaw: 0, kind: 'player' });
+    for (let i = 0; i < RIVAL_COUNT; i++) this.markers.push({ x: 0, z: 0, yaw: 0, kind: 'rival' });
+    this.drift.total = 0;
+    this.wrongWayShown = false;
+    this.resultsShown = false;
+    this.hud.hideResults();
+    this.savePrev();
+    this.rivals.savePrev();
+    this.chase.snap(this.cameraTarget());
+    this.far.snap(this.cameraTarget());
+  }
+
+  /** 완주 결과표: 아직 못 들어온 AI는 남은 거리를 평균 속도로 나눠 도착 시각을 어림한다. */
+  private showResults(): void {
+    const session = this.session;
+    const t = session.timeMs;
+    const lapLen = this.track.length * this.def.laps;
+    const rows: ResultRow[] = session.standings().map((r) => {
+      const e = session.entrants.find((x) => x.id === r.id)!;
+      const spec = r.id === 'player' ? CARS[this.carIndex]! : this.rivals.list.find((x) => x.id === r.id)!.spec;
+      let timeMs = e.finishedAtMs;
+      if (timeMs === undefined && e.progress.distance > 0) timeMs = t + ((lapLen - e.progress.distance) / Math.max(1, e.progress.distance / (t / 1000))) * 1000;
+      return { position: r.position, name: `${spec.brand} ${spec.model}`, timeMs, bestLapMs: e.progress.bestLapMs, isPlayer: e.isPlayer };
+    });
+    rows.sort((a, b) => (a.timeMs ?? Infinity) - (b.timeMs ?? Infinity));
+    rows.forEach((r, i) => (r.position = i + 1));
+    const me = rows.find((r) => r.isPlayer)!;
+    this.hud.showResults(rows, `FINISH  P${me.position}`);
   }
 
   private addHelp(uiRoot: HTMLElement): void {
@@ -247,7 +313,9 @@ export class Game {
 
   private handleKeys(): void {
     const kb = this.keyboard;
-    if (kb.wasPressed('reset')) {
+    if (kb.wasPressed('reset') && this.session.phase === 'finished') {
+      this.startRace();
+    } else if (kb.wasPressed('reset')) {
       const v = this.vehicle;
       v.placeAt(this.track, v.q.s, 0);
       v.nitro = 1;
@@ -320,10 +388,30 @@ export class Game {
     const env = { track: this.track, gripScale: this.conditions.grip, assists: ASSIST_LEVELS[this.assistLevel]!.assists };
     const { steps, alpha } = this.stepper.advance(dt);
     let hit: { impulse: number; slide: number; x: number; z: number; nx: number; nz: number } | null = null;
+    const racing = this.session.canDrive;
+    const all = this.allVehicles;
+    let wallHit = false;
     for (let i = 0; i < steps; i++) {
       this.savePrev();
-      v.step(STEP, this.input, env);
+      this.rivals.savePrev();
+      if (racing) {
+        // 슬립스트림: 앞차 뒤에 붙으면 공기저항이 줄고 니트로가 조금씩 찬다.
+        const slip = slipstreamFactor(v, all);
+        v.step(STEP, this.input, { ...env, dragScale: 1 - 0.3 * slip });
+        v.nitro = Math.min(1, v.nitro + slip * STEP * 0.04);
+        this.rivals.step(STEP, all, this.conditions.grip, (rv) => 1 - 0.3 * slipstreamFactor(rv, all));
+      }
+      // 차끼리 충돌(플레이어가 낀 충돌만 화면 흔들림·소리)
+      for (let a = 0; a < all.length; a++)
+        for (let b = a + 1; b < all.length; b++) {
+          const imp = resolveCarPair(all[a]!, all[b]!, this.pairContact);
+          if (a === 0 && imp > 0) {
+            this.shake = Math.max(this.shake, Math.min(1.1, imp / (v.params.mass * 4)));
+            this.audio?.impact(imp / (v.params.mass * 6));
+          }
+        }
       const j = resolveWalls(v, this.track, this.contact);
+      if (j > 0) wallHit = true;
       if (this.contact.impulse > 0 && (!hit || this.contact.impulse > hit.impulse)) hit = { ...this.contact };
       if (j > 0) {
         this.shake = Math.max(this.shake, Math.min(1.3, j / (v.params.mass * 5)));
@@ -336,6 +424,7 @@ export class Game {
     this.keyboard.endFrame();
     this.carView.headlights = this.conditions.headlights ? 1 : 0;
     this.carView.update(v, this.prev, alpha);
+    this.rivals.updateViews(alpha, this.conditions.headlights ? 1 : 0);
     this.fx.update(dt, v, this.carView.model, hit, v.q.height);
 
     let rumble = 0;
@@ -374,9 +463,23 @@ export class Game {
     this.pipeline.finish.setFlash(this.env.flash * 0.35, this.env.flash * 0.38, this.env.flash * 0.45);
 
     this.pipeline.render(dt);
-    this.laps.update(v.q.s, dt);
-    if (this.laps.lapDone) this.hud.notify(`LAP ${this.laps.lap - 1}  ${formatLapTime(this.laps.lastLapMs)}`, 'info');
-    if (this.laps.newBest && this.laps.lap > 2) this.hud.notify('NEW BEST LAP', 'record');
+    const session = this.session;
+    session.update(dt);
+    const pp = session.entrants[0]!.progress;
+    if (pp.lapDone && session.phase === 'racing') this.hud.notify(pp.lapsDone === this.def.laps - 1 ? 'FINAL LAP' : `LAP ${pp.lapsDone}  ${formatLapTime(pp.lastLapMs)}`, 'info');
+    if (pp.newBest && pp.lapsDone > 1) this.hud.notify('NEW BEST LAP', 'record');
+    if (pp.wrongWay && !this.wrongWayShown) this.hud.notify('WRONG WAY', 'warning');
+    this.wrongWayShown = pp.wrongWay;
+    const banked = this.drift.update(dt, v.bodySlipAngle, Math.abs(v.speed), wallHit);
+    if (banked > 0) {
+      this.hud.notify(`DRIFT +${banked}`, 'info');
+      v.nitro = Math.min(1, v.nitro + banked / 5000);
+    }
+    if (session.phase === 'finished' && !this.resultsShown) {
+      this.resultsShown = true;
+      this.showResults();
+    }
+    this.hud.setStart(session.lightsOn, session.phase === 'countdown', dt);
     const e = v.params.engine;
     const st = this.hudState;
     st.speedKmh = Math.abs(v.speed) * 3.6;
@@ -392,14 +495,23 @@ export class Game {
     st.gLat = v.accelLat / 9.81;
     st.drifting = v.drifting;
     st.driftAngleDeg = Math.abs(v.bodySlipAngle) * 57.3;
-    st.lap = Math.min(this.laps.lap, this.def.laps);
-    st.lapTimeMs = this.laps.lapTimeMs;
-    st.bestLapMs = this.laps.bestLapMs;
-    st.lastLapMs = this.laps.lastLapMs;
+    st.lap = Math.min(pp.lapsDone + 1, this.def.laps);
+    st.lapTimeMs = session.phase === 'countdown' ? 0 : pp.lapTimeMs;
+    st.bestLapMs = pp.bestLapMs;
+    st.lastLapMs = pp.lastLapMs;
+    st.position = session.positionOf('player');
+    st.totalCars = all.length;
     const mk = this.markers[0]!;
     mk.x = root.position.x;
     mk.z = root.position.z;
     mk.yaw = v.yaw;
+    this.rivals.list.forEach((r, i) => {
+      const m = this.markers[i + 1];
+      if (!m) return;
+      m.x = r.vehicle.x;
+      m.z = r.vehicle.z;
+      m.yaw = r.vehicle.yaw;
+    });
     this.hud.update(st, this.markers, dt);
     this.debug.setExtra(`s ${v.q.s.toFixed(0)}m  lat ${v.q.lateral.toFixed(1)}  slip ${(v.bodySlipAngle * 57.3).toFixed(0)}°  ${this.time}/${this.weather}`);
     this.debug.update(dt, this.renderer);
