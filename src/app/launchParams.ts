@@ -18,6 +18,10 @@ export interface LaunchParams {
   debug: boolean;
   autostart: boolean;
   screen?: string;
+  /** 플레이어 차를 AI가 운전(시험·데모). */
+  autopilot: boolean;
+  /** 시뮬레이션 배속(시험용, 1~8). */
+  timeScale: number;
 }
 
 function pickOne<T extends string>(value: string | null, allowed: readonly T[]): T | undefined {
@@ -49,5 +53,7 @@ export function parseLaunchParams(search: string): LaunchParams {
     debug: flag(q, 'debug'),
     autostart: flag(q, 'autostart'),
     screen: q.get('screen') ?? undefined,
+    autopilot: flag(q, 'autopilot'),
+    timeScale: intParam(q.get('timescale'), 1, 8) ?? 1,
   };
 }

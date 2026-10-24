@@ -17,6 +17,7 @@ import { LampLights } from '../render/track/lampLights';
 import { Precipitation } from '../render/weather/precipitation';
 import { CarFx } from '../render/fx/carFx';
 import { buildTrackScene, type TrackScene } from '../render/track/trackScene';
+import { AiDriver } from '../sim/ai/driver';
 import { buildRacingLine, type RacingLine } from '../sim/ai/racingLine';
 import { createContact, resolveCarPair, resolveWalls } from '../sim/collision/collision';
 import { DriftScore } from '../sim/race/drift';
@@ -75,7 +76,7 @@ export class Game {
   private carView!: CarView;
   private carIndex: number;
   private readonly keyboard = new KeyboardInput(window);
-  private readonly stepper = new FixedStepper(STEP, 8);
+  private readonly stepper: FixedStepper;
   private readonly input = emptyInput();
   private readonly prev: Pose = { x: 0, y: 0, z: 0, yaw: 0 };
   private readonly hud: Hud;
@@ -88,6 +89,11 @@ export class Game {
   private wrongWayShown = false;
   private resultsShown = false;
   private readonly raceSeed: number;
+  private readonly laps: number;
+  private readonly rivalCount: number;
+  private readonly timeScale: number;
+  private readonly autopilot: boolean;
+  private autoDriver?: AiDriver;
   private readonly hudState: HudState = {
     speedKmh: 0, gear: 1, rpm: 0, idleRpm: 800, redlineRpm: 7000, electric: false, limiter: false, nitro: 1, nitroActive: false,
     gLong: 0, gLat: 0, drifting: false, driftAngleDeg: 0, lap: 1, totalLaps: 3, lapTimeMs: 0,
@@ -120,6 +126,12 @@ export class Game {
     this.track = buildTrack(this.def.layout);
     this.line = buildRacingLine(this.track, { margin: 1.5, lateralAccel: 10, brakeAccel: 9, topSpeed: 90 });
     this.raceSeed = params.seed ?? 7;
+    this.laps = params.laps ?? this.def.laps;
+    this.rivalCount = params.opponents ?? RIVAL_COUNT;
+    this.timeScale = params.timeScale;
+    // 배속이면 한 프레임에 더 많은 물리 스텝을 허용한다.
+    this.stepper = new FixedStepper(STEP, 8 * this.timeScale);
+    this.autopilot = params.autopilot;
     this.trackScene = buildTrackScene(this.track, this.def, this.quality, params.seed ?? 7);
     this.scene.add(this.trackScene.group);
     this.lampLights = new LampLights(this.scene, this.trackScene.lamps, this.quality.level === 'high' ? 4 : this.quality.level === 'medium' ? 3 : 2);
@@ -144,7 +156,7 @@ export class Game {
 
     this.hud = new Hud(uiRoot);
     this.hud.setTrack({ xs: this.track.px, zs: this.track.pz }, Math.round(this.def.startS / this.track.spacing) % this.track.count);
-    this.hudState.totalLaps = this.def.laps;
+    this.hudState.totalLaps = this.laps;
     this.rivals = new Rivals(this.scene, this.track, this.line);
     this.debug = new DebugOverlay(uiRoot, params.debug);
     this.addHelp(uiRoot);
@@ -202,25 +214,26 @@ export class Game {
 
   /** 그리드에 줄 세우고 신호등부터 다시 시작한다. */
   private startRace(): void {
-    const total = 1 + RIVAL_COUNT;
+    const total = 1 + this.rivalCount;
     const slots = gridSlots(total, this.def.startS, this.track.length);
     const mine = Math.min(PLAYER_GRID, total - 1);
     const v = this.vehicle;
     v.placeAt(this.track, slots[mine]!.s, slots[mine]!.lateral);
     v.nitro = 1;
-    this.rivals.spawn(rivalSpecs(CARS[this.carIndex]!, RIVAL_COUNT, this.raceSeed), slots.filter((_, i) => i !== mine), this.raceSeed, this.conditions.grip);
+    this.rivals.spawn(rivalSpecs(CARS[this.carIndex]!, this.rivalCount, this.raceSeed), slots.filter((_, i) => i !== mine), this.raceSeed, this.conditions.grip);
     this.allVehicles.length = 0;
     this.allVehicles.push(v, ...this.rivals.list.map((r) => r.vehicle));
     this.session = new RaceSession(
       this.track.length,
       this.def.startS,
-      this.def.laps,
+      this.laps,
       [{ id: 'player', isPlayer: true, s: () => this.vehicle.q.s }, ...this.rivals.list.map((r) => ({ id: r.id, isPlayer: false, s: () => r.vehicle.q.s }))],
       { countdownSeconds: 4, holdSeconds: 0.3 + Math.random() * 0.7 },
     );
     this.markers.length = 0;
     this.markers.push({ x: 0, z: 0, yaw: 0, kind: 'player' });
-    for (let i = 0; i < RIVAL_COUNT; i++) this.markers.push({ x: 0, z: 0, yaw: 0, kind: 'rival' });
+    if (this.autopilot) this.autoDriver = new AiDriver(this.track, this.line, v, { pace: 0.97, seed: 99, gripScale: this.conditions.grip });
+    for (let i = 0; i < this.rivalCount; i++) this.markers.push({ x: 0, z: 0, yaw: 0, kind: 'rival' });
     this.drift.total = 0;
     this.wrongWayShown = false;
     this.resultsShown = false;
@@ -235,7 +248,7 @@ export class Game {
   private showResults(): void {
     const session = this.session;
     const t = session.timeMs;
-    const lapLen = this.track.length * this.def.laps;
+    const lapLen = this.track.length * this.laps;
     const rows: ResultRow[] = session.standings().map((r) => {
       const e = session.entrants.find((x) => x.id === r.id)!;
       const spec = r.id === 'player' ? CARS[this.carIndex]! : this.rivals.list.find((x) => x.id === r.id)!.spec;
@@ -380,7 +393,7 @@ export class Game {
 
   private frame(time: number): void {
     this.timer.update(time);
-    const dt = Math.min(this.timer.getDelta(), 0.1);
+    const dt = Math.min(this.timer.getDelta(), 0.1) * this.timeScale;
     this.keyboard.readDriver(this.input);
     this.handleKeys();
 
@@ -397,6 +410,7 @@ export class Game {
       if (racing) {
         // 슬립스트림: 앞차 뒤에 붙으면 공기저항이 줄고 니트로가 조금씩 찬다.
         const slip = slipstreamFactor(v, all);
+        if (this.autoDriver) this.autoDriver.update(STEP, all, this.input);
         v.step(STEP, this.input, { ...env, dragScale: 1 - 0.3 * slip });
         v.nitro = Math.min(1, v.nitro + slip * STEP * 0.04);
         this.rivals.step(STEP, all, this.conditions.grip, (rv) => 1 - 0.3 * slipstreamFactor(rv, all));
@@ -466,7 +480,7 @@ export class Game {
     const session = this.session;
     session.update(dt);
     const pp = session.entrants[0]!.progress;
-    if (pp.lapDone && session.phase === 'racing') this.hud.notify(pp.lapsDone === this.def.laps - 1 ? 'FINAL LAP' : `LAP ${pp.lapsDone}  ${formatLapTime(pp.lastLapMs)}`, 'info');
+    if (pp.lapDone && session.phase === 'racing') this.hud.notify(pp.lapsDone === this.laps - 1 ? 'FINAL LAP' : `LAP ${pp.lapsDone}  ${formatLapTime(pp.lastLapMs)}`, 'info');
     if (pp.newBest && pp.lapsDone > 1) this.hud.notify('NEW BEST LAP', 'record');
     if (pp.wrongWay && !this.wrongWayShown) this.hud.notify('WRONG WAY', 'warning');
     this.wrongWayShown = pp.wrongWay;
@@ -495,7 +509,7 @@ export class Game {
     st.gLat = v.accelLat / 9.81;
     st.drifting = v.drifting;
     st.driftAngleDeg = Math.abs(v.bodySlipAngle) * 57.3;
-    st.lap = Math.min(pp.lapsDone + 1, this.def.laps);
+    st.lap = Math.min(pp.lapsDone + 1, this.laps);
     st.lapTimeMs = session.phase === 'countdown' ? 0 : pp.lapTimeMs;
     st.bestLapMs = pp.bestLapMs;
     st.lastLapMs = pp.lastLapMs;

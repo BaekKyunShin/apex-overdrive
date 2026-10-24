@@ -15,6 +15,8 @@ describe('parseLaunchParams', () => {
       debug: true,
       autostart: false,
       screen: undefined,
+      autopilot: false,
+      timeScale: 1,
     });
   });
 
@@ -38,5 +40,16 @@ describe('parseLaunchParams', () => {
     const p = parseLaunchParams('?autostart&screen=garage');
     expect(p.autostart).toBe(true);
     expect(p.screen).toBe('garage');
+  });
+});
+
+describe('레이스 시험용 옵션', () => {
+  it('autopilot은 플래그, timescale은 1~8 정수', () => {
+    const p = parseLaunchParams('?autopilot=1&timescale=4');
+    expect(p.autopilot).toBe(true);
+    expect(p.timeScale).toBe(4);
+    expect(parseLaunchParams('?timescale=30').timeScale).toBe(8);
+    expect(parseLaunchParams('').autopilot).toBe(false);
+    expect(parseLaunchParams('').timeScale).toBe(1);
   });
 });
