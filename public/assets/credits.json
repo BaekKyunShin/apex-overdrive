@@ -180,6 +180,25 @@
     "license": "CC0"
   },
   {
+    "key": "model-jacaranda_tree",
+    "title": "jacaranda_tree",
+    "authors": [
+      "Rob Tuytel",
+      "Rico Cilliers"
+    ],
+    "source": "https://polyhaven.com/a/jacaranda_tree",
+    "license": "CC0"
+  },
+  {
+    "key": "model-tree_small_02",
+    "title": "tree_small_02",
+    "authors": [
+      "Rico Cilliers"
+    ],
+    "source": "https://polyhaven.com/a/tree_small_02",
+    "license": "CC0"
+  },
+  {
     "key": "prop-farm_soil",
     "title": "farm_soil",
     "authors": [
