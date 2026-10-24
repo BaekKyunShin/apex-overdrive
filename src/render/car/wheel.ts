@@ -100,14 +100,14 @@ function blurDisc(style: WheelStyle, faceX: number): BufferGeometry {
   const outer = style.rimRadius - 0.016;
   const r1 = hub + 0.014;
   const r2 = style.rimRadius - 0.012 - 0.018;
-  const rings = 10;
+  const rings = 6;
   const pts: [number, number][] = [];
   for (let j = 0; j <= rings; j++) {
     const r = hub + ((outer - hub) * j) / rings;
     const k = clamp((r - hub) / (style.rimRadius - 0.012 - hub), 0, 1);
     pts.push([r, faceX + 0.004 - style.concave * (1 - k) * (1 - k * 0.5)]);
   }
-  const g = paint(lathe(pts, 48), { color: style.rimColor, roughness: 0.4, metalness: 0.7, pattern: PATTERN.blurDisc });
+  const g = paint(lathe(pts, 32), { color: style.rimColor, roughness: 0.4, metalness: 0.7, pattern: PATTERN.blurDisc });
   const pos = g.getAttribute('position');
   const pbr = g.getAttribute('aPbr');
   for (let i = 0; i < pos.count; i++) {
