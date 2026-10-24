@@ -21,3 +21,6 @@ public/dev-assets
 
 # Vite 의존성 캐시
 .vite-cache
+
+# 보조 에이전트 작업 공간(git worktree)
+.claude/worktrees/
