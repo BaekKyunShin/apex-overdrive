@@ -26,7 +26,7 @@ import type { TrackDef } from '../../../data/tracks/types';
 import type { Track } from '../../../sim/track/track';
 import type { QualitySettings } from '../../core/quality';
 import { buildTerrainGeometry, buildWater, createPavementMaterial } from '../terrain';
-import { buildingInstances, createBuildingMaterial } from './buildingMaterial';
+import { buildCityBuildings } from './cityBuildings';
 import { planCity, type CityPlan, type LampSpot } from './cityPlan';
 
 export interface Scenery {
@@ -209,11 +209,9 @@ export function buildCityScenery(track: Track, def: TrackDef, quality: QualitySe
     add(quay, false, true);
   }
 
-  // 건물(가까운 것 + 먼 스카이라인)
-  const buildingMat = createBuildingMaterial();
-  materials.push(buildingMat);
-  add(buildingInstances(plan.buildings, buildingMat), true, true);
-  add(buildingInstances(plan.skyline, buildingMat), false, false);
+  // 건물(가까운 것 + 먼 스카이라인) + 옥상 설비·상가 차양
+  const buildings = buildCityBuildings(plan, track);
+  for (const b of buildings.meshes) add(b.mesh, b.cast, b.receive);
 
   // 가로등: 기둥+팔(금속) / 머리(발광)
   const metal = new MeshStandardMaterial({ color: 0x4a4f57, roughness: 0.45, metalness: 0.7 });
@@ -394,6 +392,7 @@ export function buildCityScenery(track: Track, def: TrackDef, quality: QualitySe
     dispose() {
       for (const g of geometries) g.dispose();
       for (const m of materials) m.dispose();
+      buildings.dispose();
     },
   };
 }
