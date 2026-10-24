@@ -18,7 +18,7 @@ import type { BodySpec } from './bodySpec';
 import { buildBodyParts } from './parts';
 import { createPartsMaterial } from './partsMaterial';
 import { bodySpecFor } from './specs';
-import { buildWheel } from './wheel';
+import { buildWheel, spokeBlur } from './wheel';
 
 /** 차 모델. +Z 전방, +X 왼쪽, 원점은 무게중심 아래 바닥. */
 export interface CarModel {
@@ -29,8 +29,11 @@ export interface CarModel {
   wheels: readonly WheelPlacement[];
   /** 배기구 끝(모델 좌표). */
   exhausts: readonly Vector3[];
-  /** FL, FR, RL, RR 순서: 회전각(rad, 전진 +), 조향각(rad, 왼쪽 +), 상하 오프셋(m). */
-  updateWheels(spin: readonly number[], steer: readonly number[], drop: readonly number[]): void;
+  /**
+   * FL, FR, RL, RR 순서: 회전각(rad, 전진 +), 조향각(rad, 왼쪽 +), 상하 오프셋(m).
+   * spinRate(rad/s)를 주면 빠르게 도는 스포크를 흐린 원판으로 바꿔 깜빡임(역회전 착시)을 없앤다. 실사 모델은 무시한다.
+   */
+  updateWheels(spin: readonly number[], steer: readonly number[], drop: readonly number[], spinRate?: readonly number[]): void;
   setLights(l: BodyLights): void;
   dispose(): void;
 }
@@ -99,10 +102,16 @@ export function buildCar(car: CarSpec, paintOverride?: number): CarModel {
   geos.push(shell.geometry, parts.geometry);
 
   // 바퀴: 앞·뒤 지오메트리를 각각 인스턴스 2개로(오른쪽은 Y축 180° 돌려 바깥 면이 −x를 향하게).
+  // 축마다 재질을 따로 둬 흐림 세기를 따로 준다(셰이더 프로그램은 공유, 그리기 횟수 그대로).
   const front = buildWheel(spec.wheel, car.dims.wheelRadius, spec.wheel.tireFront);
   const rear = buildWheel(spec.wheel, car.dims.wheelRadius, spec.wheel.tireRear);
-  const wheelF = new InstancedMesh(front.wheel, partsMat, 2);
-  const wheelR = new InstancedMesh(rear.wheel, partsMat, 2);
+  const blurFront = { value: 0 };
+  const blurRear = { value: 0 };
+  const wheelMatF = createPartsMaterial(blurFront);
+  const wheelMatR = createPartsMaterial(blurRear);
+  mats.push(wheelMatF, wheelMatR);
+  const wheelF = new InstancedMesh(front.wheel, wheelMatF, 2);
+  const wheelR = new InstancedMesh(rear.wheel, wheelMatR, 2);
   const calipers = new InstancedMesh(front.caliper, partsMat, 4);
   for (const m of [wheelF, wheelR, calipers]) {
     m.castShadow = true;
@@ -136,7 +145,7 @@ export function buildCar(car: CarSpec, paintOverride?: number): CarModel {
     spec,
     wheels,
     exhausts,
-    updateWheels(spin, steer, drop) {
+    updateWheels(spin, steer, drop, spinRate) {
       for (let i = 0; i < 4; i++) {
         const w = wheels[i]!;
         const right = w.x < 0;
@@ -154,6 +163,11 @@ export function buildCar(car: CarSpec, paintOverride?: number): CarModel {
       wheelF.instanceMatrix.needsUpdate = true;
       wheelR.instanceMatrix.needsUpdate = true;
       calipers.instanceMatrix.needsUpdate = true;
+      if (spinRate) {
+        const n = spec.wheel.spokes;
+        blurFront.value = spokeBlur(Math.max(Math.abs(spinRate[0] ?? 0), Math.abs(spinRate[1] ?? 0)), n);
+        blurRear.value = spokeBlur(Math.max(Math.abs(spinRate[2] ?? 0), Math.abs(spinRate[3] ?? 0)), n);
+      }
     },
     setLights(l) {
       bodyMat.setLights(l);

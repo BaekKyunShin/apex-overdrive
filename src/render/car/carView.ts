@@ -19,6 +19,7 @@ const q = new Quaternion();
 const spin = [0, 0, 0, 0];
 const steer = [0, 0, 0, 0];
 const drop = [0, 0, 0, 0];
+const rate = [0, 0, 0, 0];
 
 /** 시뮬레이션 상태를 모델 변환으로 옮긴다(이전·현재 스텝 사이 보간). */
 export class CarView {
@@ -58,8 +59,9 @@ export class CarView {
       spin[i] = w.spin;
       steer[i] = w.steer;
       drop[i] = Math.max(-0.06, Math.min(0.06, -w.compression * 0.5));
+      rate[i] = w.spinRate;
     }
-    this.model.updateWheels(spin, steer, drop);
+    this.model.updateWheels(spin, steer, drop, rate);
     this.model.setLights({
       headlights: this.headlights,
       brake: v.brake > 0.05 ? 1 : 0,

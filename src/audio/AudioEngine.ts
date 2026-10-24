@@ -1,8 +1,43 @@
 import { clamp, smoothstep } from '../core/math';
 import type { CarSpec } from '../sim/vehicle/types';
 import { ENGINE_VOICES, engineBands, synthEngineLoop } from './engineSynth';
+import { airRush, roadRoar, windGain, type WhooshShape } from './passBy';
 
 const SYNTH_RATE = 32000;
+/** 휙 소리 전체 크기(엔진보다 작게, 그러나 확실히 들리게). */
+const WHOOSH_LEVEL = 0.9;
+/** 동시에 울리는 휙 소리 상한. */
+const MAX_WHOOSHES = 8;
+/** 공기 가르는 소리·노면 굴림 소리 섞는 크기. */
+const AIR_LEVEL = 0.3;
+const ROAR_LEVEL = 0.09;
+
+/** 0.8까지는 그대로, 그 위는 1을 넘지 않게 부드럽게 눕히는 곡선. */
+function softClipCurve(n = 2049): Float32Array<ArrayBuffer> {
+  const c = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const x = (i / (n - 1)) * 2 - 1;
+    const a = Math.abs(x);
+    c[i] = Math.sign(x) * (a <= 0.8 ? a : 0.8 + 0.19 * Math.tanh((a - 0.8) / 0.19));
+  }
+  return c;
+}
+
+/** 다가왔다 멀어지는 종 모양 크기 곡선(0 → 1 → 0). 가장 큰 곳 = peakAt(0~1). */
+function bellCurve(peakAt: number, scale: number, points = 48): Float32Array {
+  const c = new Float32Array(points);
+  for (let i = 0; i < points; i++) {
+    const u = i / (points - 1);
+    const s = u < peakAt ? Math.sin((Math.PI / 2) * (u / peakAt)) : Math.cos((Math.PI / 2) * ((u - peakAt) / (1 - peakAt)));
+    c[i] = Math.max(0, s * s) * scale;
+  }
+  return c;
+}
+
+/** 대역 통과한 백색 잡음은 대역폭만큼 작아지므로, 대역폭에 맞춰 원래 크기로 되돌리는 배수. */
+function bandMakeup(sampleRate: number, freq: number, q: number): number {
+  return clamp(Math.sqrt(sampleRate / 2 / Math.max(1, freq / q)), 1, 8);
+}
 
 function noiseBuffer(ctx: BaseAudioContext, seconds: number): AudioBuffer {
   const buf = ctx.createBuffer(1, Math.round(ctx.sampleRate * seconds), ctx.sampleRate);
@@ -11,31 +46,44 @@ function noiseBuffer(ctx: BaseAudioContext, seconds: number): AudioBuffer {
   return buf;
 }
 
-/** Web Audio 전체 그래프: 마스터 → 컴프레서 → 출력. 첫 사용자 입력 뒤에 만든다. */
+/**
+ * Web Audio 전체 그래프: 마스터 → 컴프레서 → 출력. 첫 사용자 입력 뒤에 만든다.
+ * 시험에서는 OfflineAudioContext를 넣어 소리를 파일처럼 뽑아 크기를 잰다.
+ */
 export class AudioEngine {
-  readonly ctx: AudioContext;
+  readonly ctx: BaseAudioContext;
   readonly master: GainNode;
   readonly engineBus: GainNode;
   readonly sfxBus: GainNode;
+  /** 스치는 휙 소리 전용(전체 크기 조절). */
+  readonly whooshBus: GainNode;
   readonly noise: AudioBuffer;
+  private whooshes = 0;
 
-  constructor() {
-    this.ctx = new AudioContext({ latencyHint: 'interactive' });
+  constructor(ctx: BaseAudioContext = new AudioContext({ latencyHint: 'interactive' })) {
+    this.ctx = ctx;
     const comp = this.ctx.createDynamicsCompressor();
     comp.threshold.value = -10;
     comp.knee.value = 8;
     comp.ratio.value = 4;
     comp.attack.value = 0.004;
     comp.release.value = 0.2;
+    // 마지막 안전장치: 충돌·휙·니트로가 한꺼번에 겹쳐도 출력이 넘치지 않게 부드럽게 눌러 준다.
+    // 0.8 아래는 그대로 통과(평소 소리는 바뀌지 않는다).
+    const clip = this.ctx.createWaveShaper();
+    clip.curve = softClipCurve();
     this.master = this.ctx.createGain();
     this.master.gain.value = 0.85;
-    this.master.connect(comp).connect(this.ctx.destination);
+    this.master.connect(comp).connect(clip).connect(this.ctx.destination);
     this.engineBus = this.ctx.createGain();
     this.engineBus.gain.value = 0.7;
     this.engineBus.connect(this.master);
     this.sfxBus = this.ctx.createGain();
     this.sfxBus.gain.value = 0.8;
     this.sfxBus.connect(this.master);
+    this.whooshBus = this.ctx.createGain();
+    this.whooshBus.gain.value = WHOOSH_LEVEL;
+    this.whooshBus.connect(this.sfxBus);
     this.noise = noiseBuffer(this.ctx, 2);
   }
 
@@ -45,7 +93,75 @@ export class AudioEngine {
   }
 
   resume(): void {
-    if (this.ctx.state !== 'running') void this.ctx.resume();
+    const live = this.ctx as AudioContext;
+    if (typeof live.resume === 'function' && live.state !== 'running') void live.resume();
+  }
+
+  /**
+   * 스치는 휙: 대역 통과 잡음이 커졌다 줄며 음높이가 내려가고(도플러), 앞쪽에서 옆으로 흘러간다.
+   * 모양(크기·높이·길이·좌우)은 passBy.ts의 whooshShape가 정한다.
+   */
+  whoosh(s: WhooshShape, when = 0): void {
+    if (s.gain < 0.01 || this.whooshes >= MAX_WHOOSHES) return;
+    const ctx = this.ctx;
+    const now = Math.max(ctx.currentTime, when);
+    const end = now + s.attack + s.release;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noise;
+    src.playbackRate.value = 0.9 + Math.random() * 0.2;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.Q.value = s.q;
+    bp.frequency.setValueAtTime(s.freq, now);
+    bp.frequency.exponentialRampToValueAtTime(s.freqEnd, end);
+    const g = ctx.createGain();
+    const peak = s.gain * bandMakeup(ctx.sampleRate, s.freq, s.q);
+    g.gain.value = 0;
+    g.gain.setValueCurveAtTime(bellCurve(s.attack / (s.attack + s.release), peak), now, s.attack + s.release);
+    const pan = ctx.createStereoPanner();
+    pan.pan.setValueAtTime(s.pan * 0.5, now);
+    pan.pan.linearRampToValueAtTime(s.pan, now + s.attack);
+    src.connect(bp).connect(g).connect(pan).connect(this.whooshBus);
+    src.start(now, Math.random() * 1.5);
+    src.stop(end + 0.02);
+    this.whooshes++;
+    src.onended = () => {
+      this.whooshes--;
+      pan.disconnect();
+    };
+  }
+
+  /** 니트로를 켜는 순간: 공기를 빨아들이듯 위로 솟는 휙 + 밀어붙이는 낮은 쿵. */
+  boost(when = 0): void {
+    const ctx = this.ctx;
+    const now = Math.max(ctx.currentTime, when);
+    const src = ctx.createBufferSource();
+    src.buffer = this.noise;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.Q.value = 0.9;
+    bp.frequency.setValueAtTime(260, now);
+    bp.frequency.exponentialRampToValueAtTime(2600, now + 0.32);
+    bp.frequency.exponentialRampToValueAtTime(1400, now + 0.6);
+    const g = ctx.createGain();
+    const peak = 0.13 * bandMakeup(ctx.sampleRate, 900, 0.9);
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.exponentialRampToValueAtTime(peak, now + 0.07);
+    g.gain.exponentialRampToValueAtTime(peak * 0.5, now + 0.3);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.62);
+    src.connect(bp).connect(g).connect(this.sfxBus);
+    src.start(now, Math.random() * 1.2);
+    src.stop(now + 0.66);
+    const thump = ctx.createOscillator();
+    thump.frequency.setValueAtTime(88, now);
+    thump.frequency.exponentialRampToValueAtTime(42, now + 0.32);
+    const tg = ctx.createGain();
+    tg.gain.setValueAtTime(0.0001, now);
+    tg.gain.exponentialRampToValueAtTime(0.32, now + 0.025);
+    tg.gain.exponentialRampToValueAtTime(0.0001, now + 0.36);
+    thump.connect(tg).connect(this.sfxBus);
+    thump.start(now);
+    thump.stop(now + 0.4);
   }
 
   /** 충돌음: 짧은 잡음 + 낮은 쿵. strength 0~1. */
@@ -207,13 +323,19 @@ export class EngineVoice {
   }
 }
 
-/** 타이어 스퀼 + 노면 럼블 + 바람. */
+/** 타이어 스퀼 + 노면 럼블(연석) + 노면 굴림 + 바람(낮은 대역 + 공기 가르는 높은 대역). */
 export class RoadVoice {
   private readonly audio: AudioEngine;
   private readonly squealGain: GainNode;
   private readonly squealFilter: BiquadFilterNode;
   private readonly rumbleGain: GainNode;
   private readonly windGain: GainNode;
+  /** 바람이 일렁이는 깊이(느린 LFO가 windGain을 흔든다). */
+  private readonly gustDepth: GainNode;
+  private readonly airGain: GainNode;
+  private readonly airFilter: BiquadFilterNode;
+  private readonly roarGain: GainNode;
+  private readonly roarFilter: BiquadFilterNode;
 
   constructor(audio: AudioEngine) {
     this.audio = audio;
@@ -252,15 +374,50 @@ export class RoadVoice {
     this.windGain = ctx.createGain();
     this.windGain.gain.value = 0;
     loop(0.8).connect(windLp).connect(this.windGain).connect(audio.sfxBus);
+    // 돌풍: 0.23Hz·0.37Hz 두 사인을 섞어 바람 크기를 천천히 일렁이게 한다.
+    this.gustDepth = ctx.createGain();
+    this.gustDepth.gain.value = 0;
+    for (const f of [0.23, 0.37]) {
+      const lfo = ctx.createOscillator();
+      lfo.frequency.value = f;
+      lfo.connect(this.gustDepth);
+      lfo.start();
+    }
+    this.gustDepth.connect(this.windGain.gain);
+
+    this.airFilter = ctx.createBiquadFilter();
+    this.airFilter.type = 'bandpass';
+    this.airFilter.Q.value = 0.8;
+    this.airFilter.frequency.value = 1500;
+    this.airGain = ctx.createGain();
+    this.airGain.gain.value = 0;
+    loop(1.1).connect(this.airFilter).connect(this.airGain).connect(audio.sfxBus);
+
+    this.roarFilter = ctx.createBiquadFilter();
+    this.roarFilter.type = 'lowpass';
+    this.roarFilter.Q.value = 0.9;
+    this.roarFilter.frequency.value = 300;
+    this.roarGain = ctx.createGain();
+    this.roarGain.gain.value = 0;
+    loop(0.7).connect(this.roarFilter).connect(this.roarGain).connect(audio.sfxBus);
   }
 
   update(skid: number, rumble: number, speed: number): void {
-    const now = this.audio.ctx.currentTime;
+    const ctx = this.audio.ctx;
+    const now = ctx.currentTime;
     const sp = Math.abs(speed);
     const squeal = Math.pow(clamp(skid, 0, 1), 1.4) * smoothstep(2, 12, sp);
     this.squealGain.gain.setTargetAtTime(squeal * 0.5, now, 0.03);
     this.squealFilter.frequency.setTargetAtTime(900 + skid * 500 + sp * 2, now, 0.05);
     this.rumbleGain.gain.setTargetAtTime(clamp(rumble, 0, 1) * smoothstep(3, 30, sp) * 0.9, now, 0.05);
-    this.windGain.gain.setTargetAtTime(Math.pow(sp / 90, 2) * 0.32, now, 0.1);
+    const wind = windGain(sp);
+    this.windGain.gain.setTargetAtTime(wind, now, 0.1);
+    this.gustDepth.gain.setTargetAtTime(wind * 0.18, now, 0.2);
+    const air = airRush(sp);
+    this.airFilter.frequency.setTargetAtTime(air.freq, now, 0.1);
+    this.airGain.gain.setTargetAtTime(air.gain * AIR_LEVEL * bandMakeup(ctx.sampleRate, air.freq, 0.8), now, 0.1);
+    const roar = roadRoar(sp);
+    this.roarFilter.frequency.setTargetAtTime(roar.freq, now, 0.1);
+    this.roarGain.gain.setTargetAtTime(roar.gain * ROAR_LEVEL * bandMakeup(ctx.sampleRate, roar.freq, 0.7), now, 0.08);
   }
 }

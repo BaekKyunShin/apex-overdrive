@@ -1,6 +1,17 @@
 import { BufferGeometry, Color, CylinderGeometry, ExtrudeGeometry, LatheGeometry, Path, Shape, Vector2 } from 'three';
+import { clamp, smoothstep } from '../../core/math';
 import type { WheelStyle } from './bodySpec';
 import { mergeParts, paint, PATTERN } from './partsMaterial';
+
+/**
+ * 스포크가 얼마나 흐려 보여야 하나(0~1): 60fps 한 프레임에 스포크 간격의 몇 배를 도는지로 정한다.
+ * 0.2배부터 흐려지기 시작해 0.75배면 완전히 흐린 원판(이보다 빠르면 스포크가 거꾸로 도는 듯 깜빡인다).
+ */
+export function spokeBlur(spinRate: number, spokes: number): number {
+  const perFrame = Math.abs(spinRate) / 60;
+  const pitch = (2 * Math.PI) / Math.max(1, spokes);
+  return smoothstep(0.2, 0.75, perFrame / pitch);
+}
 
 export interface WheelParts {
   /** 회전하는 부분(타이어·휠·디스크). 축 = X, 바깥 면 = +X, 중심 = 원점. */
@@ -79,6 +90,37 @@ function rimFace(style: WheelStyle, faceX: number): BufferGeometry {
   return g;
 }
 
+/**
+ * 빠르게 돌 때만 보이는 흐린 원판: 스포크 면을 따라 오목하게 바로 바깥에 붙인다.
+ * 색은 림색, aPbr.z에는 그 반지름에서 스포크가 덮는 각도 비율(0~1)을 넣는다 — 셰이더가 그만큼만 가려
+ * 나머지로 멈춰 있는 디스크·캘리퍼가 비쳐 보인다(도는 바퀴를 눈으로 볼 때처럼).
+ */
+function blurDisc(style: WheelStyle, faceX: number): BufferGeometry {
+  const hub = 0.062;
+  const outer = style.rimRadius - 0.016;
+  const r1 = hub + 0.014;
+  const r2 = style.rimRadius - 0.012 - 0.018;
+  const rings = 6;
+  const pts: [number, number][] = [];
+  for (let j = 0; j <= rings; j++) {
+    const r = hub + ((outer - hub) * j) / rings;
+    const k = clamp((r - hub) / (style.rimRadius - 0.012 - hub), 0, 1);
+    pts.push([r, faceX + 0.004 - style.concave * (1 - k) * (1 - k * 0.5)]);
+  }
+  const g = paint(lathe(pts, 32), { color: style.rimColor, roughness: 0.4, metalness: 0.7, pattern: PATTERN.blurDisc });
+  const pos = g.getAttribute('position');
+  const pbr = g.getAttribute('aPbr');
+  for (let i = 0; i < pos.count; i++) {
+    const r = Math.hypot(pos.getY(i), pos.getZ(i));
+    const t = clamp((r - r1) / (r2 - r1), 0, 1);
+    const half = style.spokeHub + (style.spokeRim - style.spokeHub) * t;
+    // 허브 가까이·림 가까이는 꽉 찬 금속, 그 사이는 스포크 각도 비율만큼
+    const spokes = clamp((style.spokes * 2 * Math.asin(Math.min(0.95, half / Math.max(r, 1e-3)))) / (Math.PI * 2), 0, 1);
+    pbr.setZ(i, r < r1 || r > r2 ? 1 : Math.max(0.05, spokes));
+  }
+  return g;
+}
+
 export function buildWheel(style: WheelStyle, radius: number, width: number): WheelParts {
   const R = radius;
   const rr = style.rimRadius;
@@ -135,13 +177,14 @@ export function buildWheel(style: WheelStyle, radius: number, width: number): Wh
   const rim = new Color(style.rimColor);
   const wheel = mergeParts([
     paint(tire, { color: 0x0f1012, roughness: 0.82, metalness: 0, clearcoat: R, pattern: PATTERN.tire }),
-    paint(face, { color: rim, roughness: 0.36, metalness: 0.75, clearcoat: 0.6 }),
+    paint(face, { color: rim, roughness: 0.36, metalness: 0.75, clearcoat: 0.6, pattern: PATTERN.spokes }),
     paint(lip, { color: style.lipColor ?? style.rimColor, roughness: 0.16, metalness: 1, clearcoat: 0.6 }),
     paint(barrel, { color: rim.clone().multiplyScalar(0.45), roughness: 0.55, metalness: 0.6 }),
     paint(hubCap, { color: rim.clone().multiplyScalar(0.8), roughness: 0.4, metalness: 0.7 }),
     paint(nut, { color: style.centerLock ? 0xb3141c : 0x9a9ea5, roughness: 0.3, metalness: 0.6, clearcoat: 0.8 }),
     paint(disc, { color: 0x4a4b4e, roughness: 0.42, metalness: 0.85, pattern: PATTERN.disc }),
     paint(hat, { color: 0x1d1e20, roughness: 0.5, metalness: 0.6 }),
+    blurDisc(style, faceX),
   ]);
 
   const cal = new Shape();

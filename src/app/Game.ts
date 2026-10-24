@@ -1,5 +1,6 @@
 import { Group, Object3D, PerspectiveCamera, Scene, SpotLight, Timer, Vector3, type WebGLRenderer } from 'three';
 import { AudioEngine, EngineVoice, RoadVoice } from '../audio/AudioEngine';
+import { PassBySounds, wallJoints, type PassByListener, type WhooshShape } from '../audio/passBy';
 import { damp, smoothstep } from '../core/math';
 import { CARS } from '../data/cars';
 import { resolveConditions, type Conditions, type TimeOfDay, type Weather } from '../data/conditions';
@@ -16,6 +17,7 @@ import { qualitySettings, type QualitySettings } from '../render/core/quality';
 import { Environment } from '../render/env/environment';
 import { LampLights } from '../render/track/lampLights';
 import { Precipitation } from '../render/weather/precipitation';
+import { AirStreaks } from '../render/fx/airStreaks';
 import { CarFx } from '../render/fx/carFx';
 import { buildTrackScene, type TrackScene } from '../render/track/trackScene';
 import { AiDriver } from '../sim/ai/driver';
@@ -35,6 +37,7 @@ import { DebugOverlay } from './DebugOverlay';
 import { FixedStepper } from './fixedStep';
 import type { LaunchParams } from './launchParams';
 import { Rivals, rivalSpecs } from './Rivals';
+import { comfortFromQuery, SPEED_FEEL, SpeedFeel } from './speedFeel';
 import { openTuningPanel } from './TuningPanel';
 
 const STEP = 1 / 120;
@@ -95,6 +98,8 @@ export class Game {
   private readonly lampLights: LampLights;
   private readonly precipitation: Precipitation;
   private readonly fx: CarFx;
+  /** 고속에서 카메라 곁을 스치는 공기·먼지 줄무늬. */
+  private readonly air: AirStreaks;
   private vehicle!: Vehicle;
   private carView!: CarView;
   private carIndex: number;
@@ -148,6 +153,16 @@ export class Game {
   private assistLevel = 0;
   private cameraMode: CameraMode = 'chase';
   private shake = 0;
+  /** 속도감 세기(표는 speedFeel.ts, ?comfort=0~1로 번짐·흔들림만 줄일 수 있음). */
+  private readonly feel = new SpeedFeel(SPEED_FEEL, comfortFromQuery(location.search));
+  /** 모션 블러가 따로 계산할 차들(0번 = 플레이어). */
+  private readonly blurBodies: Object3D[] = [];
+  /** 가로등·벽 이음매·상대 차를 스칠 때 휙 소리(듣는 위치 = 카메라). */
+  private readonly passBy: PassBySounds;
+  private readonly listener: PassByListener = { x: 0, z: 0, fx: 0, fz: 1 };
+  private readonly rivalXs: number[] = [];
+  private readonly rivalZs: number[] = [];
+  private readonly playWhoosh = (s: WhooshShape): void => this.audio?.whoosh(s);
 
   constructor(canvas: HTMLCanvasElement, uiRoot: HTMLElement, params: LaunchParams) {
     this.quality = qualitySettings(new URLSearchParams(location.search).get('quality') ?? undefined);
@@ -168,9 +183,12 @@ export class Game {
     this.devModel = params.devModel;
     this.trackScene = buildTrackScene(this.track, this.def, this.quality, params.seed ?? 7);
     this.scene.add(this.trackScene.group);
+    const lamps = this.trackScene.lamps;
+    this.passBy = new PassBySounds({ xs: lamps.map((l) => l.x), zs: lamps.map((l) => l.z) }, wallJoints(this.track));
     this.lampLights = new LampLights(this.scene, this.trackScene.lamps, this.quality.level === 'high' ? 4 : this.quality.level === 'medium' ? 3 : 2);
     this.precipitation = new Precipitation(this.scene, this.quality.maxParticles * 3);
     this.fx = new CarFx(this.scene, this.quality.maxParticles);
+    this.air = new AirStreaks(this.scene, Math.round(this.quality.maxParticles / 6));
     const found = CARS.findIndex((c) => c.id === params.car);
     this.carIndex = found >= 0 ? found : CARS.findIndex((c) => c.id === 'porsche-911-gt3-rs');
     this.time = params.timeOfDay ?? 'sunset';
@@ -211,6 +229,7 @@ export class Game {
     this.env.apply(this.conditions, this.pipeline, { bakeProps: this.trackScene.bakeProps });
     this.precipitation.apply(this.conditions);
     this.fx.apply(this.conditions);
+    this.air.apply(this.conditions);
     if (announce) this.flash(`${TIME_LABEL[this.time]} · ${WEATHER_LABEL[this.weather]}`);
   }
 
@@ -368,6 +387,7 @@ export class Game {
       accelLong: v.accelLong,
       nitro: v.nitroActive,
       shake: this.shake,
+      fovKick: 0,
     };
   }
 
@@ -597,12 +617,17 @@ export class Game {
     this.engineVoice?.update(v.rpm, v.throttle, v.limiter, v.gearbox.shifting, dt);
     this.roadVoice?.update(v.airborne ? 0 : skid, v.airborne ? 0 : rumble, v.speed);
     this.shake = damp(this.shake, 0, 3.5, dt);
+    const feel = this.feel.update(dt, v.speed, v.nitroActive);
     const target = this.cameraTarget();
-    // 고속 바람 떨림(시속 150km부터) + 노면 진동
-    target.shake = this.shake + rumble * Math.min(1, Math.abs(v.speed) / 25) * 0.6 + smoothstep(40, 80, Math.abs(v.speed)) * 0.22;
+    // 고속 바람 떨림(시속 150km부터) + 노면 진동 + 니트로 켜는 순간 반동
+    target.shake = this.shake + rumble * Math.min(1, Math.abs(v.speed) / 25) * 0.6 + smoothstep(40, 80, Math.abs(v.speed)) * 0.22 + feel.shake;
+    target.fovKick = feel.fov;
     this.chase.update(dt, target);
     this.far.update(dt, target);
     this.applyCamera(target);
+    this.updatePassBy(dt);
+    this.air.update(dt, this.camera, feel.air);
+    if (feel.boostStarted) this.audio?.boost();
 
     const root = this.carView.model.root;
     this.focus.copy(root.position);
@@ -613,16 +638,23 @@ export class Game {
     this.headRig.quaternion.copy(root.quaternion);
     for (const l of this.headLights) l.intensity = this.conditions.headlights ? 320 : 0;
 
-    // 속도감: 방사형 블러·색수차·속도선(니트로 때 더 강하게).
-    const speed = Math.abs(v.speed);
-    const nitro = v.nitroActive ? 1 : 0;
+    // 속도감: 방사형 블러·색수차·속도선·카메라 모션 블러·속도 비네트(세기 표는 speedFeel.ts).
     const fx = this.pipeline.speed;
     if (fx) {
-      // 상용 게임처럼 시속 70km부터 서서히, 200km 넘으면 확실하게.
-      fx.strength = smoothstep(20, 75, speed) * 0.65 + nitro * 0.35;
-      fx.aberration = smoothstep(30, 80, speed) * 0.5 + nitro * 0.45;
-      fx.lines = smoothstep(38, 80, speed) * 0.6 + nitro * 0.6;
+      fx.strength = feel.radial;
+      fx.aberration = feel.aberration;
+      fx.lines = feel.lines;
     }
+    const blur = this.pipeline.motionBlur;
+    if (blur) {
+      blur.strength = feel.motionBlur;
+      this.blurBodies.length = 0;
+      this.blurBodies.push(root);
+      for (const r of this.rivals.list) this.blurBodies.push(r.view.model.root);
+      blur.setBodies(this.blurBodies);
+    }
+    this.pipeline.finish.speedVignette = feel.vignette;
+    this.pipeline.finish.speedDesaturate = feel.desaturate;
     this.pipeline.finish.setFlash(this.env.flash * 0.35, this.env.flash * 0.38, this.env.flash * 0.45);
 
     this.pipeline.render(dt);
@@ -704,6 +736,26 @@ export class Game {
     g.__apex.frames++;
   }
 
+  /** 카메라 위치·수평 전방을 듣는 위치로 삼아 스치는 물체를 찾는다. */
+  private updatePassBy(dt: number): void {
+    const e = this.camera.matrixWorld.elements;
+    const l = this.listener;
+    const fx = -e[8]!;
+    const fz = -e[10]!;
+    const n = Math.hypot(fx, fz) || 1;
+    l.x = e[12]!;
+    l.z = e[14]!;
+    l.fx = fx / n;
+    l.fz = fz / n;
+    this.rivalXs.length = 0;
+    this.rivalZs.length = 0;
+    for (const r of this.rivals.list) {
+      this.rivalXs.push(r.view.model.root.position.x);
+      this.rivalZs.push(r.view.model.root.position.z);
+    }
+    this.passBy.update(dt, l, { xs: this.rivalXs, zs: this.rivalZs }, this.playWhoosh);
+  }
+
   private applyCamera(target: ReturnType<Game['cameraTarget']>): void {
     const cam = this.camera;
     if (this.cameraMode === 'hood') {
@@ -711,7 +763,7 @@ export class Game {
       const c = Math.cos(target.yaw);
       cam.position.set(target.x + s * 0.6, target.y + 1.15, target.z + c * 0.6);
       cam.lookAt(target.x + s * 30, target.y + 0.9, target.z + c * 30);
-      cam.fov = 70 + Math.min(12, Math.abs(target.speed) * 0.12);
+      cam.fov = 70 + Math.min(12, Math.abs(target.speed) * 0.12) + target.fovKick;
     } else {
       const ch = this.cameraMode === 'far' ? this.far : this.chase;
       cam.position.set(ch.position.x, ch.position.y, ch.position.z);
@@ -719,7 +771,7 @@ export class Game {
       cam.rotateZ(ch.roll);
       cam.translateX(ch.shakeOffset.x);
       cam.translateY(ch.shakeOffset.y);
-      cam.fov = ch.fov;
+      cam.fov = ch.fov + target.fovKick;
     }
     cam.updateProjectionMatrix();
     cam.updateMatrixWorld();

@@ -2,8 +2,11 @@ import { BufferGeometry, Color, DoubleSide, Float32BufferAttribute, MeshPhysical
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { patchMaterial } from '../core/materialPatch';
 
-/** 정점 PBR 무늬: 0 없음, 1 카본 직조, 2 타이어(트레드 홈·옆면), 3 브레이크 디스크. */
-export const PATTERN = { none: 0, carbon: 1, tire: 2, disc: 3 } as const;
+/**
+ * 정점 PBR 무늬: 0 없음, 1 카본 직조, 2 타이어(트레드 홈·옆면), 3 브레이크 디스크,
+ * 4 빠르게 도는 휠의 흐린 원판(aPbr.z = 스포크가 덮는 비율), 5 휠 스포크 면(빨리 돌면 흐린 원판에 자리를 내줌).
+ */
+export const PATTERN = { none: 0, carbon: 1, tire: 2, disc: 3, blurDisc: 4, spokes: 5 } as const;
 
 export interface PbrPaint {
   color: Color | number;
@@ -53,6 +56,7 @@ varying vec3 vPartPos;
 const FRAGMENT_HEADER = /* glsl */ `
 varying vec4 vPbr;
 varying vec3 vPartPos;
+uniform float uSpinBlur;
 float partWeave(vec2 p) {
   vec2 g = p * 95.0;
   vec2 c = floor(g);
@@ -73,17 +77,34 @@ if (partPattern == 1.0) {
   float groove = smoothstep(0.43, 0.47, abs(fract(vPartPos.x * 12.0 + 0.25) - 0.5));
   diffuseColor.rgb *= mix(1.25, 1.0 - 0.6 * groove, tread);
 } else if (partPattern == 3.0) {
+  // 디스크 슬롯은 빨리 돌면 번져 보이지 않는다.
   float r = length(vPartPos.yz);
   float slots = smoothstep(0.9, 0.97, fract(atan(vPartPos.y, vPartPos.z) * 3.82 + r * 25.0));
-  diffuseColor.rgb *= 1.0 - 0.5 * slots;
+  diffuseColor.rgb *= 1.0 - 0.5 * slots * (1.0 - uSpinBlur);
+} else if (partPattern == 4.0) {
+  // 흐린 원판: 도는 스포크를 시간 평균한 모습. 그 반지름에서 스포크가 덮는 비율만큼만 가리고(알파→커버리지),
+  // 나머지로는 멈춰 있는 디스크·캘리퍼가 비쳐 보인다. 원주 방향 잔결로 도는 느낌.
+  if (uSpinBlur < 0.02) discard;
+  float r = length(vPartPos.yz);
+  diffuseColor.rgb *= 0.92 + 0.08 * sin(r * 240.0);
+  diffuseColor.a = vPbr.z * uSpinBlur;
+} else if (partPattern == 5.0) {
+  // 스포크 면: 빨리 돌수록 사라지고 흐린 원판이 대신 보인다.
+  if (uSpinBlur > 0.98) discard;
+  diffuseColor.a = 1.0 - uSpinBlur;
 }
 `;
 
-/** 바퀴·윙·미러·디퓨저 등 작은 부품용: 색·거칠기·금속성·클리어코트를 정점 속성으로 받는다. */
-export function createPartsMaterial(): MeshPhysicalMaterial {
+/**
+ * 바퀴·윙·미러·디퓨저 등 작은 부품용: 색·거칠기·금속성·클리어코트를 정점 속성으로 받는다.
+ * spinBlur(0~1)를 주면 바퀴용: 그 값만큼 흐린 원판이 스포크를 덮는다(MSAA 알파→커버리지, 그리기 횟수 그대로).
+ */
+export function createPartsMaterial(spinBlur?: { value: number }): MeshPhysicalMaterial {
   const m = new MeshPhysicalMaterial({ vertexColors: true, roughness: 1, metalness: 1, clearcoat: 1, clearcoatRoughness: 0.05, side: DoubleSide });
+  m.alphaToCoverage = spinBlur !== undefined;
   return patchMaterial(m, {
     key: 'apex-car-parts',
+    uniforms: { uSpinBlur: spinBlur ?? { value: 0 } },
     vertexHeader: VERTEX_HEADER,
     fragmentHeader: FRAGMENT_HEADER,
     vertexAfter: [['#include <begin_vertex>', 'vPbr = aPbr; vPartPos = position;']],
@@ -91,7 +112,7 @@ export function createPartsMaterial(): MeshPhysicalMaterial {
       ['#include <color_fragment>', COLOR],
       ['#include <roughnessmap_fragment>', 'roughnessFactor = vPbr.x;'],
       ['#include <metalnessmap_fragment>', 'metalnessFactor = vPbr.y;'],
-      ['#include <lights_physical_fragment>', '#ifdef USE_CLEARCOAT\n material.clearcoat = partPattern == 2.0 ? 0.0 : vPbr.z;\n#endif'],
+      ['#include <lights_physical_fragment>', '#ifdef USE_CLEARCOAT\n material.clearcoat = partPattern == 2.0 ? 0.0 : partPattern == 4.0 ? 0.4 : vPbr.z;\n#endif'],
     ],
   });
 }
