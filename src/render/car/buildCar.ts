@@ -38,7 +38,7 @@ export interface CarModel {
 let shadowTexture: CanvasTexture | undefined;
 
 /** 차 밑 접지 그림자(부드러운 사각 그라데이션). */
-function contactShadowTexture(): CanvasTexture | undefined {
+export function contactShadowTexture(): CanvasTexture | undefined {
   if (typeof document === 'undefined') return undefined;
   if (shadowTexture) return shadowTexture;
   const c = document.createElement('canvas');
