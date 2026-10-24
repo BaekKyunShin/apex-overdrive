@@ -16,13 +16,22 @@ import facadeMeta from '../../../data/facadeMeta.json';
 import { patchMaterial } from '../../core/materialPatch';
 import { loadTextureArray } from '../../core/textureArray';
 import { BUILDING_STYLE, type BuildingSpot } from './cityPlan';
+import { ROOM_BACK, roomAtlas } from './interiorAtlas';
 import type { MassBlock } from './massing';
 import { ROOF_TEXTURE_GLSL, roofTextureUniforms } from './rooftopTextures';
 import { SIGNS, signAtlas, signCategories } from './signAtlas';
 import { blockShops } from './storefront';
+import { ROOM_LAYERS, WINDOW_LOOK, WINDOW_ROOMS_GLSL, windowSpec } from './windowRooms';
+
+/** 실사 외벽 창 배열: grid 창 칸 수, phase 창 중심을 칸 중심에 맞추는 이동(칸), open 칸 안 창 구멍 비율. */
+export interface FacadeWindow {
+  grid: [number, number];
+  phase: [number, number];
+  open: [number, number];
+}
 
 /** 실사 외벽(ambientCG) 층 순서 = facadeMeta.json 순서. */
-export const FACADES = facadeMeta as unknown as { key: string; tile: [number, number]; grid: [number, number] }[];
+export const FACADES = facadeMeta as unknown as { key: string; tile: [number, number]; window: FacadeWindow }[];
 const FACADE_INDEX = Object.fromEntries(FACADES.map((f, i) => [f.key, i])) as Record<string, number>;
 
 /** 건물 양식·시드 → 외벽 층 번호(무작위 상태를 더 쓰지 않아 도시 배치는 그대로). */
@@ -59,6 +68,8 @@ attribute vec3 aTint;
 attribute vec3 aRim;
 attribute vec4 aMass;
 attribute vec4 aShop;
+attribute vec4 aGlass;
+varying vec4 vGlass;
 varying vec3 vFacT;
 varying vec3 vFacB;
 varying vec3 vFacN;
@@ -82,6 +93,7 @@ vTint = aTint;
 vPart = aRim.z;
 vMass = aMass;
 vShop = aShop;
+vGlass = aGlass;
 // 노멀맵용 접선(뷰 공간): 벽은 u = 벽면 가로(bF.x)·v = 위, 수평면은 u = 로컬 x·v = 로컬 z
 bool fFlat = abs(normal.y) > 0.5;
 vec3 fTanL = fFlat ? vec3(1.0, 0.0, 0.0) : abs(normal.x) > 0.5 ? vec3(0.0, 0.0, sign(normal.x)) : vec3(-sign(normal.z), 0.0, 0.0);
@@ -104,12 +116,20 @@ varying vec3 vFacN;
 varying float vPart;
 varying vec4 vMass;
 varying vec4 vShop;
+varying vec4 vGlass;
 uniform highp sampler2DArray uFacadeColor;
 uniform highp sampler2DArray uFacadeNormal;
 uniform highp sampler2DArray uFacadeOrm;
 uniform highp sampler2DArray uFacadeEmit;
 uniform vec4 uFacadeTile[${Math.max(1, FACADES.length)}];
+uniform vec4 uFacadeWin[${Math.max(1, FACADES.length)}];
+uniform vec4 uFacadeOpen[${Math.max(1, FACADES.length)}];
 uniform float uFacadeReady;
+uniform highp sampler2DArray uRooms;
+uniform float uRoomsReady;
+uniform vec4 uRoomAvg[${ROOM_LAYERS}];
+uniform vec4 uWinLook0;
+uniform vec4 uWinLook1;
 ${ROOF_TEXTURE_GLSL}
 uniform sampler2D uSigns;
 uniform float uSignReady;
@@ -124,6 +144,21 @@ float bNoise(vec2 p) {
   vec2 f = fract(p);
   vec2 u = f * f * (3.0 - 2.0 * f);
   return mix(mix(bHash(i), bHash(i + vec2(1.0, 0.0)), u.x), mix(bHash(i + vec2(0.0, 1.0)), bHash(i + vec2(1.0, 1.0)), u.x), u.y);
+}
+${WINDOW_ROOMS_GLSL}
+// 커튼 천 색(아이보리·베이지·회색·자주·남색·올리브)
+vec3 curtainColor(float h) {
+  return h < 0.3 ? vec3(0.78, 0.74, 0.66) : h < 0.5 ? vec3(0.66, 0.6, 0.5) : h < 0.65 ? vec3(0.5, 0.5, 0.5) : h < 0.78 ? vec3(0.42, 0.12, 0.1) : h < 0.9 ? vec3(0.14, 0.18, 0.3) : vec3(0.36, 0.38, 0.24);
+}
+// 상자 방 교차(면 좌표: x = 면 가로, y = 위, z = 바깥 +). 방: x 0~w, y 0~hgt, z -dep~0. 반환 xyz = 닿은 점, w = 거리.
+vec4 roomBoxHit(vec3 ro, vec3 rd, float w, float dep, float hgt) {
+  float sx = rd.x >= 0.0 ? 1.0 : -1.0;
+  float sy = rd.y >= 0.0 ? 1.0 : -1.0;
+  float tx = ((sx > 0.0 ? w : 0.0) - ro.x) / (sx * max(abs(rd.x), 1e-4));
+  float ty = ((sy > 0.0 ? hgt : 0.0) - ro.y) / (sy * max(abs(rd.y), 1e-4));
+  float tz = (-dep - ro.z) / min(rd.z, -1e-3);
+  float t = min(tx, min(ty, tz));
+  return vec4(ro + rd * t, t);
 }
 // 선반 위 상품(띠 높이 0.44m, 상품 폭 0.17m): 진열장 앞면 색. fine = 세부 표현 정도(멀거나 비스듬하면 0 → 평균색).
 vec3 shopShelves(vec3 c, float along, float y, float id, float fine) {
@@ -207,7 +242,138 @@ vec3 shopInterior(vec3 ro, vec3 rd, float w, float dep, float hgt, float id, flo
 `;
 
 /**
- * 외벽: 층·기둥 격자 창문, 1층 상가(쇼윈도·문·간판·가짜 실내), 파라펫·지붕(사진 텍스처), 밤 창문 불빛.
+ * 고층 창(상가 띠 위): 유리 + 실내 매핑 + 블라인드·커튼.
+ * - 창 칸 = 방 하나의 앞면. 사진 외벽은 발광 지도에서 잰 창 배열(uFacadeWin), 계산 외벽은 층·기둥 격자.
+ * - 유리 마스크 = 사진 밤 발광 지도(창 유리만 빛나고 창틀·벽은 0).
+ * - 방: 같은 층 칸 몇 개를 한 방으로 묶고(roomWidthCells), 상자 방과 시선을 교차해 한 점 투시 방 그림(uRooms)을 읽는다.
+ *   거리·화면 크기(interiorWeight)로 방 평균색과 섞는다. 그림 미분은 분기 밖에서 구한다(칸 경계 점프는 근사값으로).
+ * - 낮: 방 반사율이 장면 빛을 받는다(diffuse). 밤: 켜진 방 빛 + 조명 기구 + 뒤에서 비치는 덮개(emissive, 프레넬은 발광 단계).
+ * 결과: gGlass(유리 비율), gDay(유리 뒤 반사율), gNight(유리 뒤 빛), gF0·gRough(유리 표면).
+ */
+const WINDOW_COLOR = /* glsl */ `
+vec2 gCs = fMask > 0.0 ? fTile.xy / fWin.xy : vec2(colW, bFloor);
+vec2 gC = fMask > 0.0 ? fUv * fWin.xy + fWin.zw : bG;
+vec2 gOpen = fMask > 0.0 ? uFacadeOpen[int(fLayer)].xy : vec2(1.0) - 2.0 * bM;
+vec2 gCell = floor(gC);
+vec2 gIn = fract(gC);
+// 창 구멍 안 좌표(0~1): 블라인드·커튼·판 휨
+vec2 gWl = clamp((gIn - 0.5) / gOpen + 0.5, 0.0, 1.0);
+float gCellPx = min(gCs.x, gCs.y) / max(sPix, 1e-4);
+// 유리 마스크: 가까우면 발광 지도 경계, 멀면(밉맵 평균) 면적 비율 그대로
+float gE = max(fEmit.r, max(fEmit.g, fEmit.b));
+float gGlass = fMask > 0.0 ? fMask * mix(smoothstep(0.08, 0.4, gE), clamp(gE / 0.8, 0.0, 1.0), smoothstep(6.0, 2.0, gCellPx)) : bWin;
+// 유리 종류(건물마다) + 판마다 조금씩 다른 반사율(제조 묶음 차이) + 면 전체 큰 얼룩
+int gType = int(vGlass.x + 0.5);
+vec3 gF0 = GLASS_F0[gType];
+vec3 gT = GLASS_T[gType];
+float gRough = GLASS_ROUGH[gType];
+float gKind = vGlass.y;
+float gFace = (sideX ? 3.0 : 7.0) + sign(bN.x + bN.z) * 11.0;
+float gPane = bHash(gCell + vec2(bSeed * 61.0, gFace * 5.0));
+gF0 *= (0.86 + 0.28 * gPane) * (0.92 + 0.16 * bNoise(gCell * 0.23 + bSeed * 9.0));
+// 방: 같은 층 칸 gN개 = 방 하나. 방마다 그림·불·밝기·전등 색이 다르다.
+float gN = roomWidthCells(gCell.y + gFace * 31.0, bSeed, gKind, gCs.x / gCs.y);
+float gRoomX = floor(gCell.x / gN);
+float gRh = bHash(vec2(gRoomX + gFace * 17.0, gCell.y + bSeed * 53.0));
+float gLayer = roomLayerOf(fract(gRh * 3.31), gKind);
+vec4 gAvg = uRoomAvg[int(gLayer)];
+// 켜진 방: 밤엔 건물 점유율, 낮엔 사무실 일부(켜 둔 형광등)
+float gOnP = mix(gKind < 0.5 ? 0.45 : 0.03, vGlass.z * (gKind < 0.5 ? 0.7 : 0.62), uWindowLights);
+float gOn = step(fract(gRh * 13.7), gOnP);
+float gLvl = 0.55 + 0.55 * fract(gRh * 29.3);
+float gTk = fract(gRh * 7.9 + vGlass.w * 0.37);
+// 전등 색: 사무 = 차가운 흰빛·중성 흰빛·따뜻한 흰빛, 집 = 백열등 주황(2700K)·따뜻한 흰빛, 가끔 형광등 흰빛
+vec3 gLightC = gKind < 0.5 ? (gTk < 0.45 ? vec3(0.86, 0.93, 1.0) : gTk < 0.85 ? vec3(1.0, 0.94, 0.84) : vec3(1.0, 0.82, 0.62)) : (gTk < 0.7 ? vec3(1.0, 0.7, 0.42) : gTk < 0.92 ? vec3(1.0, 0.82, 0.6) : vec3(0.85, 0.92, 1.0));
+// 칸이 몇 픽셀보다 작으면(먼 스카이라인) 방마다 켜고 끄지 않고 평균으로(반짝임 방지)
+float gTiny = smoothstep(2.5, 0.8, gCellPx);
+gOn = mix(gOn, gOnP, gTiny);
+gLvl = mix(gLvl, 0.82, gTiny);
+gLightC = mix(gLightC, gKind < 0.5 ? vec3(0.93, 0.93, 0.92) : vec3(1.0, 0.75, 0.5), gTiny);
+// 실내 매핑 비중(거리·화면 크기)
+float gDist = length(vViewPosition);
+float gWI = interiorWeight(gDist, gCellPx) * uRoomsReady * step(0.001, gGlass);
+// 상자 방(분기 밖에서 계산해 그림 좌표 미분을 구한다)
+float gW = gN * gCs.x;
+float gH = gCs.y;
+float gD = roomDepthM(fract(gRh * 7.13), gKind, gH);
+vec4 gHit = roomBoxHit(vec3((gCell.x - gRoomX * gN + gIn.x) * gCs.x, gIn.y * gH, 0.0), sRd, gW, gD, gH);
+float gZ01 = clamp(-gHit.z / gD, 0.0, 1.0);
+float gK = 1.0 / (1.0 + gZ01 * (1.0 / ${ROOM_BACK.toFixed(3)} - 1.0));
+// 면 좌표 u는 바깥에서 볼 때 왼쪽으로 커지므로 방 그림은 좌우를 뒤집어 읽는다.
+vec2 gUv = 0.5 + (vec2(1.0 - gHit.x / gW, gHit.y / gH) - 0.5) * gK;
+vec2 gGx = dFdx(gUv);
+vec2 gGy = dFdy(gUv);
+vec2 gGa = vec2(length(sDx / vec2(gW, gH)), length(sDy / vec2(gW, gH))) * gK;
+if (dot(gGx, gGx) > 0.01 + 16.0 * gGa.x * gGa.x) gGx = vec2(gGa.x, 0.0);
+if (dot(gGy, gGy) > 0.01 + 16.0 * gGa.y * gGa.y) gGy = vec2(0.0, gGa.y);
+vec3 gAlb = gAvg.rgb;
+float gL = gAvg.a;
+float gZ = 0.5;
+float gFix = 0.0;
+if (gWI > 0.0) {
+  vec4 gTex = textureGrad(uRooms, vec3(gUv, gLayer), gGx, gGy);
+  gAlb = mix(gAvg.rgb, gTex.rgb, gWI);
+  gL = mix(gAvg.a, gTex.a * gTex.a, gWI);
+  gZ = mix(0.5, gZ01, gWI);
+  gFix = smoothstep(0.93, 1.0, gTex.a) * gWI;
+}
+// 창 면 덮개: 사무실 베니션 블라인드, 집 커튼(양쪽 주름)·망사·롤 블라인드. 창마다 다르다.
+// 잔무늬는 픽셀이 무늬 주기의 1/3보다 커지기 전에 평균으로(블라인드 살 5cm, 커튼 주름 14cm).
+float gSlatF = 1.0 - smoothstep(0.006, 0.016, sPix);
+float gFine = 1.0 - smoothstep(0.025, 0.05, sPix);
+float gCh = bHash(gCell * 1.31 + vec2(bSeed * 77.0, gFace * 3.0));
+float gCr = fract(gCh * 7.7);
+// 위에서 내린 비율: 대부분 일부만(0.15·0.3·0.5), 가끔 거의 다(0.8)
+float gDropK = floor(fract(gCh * 3.1) * 4.0);
+float gDrop = gDropK < 0.5 ? 0.15 : gDropK < 1.5 ? 0.3 : gDropK < 2.5 ? 0.5 : 0.8;
+float gCov = 0.0;
+vec3 gCovC = vec3(0.0);
+float gCovT = 0.0;
+if (gKind < 0.5) {
+  if (gCr < 0.45) {
+    float slat = 0.5 + 0.5 * cos(gWl.y * gCs.y * gOpen.y * 125.66);
+    gCov = step(1.0 - gDrop, gWl.y) * mix(0.82, 0.62 + 0.38 * slat, gSlatF);
+    gCovC = vec3(0.7, 0.7, 0.68) * (0.85 + 0.2 * fract(gCh * 13.1));
+    gCovT = 0.4;
+  }
+} else if (gCr < 0.36) {
+  float wl = 0.12 + 0.32 * fract(gCh * 5.3);
+  float wr = 0.12 + 0.32 * fract(gCh * 9.7);
+  float fold = 0.72 + 0.28 * cos(gWl.x * gCs.x * gOpen.x * 44.9);
+  gCov = max(step(gWl.x, wl), step(1.0 - wr, gWl.x)) * 0.97;
+  gCovC = curtainColor(fract(gCh * 17.3)) * mix(0.86, fold, gFine);
+  gCovT = 0.28;
+} else if (gCr < 0.52) {
+  gCov = 0.55;
+  gCovC = vec3(0.84, 0.83, 0.8);
+  gCovT = 0.65;
+} else if (gCr < 0.68) {
+  gCov = step(1.0 - gDrop * 0.9, gWl.y) * 0.98;
+  gCovC = curtainColor(fract(gCh * 23.9)) * 0.95;
+  gCovT = 0.35;
+}
+gCov = mix(gCov, 0.3, gTiny);
+gCovC = mix(gCovC, vec3(0.7, 0.68, 0.64), gTiny);
+gCovT = mix(gCovT, 0.4, gTiny);
+// 낮: 방 반사율(창에서 멀수록 어둡게) + 덮개, 유리 투과색. 장면 빛(해·하늘)을 받는다.
+// 밤에는 줄인다: 가로등 같은 가까운 점광원이 유리 면의 '방'을 곧바로 비추면 창 전체가 허옇게 뜬다(실제 빛은 방 깊이로 흩어진다).
+// 해를 받는 면: 직사광은 방 바닥 일부만 비추고 벽·천장은 간접광이라, 외벽 법선 기준 직사광을 방 전체에 주면
+// 유리 상자처럼 허옇게 뜬다. 해 쪽일수록 방 반사율을 줄인다.
+float gSunNL = 0.0;
+#if NUM_DIR_LIGHTS > 0
+  gSunNL = max(dot(normalize(vFacN), directionalLights[0].direction), 0.0);
+#endif
+float gSee = 1.0 - gCov;
+vec3 gDay = (gAlb * mix(1.0, 0.32, gZ) * uWinLook0.x / (1.0 + 1.5 * gSunNL) * gSee + gCovC * gCov * uWinLook1.x) * gT * (1.0 - 0.85 * uWindowLights);
+// 밤(+ 낮에 켜 둔 사무실): 방 빛 + 조명 기구 + 뒤에서 비치는 덮개. 유리 프레넬은 발광 단계에서 곱한다.
+float gPow = gOn * gLvl * mix(uWinLook0.w, 1.0, uWindowLights);
+vec3 gRoomL = gAlb * gL * uWinLook0.y + gFix * uWinLook0.z;
+vec3 gNight = gLightC * gPow * (gRoomL * gSee + gCovC * gCov * gCovT * gAvg.a * uWinLook0.y * uWinLook1.y) * gT;
+gNight *= mix(uWinLook1.z, 1.0, gWI);
+`;
+
+/**
+ * 외벽: 층·기둥 격자 창문, 1층 상가(쇼윈도·문·간판·가짜 실내), 파라펫·지붕(사진 텍스처), 고층 창(WINDOW_COLOR).
  * 먼 곳은 평균 색으로 바꿔 모아레를 막는다.
  */
 const COLOR = /* glsl */ `
@@ -260,9 +426,11 @@ bCol = mix(bCol, bBandCol, bBand);
 bCol *= 1.0 - 0.4 * (1.0 - bTop) * (1.0 - bBand) * smoothstep(bParTop - 0.3, bParTop, bF.y);
 
 // 실사 외벽: 1층(상가 띠) 위쪽 벽면은 사진 텍스처로 덮는다.
+// 창 격자를 면 가운데에 맞추고(양쪽 모서리가 같게), 상가 띠 바로 위가 창 사이 벽이 되게 민다(반쪽 창 방지).
 float fLayer = floor(vStyle.w + 0.5);
 vec4 fTile = uFacadeTile[int(fLayer)];
-vec2 fUv = vec2((bF.x + bFaceW * 0.5) / fTile.x, (bY - 4.4) / fTile.y);
+vec4 fWin = uFacadeWin[int(fLayer)];
+vec2 fUv = vec2(bF.x / fTile.x + (0.5 - fWin.z) / fWin.x, (bY - 4.4) / fTile.y - fWin.w / fWin.y);
 float fMask = uFacadeReady * (1.0 - bTop) * step(4.4, bY) * step(bF.y, bParTop);
 vec3 fOrm = vec3(1.0, 0.8, 0.0);
 vec3 fEmit = vec3(0.0);
@@ -451,33 +619,8 @@ if (bGround > 0.5) {
   }
   bCol = mix(bCol, sCol, bGround);
 }
-diffuseColor.rgb = bCol;
-
-float bH = bHash(bCell + vec2(bSeed * 173.0, (sideX ? 3.0 : 7.0) + sign(bN.x + bN.z) * 11.0));
-// 건물마다 켜진 비율이 다르다(사무동은 밤에 대부분 꺼짐). 켜진 창은 블라인드로 일부 가린다.
-float bOcc = (0.15 + 0.85 * fract(bSeed * 7.13)) * (bStyle == 3.0 ? 0.3 : bStyle == 1.0 ? 0.6 : 1.0);
-float bLit = step(bH, uWindowLights * 0.42 * bOcc) * bWin;
-float bBlind = fract(bH * 5.31) * 0.7;
-float bWinV = clamp((bQ.y - bM.y) / max(1.0 - 2.0 * bM.y, 0.01), 0.0, 1.0);
-bLit *= mix(step(bWinV, 1.0 - bBlind) * (0.75 + 0.25 * (1.0 - bWinV)), 1.0, bFar);
-bLit = mix(bLit, bWin * uWindowLights * 0.16 * bOcc, bFar);
-vec3 bWarm = mix(vec3(1.0, 0.68, 0.38), vec3(0.7, 0.84, 1.0), step(0.72, fract(bH * 7.31)));
-vec3 bLight = bWarm * bLit * (0.45 + 1.1 * fract(bH * 13.7)) * 1.7 * (1.0 - fMask) * uWindowLights;
-// 실사 외벽 밤 불빛: 창 칸마다 켜짐/꺼짐을 섞는다(건물마다 켜진 비율이 다름).
-vec2 fCell = floor(fUv * fTile.zw);
-vec2 fIn = fract(fUv * fTile.zw);
-float fR = bHash(fCell * 1.7 + bSeed);
-float fOn = step(bHash(fCell + vec2(bSeed * 57.0, fLayer * 13.0)), smoothstep(0.25, 1.0, uWindowLights) * 0.38 * bOcc);
-// 통유리·사무동 발광은 칸 전체가 빛나므로 어둡고 따뜻하게(사진 발광 지도가 있는 외벽은 그대로).
-vec3 fEmitTint = fLayer < 0.5 ? vec3(0.34, 0.27, 0.19) : fLayer < 1.5 ? vec3(0.45, 0.4, 0.32) : vec3(1.0);
-// 켜진 칸 안을 고르게 칠하지 않는다: 위쪽을 덮은 블라인드는 은은하게 비치고, 천장 조명 쪽이 밝고,
-// 가끔 커튼·가구가 세로로 가리며, 칸마다 전등 색온도가 다르다.
-float fBlind = step(1.0 - fract(fR * 5.31) * 0.65, fIn.y);
-float fShade = mix(1.0, 0.3, fBlind) * mix(0.72, 1.0, fIn.y);
-fShade *= 1.0 - 0.6 * step(0.6, fract(fR * 3.7)) * step(abs(fIn.x - fract(fR * 11.3)), 0.17);
-float fK = fract(fR * 7.31);
-vec3 fTemp = fK < 0.6 ? vec3(1.0, 0.8, 0.56) : fK < 0.85 ? vec3(0.96, 0.92, 0.84) : vec3(0.8, 0.9, 1.0);
-bLight += fEmit * fEmitTint * fTemp * fShade * fMask * fOn * uWindowLights * (0.35 + 0.65 * fract(fR * 9.1)) * 0.9;
+${WINDOW_COLOR}
+diffuseColor.rgb = mix(bCol, gDay, gGlass);
 `;
 
 const ROUGHNESS = /* glsl */ `
@@ -487,6 +630,9 @@ roughnessFactor = mix(roughnessFactor, mix(0.9, rOrm.g, uRoofReady), bTop);
 roughnessFactor = mix(roughnessFactor, sRough, bGround);
 roughnessFactor = mix(roughnessFactor, 0.12, uWetness * 0.5 * (1.0 - bTop));
 roughnessFactor = mix(roughnessFactor, 0.3, uWetness * 0.6 * bTop);
+// 사진의 창틀·띠는 거칠기 0으로 찍혀 있어 검은 거울이 된다: 알루미늄 정도로
+roughnessFactor = mix(roughnessFactor, max(roughnessFactor, 0.3), fMask * (1.0 - gGlass));
+roughnessFactor = mix(roughnessFactor, gRough + 0.02 * uWetness, gGlass);
 `;
 
 const METALNESS = /* glsl */ `
@@ -494,6 +640,73 @@ metalnessFactor = mix(bStyle == 0.0 ? 0.85 : 0.0, 0.88, bWin) * (1.0 - bTop);
 metalnessFactor = mix(metalnessFactor, fOrm.b, fMask);
 metalnessFactor = mix(metalnessFactor, sMetal, bGround);
 if (bTop > 0.5 && bPart < 1.5 && bStyle == 0.0) metalnessFactor = 0.6;
+// 유리는 유전체(반사율은 아래 GLASS_PBR에서 유리 종류별로)
+metalnessFactor = mix(metalnessFactor, 0.0, gGlass);
+`;
+
+/** 유리 표면: 정면 반사율(F0)을 유리 종류별로. 비스듬할수록 1로 오르는 프레넬은 three 조명식이 한다. */
+const GLASS_PBR = /* glsl */ `
+material.specularColor = mix(material.specularColor, gF0, gGlass);
+material.specularColorBlended = mix(material.specularColorBlended, gF0, gGlass);
+`;
+
+/**
+ * 유리에 비친 맞은편 건물: 반사 광선이 길 건너 벽(가짜 평면)에 닿으면 그 벽(창 격자·밤 불빛·하늘빛·햇빛)을,
+ * 지붕선 위나 건물 사이 틈이면 반사맵(하늘)을 그대로 쓴다. 판마다 휜 법선 덕에 비친 격자가 판마다 어긋난다.
+ */
+const GLASS_REFLECT = /* glsl */ `
+#if defined( USE_ENVMAP ) && defined( RE_IndirectSpecular )
+if (gGlass > 0.001 && gDist < 900.0) {
+  vec3 oT = normalize(vFacT);
+  vec3 oB = normalize(vFacB);
+  vec3 oN = normalize(vFacN);
+  vec3 oR = reflect(-geometryViewDir, geometryNormal);
+  float oRn = dot(oR, oN);
+  if (oRn > 0.02) {
+    float oDist = 24.0 + 30.0 * bHash(vec2(bSeed * 19.0, gFace));
+    float oT1 = oDist / oRn;
+    float oY = bY + dot(oR, oB) * oT1;
+    float oX = bF.x + dot(oR, oT) * oT1;
+    // 픽셀이 맞은편 벽에서 덮는 길이: 스치듯 비칠수록(oRn 작을수록) 길어진다
+    float oFoot = (sPix + sDrd * oT1) / max(oRn, 0.04);
+    float oSegF = oX / 34.0 + bSeed * 7.0;
+    float oSeg = floor(oSegF);
+    float oH = 16.0 + 84.0 * bHash(vec2(oSeg, gFace + bSeed * 3.0));
+    // 지붕선·건물 사이 틈(경계는 발자국만큼 부드럽게: 판마다 기울어도 얼룩지지 않게)
+    float oEdge = 0.6 + 2.0 * oFoot;
+    float oGapW = min(0.45, oEdge / 34.0);
+    float oHit = (1.0 - smoothstep(0.86 - oGapW, 0.86 + oGapW, fract(oSegF))) * (1.0 - smoothstep(oH - oEdge, oH + oEdge, oY)) * step(-2.0, oY);
+    if (oHit > 0.0) {
+      // 창 격자(멀면 평균)
+      vec2 oC = vec2(oX / 3.3, oY / 3.4);
+      vec2 oI = fract(oC);
+      float oFine = 1.0 - smoothstep(0.08, 0.2, oFoot / 3.3);
+      float oWin = mix(0.42, step(0.2, oI.x) * step(oI.x, 0.8) * step(0.22, oI.y) * step(oI.y, 0.84), oFine);
+      vec3 oWall = mix(vec3(0.42, 0.4, 0.37), vec3(0.28, 0.3, 0.33), bHash(vec2(oSeg, 5.0)));
+      vec3 oAlb = mix(oWall, vec3(0.05, 0.06, 0.07), oWin);
+      vec3 oIrr = getIBLIrradiance(-oN);
+      #if NUM_HEMI_LIGHTS > 0
+        oIrr += getHemisphereLightIrradiance(hemisphereLights[0], -oN);
+      #endif
+      #if NUM_DIR_LIGHTS > 0
+        oIrr += directionalLights[0].color * max(dot(-oN, directionalLights[0].direction), 0.0) * 0.6;
+      #endif
+      vec3 oCol = oAlb * oIrr * RECIPROCAL_PI;
+      // 밤: 맞은편 창 불빛(칸마다 켜짐/꺼짐, 멀면 평균)
+      vec2 oCell = floor(oC);
+      float oLit = step(bHash(oCell + oSeg * 7.3), 0.36 * uWindowLights);
+      vec3 oLc = mix(vec3(1.0, 0.72, 0.45), vec3(0.85, 0.92, 1.0), step(0.7, bHash(oCell * 1.3 + 2.0)));
+      oCol += mix(vec3(0.95, 0.82, 0.65) * 0.36 * uWindowLights * 0.42 * 0.7, oLc * oLit * oWin * (0.5 + 0.5 * bHash(oCell + 9.0)), oFine) * uWinLook1.w;
+      #ifdef USE_FOG
+        #ifdef FOG_EXP2
+          oCol = mix(oCol, fogColor, 1.0 - exp(-fogDensity * fogDensity * oT1 * oT1));
+        #endif
+      #endif
+      radiance = mix(radiance, oCol, oHit * gGlass);
+    }
+  }
+}
+#endif
 `;
 
 const NORMAL = /* glsl */ `
@@ -509,27 +722,63 @@ if (uRoofReady > 0.5 && (rNs > 0.0 || sStone * bGround > 0.5)) {
   normal = normalize(mat3(normalize(vFacT), normalize(vFacB), normal) * rN);
 }
 if (sShutter * bGround > 0.0) normal = normalize(normal + normalize(vFacB) * sin(sZ * 6.2832 / 0.09) * 0.35 * sShutter);
+// 유리 판: 판마다 살짝 기울고(반사가 판마다 어긋남) 가운데가 볼록·오목(휜 반사). 판이 화면에서 작으면 약하게.
+if (gGlass > 0.0) {
+  float gT1 = smoothstep(1.5, 4.0, gCellPx);
+  float gT2 = smoothstep(4.0, 14.0, gCellPx);
+  vec2 gTilt = (vec2(bHash(gCell + vec2(3.7, bSeed * 13.0)), bHash(gCell + vec2(9.1, bSeed * 7.0))) - 0.5) * 0.012 * gT1;
+  float gBow = (gPane > 0.5 ? 1.0 : -1.0) * (0.003 + 0.007 * fract(gPane * 7.3)) * gT2;
+  vec2 gSlope = gTilt + (gWl - 0.5) * 2.0 * gBow;
+  normal = normalize(normal + (normalize(vFacT) * gSlope.x + normalize(vFacB) * gSlope.y) * gGlass);
+}
 `;
 
 const EMISSIVE = /* glsl */ `
-totalEmissiveRadiance += bLight + sEmit;
+// 유리 뒤 빛은 비스듬할수록 덜 보인다(프레넬 반사만큼 줄어듦).
+vec3 gFr = gF0 + (1.0 - gF0) * pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 5.0);
+totalEmissiveRadiance += gNight * (1.0 - gFr) * gGlass + sEmit;
 `;
+
+/** 고층 창 밝기 조절값(WINDOW_LOOK) → 유니폼 두 개. 재질의 userData.windowLook으로 실행 중에도 바꿀 수 있다. */
+function windowLookUniforms(): { uWinLook0: { value: Vector4 }; uWinLook1: { value: Vector4 } } {
+  const L = WINDOW_LOOK;
+  return {
+    uWinLook0: { value: new Vector4(L.interiorDay, L.nightGain, L.fixtureGain, L.dayLights) },
+    uWinLook1: { value: new Vector4(L.coverDay, L.coverGlow, L.farGlow, L.oppGlow) },
+  };
+}
 
 export function createBuildingMaterial(): MeshStandardMaterial {
   const m = new MeshStandardMaterial({ color: 0xffffff, roughness: 0.8, metalness: 0 });
   const signs: Texture | undefined = signAtlas();
+  const look = windowLookUniforms();
   const uniforms = {
     uFacadeColor: { value: null as DataArrayTexture | null },
     uFacadeNormal: { value: null as DataArrayTexture | null },
     uFacadeOrm: { value: null as DataArrayTexture | null },
     uFacadeEmit: { value: null as DataArrayTexture | null },
-    uFacadeTile: { value: FACADES.map((f) => new Vector4(f.tile[0], f.tile[1], f.grid[0], f.grid[1])) },
+    uFacadeTile: { value: FACADES.map((f) => new Vector4(f.tile[0], f.tile[1], 0, 0)) },
+    uFacadeWin: { value: FACADES.map((f) => new Vector4(f.window.grid[0], f.window.grid[1], f.window.phase[0], f.window.phase[1])) },
+    uFacadeOpen: { value: FACADES.map((f) => new Vector4(f.window.open[0], f.window.open[1], 0, 0)) },
     uFacadeReady: { value: 0 },
+    // 방 그림(실내 매핑): 다 그리기 전에는 방 평균색만 쓴다.
+    uRooms: { value: null as DataArrayTexture | null },
+    uRoomsReady: { value: 0 },
+    uRoomAvg: { value: Array.from({ length: ROOM_LAYERS }, () => new Vector4(0.45, 0.43, 0.4, 0.25)) },
+    ...look,
     uSigns: { value: signs ?? null },
     uSignReady: { value: signs ? 1 : 0 },
     uSignCat: { value: signCategories() },
     ...roofTextureUniforms(),
   };
+  m.userData.windowLook = look;
+  if (typeof document !== 'undefined') {
+    void roomAtlas().then(({ texture, avg }) => {
+      uniforms.uRooms.value = texture;
+      avg.forEach((a, i) => uniforms.uRoomAvg.value[i]!.set(a[0], a[1], a[2], a[3]));
+      uniforms.uRoomsReady.value = 1;
+    });
+  }
   // 사진 텍스처는 비동기로 받고, 오기 전에는 계산 외벽을 그린다.
   if (typeof document !== 'undefined' && FACADES.length > 0) {
     const url = (k: string, map: string) => `${import.meta.env.BASE_URL}assets/facades/${k}_${map}.jpg`;
@@ -561,6 +810,8 @@ export function createBuildingMaterial(): MeshStandardMaterial {
       ['#include <metalnessmap_fragment>', METALNESS],
       ['#include <normal_fragment_maps>', NORMAL],
       ['#include <emissivemap_fragment>', EMISSIVE],
+      ['#include <lights_physical_fragment>', GLASS_PBR],
+      ['#include <lights_fragment_maps>', GLASS_REFLECT],
     ],
   });
 }
@@ -656,6 +907,7 @@ export function buildingInstances(spots: readonly (BuildingSpot | MassBlock)[], 
   const tint = new Float32Array(n * 3);
   const mass = new Float32Array(n * 4);
   const shop = new Float32Array(n * 4);
+  const glass = new Float32Array(n * 4);
   spots.forEach((b, i) => {
     q.setFromAxisAngle(UP, b.yaw);
     p.set(b.x, b.y, b.z);
@@ -672,12 +924,16 @@ export function buildingInstances(spots: readonly (BuildingSpot | MassBlock)[], 
     mass.set([base, Math.min(ph, b.h * 0.3), pt, shops ? 1 : 0], i * 4);
     const bays = blockShops(b);
     shop.set([bays.x.margin, bays.x.bay, bays.z.margin, bays.z.bay], i * 4);
+    // 고층 창: 유리 종류·방 종류·밤 점유율·전등 색 쪽(원래 건물 시드 기준이라 덩어리끼리 같다)
+    const w = windowSpec(b.style, b.seed, FACADES[facade]?.key ?? 'office');
+    glass.set([w.glass, w.kind, w.occupancy, w.warmth], i * 4);
   });
   mesh.count = n;
   geo.setAttribute('aStyle', new InstancedBufferAttribute(style, 4));
   geo.setAttribute('aTint', new InstancedBufferAttribute(tint, 3));
   geo.setAttribute('aMass', new InstancedBufferAttribute(mass, 4));
   geo.setAttribute('aShop', new InstancedBufferAttribute(shop, 4));
+  geo.setAttribute('aGlass', new InstancedBufferAttribute(glass, 4));
   mesh.customDepthMaterial = createBuildingDepthMaterial();
   mesh.computeBoundingSphere();
   return mesh;

@@ -9,13 +9,17 @@ import { CACHE, OUT, ROOT, addCredit, download, ensureDir } from './lib.mjs';
 
 const SIZE = 1024;
 
-/** 게임 외벽 목록. tile = 텍스처 한 장이 덮는 실제 크기(m), grid = 창 칸 수(가로, 세로) — 밤 불빛을 칸마다 켜고 끄는 데 쓴다. */
+/**
+ * 게임 외벽 목록. tile = 텍스처 한 장이 덮는 실제 크기(m).
+ * window = 창 배열(발광 지도에서 잰 값): grid 창 칸 수(가로, 세로), phase 창 중심이 칸 중심에 오도록 미는 양(칸),
+ * open 칸 안 창 구멍 비율. 창 하나가 실내 매핑 방 하나의 앞면이고, 밤 불빛도 이 칸 단위로 켜고 끈다.
+ */
 const FACADES = [
-  { key: 'glass', id: 'Facade001', tile: [26, 26], grid: [8, 8], emit: 'cells' },
-  { key: 'office', id: 'Facade006', tile: [25, 25], grid: [10, 7], emit: 'darkWindows' },
-  { key: 'brick', id: 'Facade018A', night: 'Facade018C', tile: [20, 20], grid: [6, 6] },
-  { key: 'stone', id: 'Facade019A', night: 'Facade019C', tile: [20, 20], grid: [6, 6] },
-  { key: 'pillar', id: 'Facade020A', night: 'Facade020C', tile: [20, 20], grid: [6, 6] },
+  { key: 'glass', id: 'Facade001', tile: [26, 26], window: { grid: [16, 10], phase: [0, 0], open: [0.95, 0.95] }, emit: 'cells' },
+  { key: 'office', id: 'Facade006', tile: [25, 25], window: { grid: [14, 8], phase: [0, 0], open: [0.9, 0.8] }, emit: 'darkWindows' },
+  { key: 'brick', id: 'Facade018A', night: 'Facade018C', tile: [20, 20], window: { grid: [6, 6], phase: [0.5, 0.5], open: [0.62, 0.62] } },
+  { key: 'stone', id: 'Facade019A', night: 'Facade019C', tile: [20, 20], window: { grid: [6, 6], phase: [0.5, 0.5], open: [0.62, 0.62] } },
+  { key: 'pillar', id: 'Facade020A', night: 'Facade020C', tile: [20, 20], window: { grid: [6, 6], phase: [0.5, 0.5], open: [0.62, 0.62] } },
 ];
 
 async function fetchSet(id) {
@@ -82,7 +86,7 @@ for (const f of FACADES) {
   }
   await sharp(emit, { raw: { width: SIZE, height: SIZE, channels: 3 } }).jpeg({ quality: 85 }).toFile(`${base}_emit.jpg`);
 
-  meta.push({ key: f.key, id: f.id, night: f.night ?? null, tile: f.tile, grid: f.grid });
+  meta.push({ key: f.key, id: f.id, night: f.night ?? null, tile: f.tile, window: f.window });
   for (const id of [f.id, f.night].filter(Boolean)) {
     addCredit({ key: `facade-${id}`, title: id, authors: ['ambientCG (Lennart Demes)'], source: `https://ambientcg.com/a/${id}`, license: 'CC0' });
   }
