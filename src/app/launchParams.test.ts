@@ -44,6 +44,14 @@ describe('parseLaunchParams', () => {
   });
 });
 
+describe('출발·결승 연출 스위치', () => {
+  it('cine=0이면 끄고 cine=1이면 켠다(없으면 정하지 않음)', () => {
+    expect(parseLaunchParams('?cine=0').cinematic).toBe(false);
+    expect(parseLaunchParams('?cine=1').cinematic).toBe(true);
+    expect(parseLaunchParams('').cinematic).toBeUndefined();
+  });
+});
+
 describe('레이스 시험용 옵션', () => {
   it('autopilot은 플래그, timescale은 1~8 정수', () => {
     const p = parseLaunchParams('?autopilot=1&timescale=4');

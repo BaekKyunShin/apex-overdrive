@@ -24,6 +24,8 @@ export interface LaunchParams {
   timeScale: number;
   /** 모든 차를 개발 확인용 실사 모델로(배포 안 함). */
   devModel: boolean;
+  /** 출발 전 시네마틱·결승 연출 강제 켜기(cine=1)·끄기(cine=0). 없으면 자동 주행·배속 시험에서만 끈다. */
+  cinematic?: boolean;
 }
 
 function pickOne<T extends string>(value: string | null, allowed: readonly T[]): T | undefined {
@@ -58,5 +60,6 @@ export function parseLaunchParams(search: string): LaunchParams {
     autopilot: flag(q, 'autopilot'),
     timeScale: intParam(q.get('timescale'), 1, 8) ?? 1,
     devModel: flag(q, 'devmodel'),
+    cinematic: q.has('cine') ? flag(q, 'cine') : undefined,
   };
 }
