@@ -299,6 +299,51 @@
     "license": "CC0"
   },
   {
+    "key": "rooftop-CorrugatedSteel005",
+    "title": "CorrugatedSteel005",
+    "authors": [
+      "ambientCG (Lennart Demes)"
+    ],
+    "source": "https://ambientcg.com/a/CorrugatedSteel005",
+    "license": "CC0"
+  },
+  {
+    "key": "rooftop-Grass004",
+    "title": "Grass004",
+    "authors": [
+      "ambientCG (Lennart Demes)"
+    ],
+    "source": "https://ambientcg.com/a/Grass004",
+    "license": "CC0"
+  },
+  {
+    "key": "rooftop-Gravel040",
+    "title": "Gravel040",
+    "authors": [
+      "ambientCG (Lennart Demes)"
+    ],
+    "source": "https://ambientcg.com/a/Gravel040",
+    "license": "CC0"
+  },
+  {
+    "key": "rooftop-Metal016",
+    "title": "Metal016",
+    "authors": [
+      "ambientCG (Lennart Demes)"
+    ],
+    "source": "https://ambientcg.com/a/Metal016",
+    "license": "CC0"
+  },
+  {
+    "key": "rooftop-planks_brown_10",
+    "title": "planks_brown_10",
+    "authors": [
+      "Rob Tuytel"
+    ],
+    "source": "https://polyhaven.com/a/planks_brown_10",
+    "license": "CC0"
+  },
+  {
     "key": "sky-day",
     "title": "kloofendal_48d_partly_cloudy_puresky",
     "authors": [
