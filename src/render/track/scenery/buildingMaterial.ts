@@ -151,7 +151,9 @@ vec3 bLight = (bWarm * bLit * (0.45 + 1.1 * fract(bH * 13.7)) * 1.7 * (1.0 - fMa
 // 실사 외벽 밤 불빛: 창 칸마다 켜짐/꺼짐을 섞는다(건물마다 켜진 비율이 다름).
 vec2 fCell = floor(fUv * fTile.zw);
 float fOn = step(bHash(fCell + vec2(bSeed * 57.0, fLayer * 13.0)), smoothstep(0.25, 1.0, uWindowLights) * 0.38 * bOcc);
-bLight += fEmit * fMask * fOn * uWindowLights * (0.35 + 0.65 * fract(bHash(fCell * 1.7 + bSeed) * 9.1)) * 0.9;
+// 통유리·사무동 발광은 칸 전체가 빛나므로 어둡고 따뜻하게(사진 발광 지도가 있는 외벽은 그대로).
+vec3 fEmitTint = fLayer < 0.5 ? vec3(0.34, 0.27, 0.19) : fLayer < 1.5 ? vec3(0.45, 0.4, 0.32) : vec3(1.0);
+bLight += fEmit * fEmitTint * fMask * fOn * uWindowLights * (0.35 + 0.65 * fract(bHash(fCell * 1.7 + bSeed) * 9.1)) * 0.9;
 `;
 
 const ROUGHNESS = /* glsl */ `
