@@ -1,5 +1,10 @@
 # M1 주행 코어 Implementation Plan
 
+> **현재 상태 (2026-10-24, `3c6a45d`)** — 완료. 원 계획과 달라진 점:
+> - 파일 이름: 충돌은 `walls.ts`·`carCar.ts` 대신 `src/sim/collision/collision.ts` 하나, 엔진 재생은 `engineVoice.ts` 대신 `src/audio/AudioEngine.ts`(합성은 `engineSynth.ts`).
+> - ★점검 ①은 M3 끝 점검으로 합쳤다(진행 순서 M1 → M3 → M2).
+> - 조향·그립은 이후 상용 레이싱 게임식(아케이드 그립·빠른 조향)으로 다시 조정했고, 브레이크 탭 드리프트·각 유지 보조가 추가됐다.
+
 > **For Claude:** 이 세션에서 직접 실행한다. 각 작업은 테스트 먼저(RED → GREEN → 정리) 후 커밋.
 
 **Goal:** 단순 그래픽의 테스트 트랙에서 12종 차량을 키보드로 운전할 수 있고, 차종별 스탯이 시뮬레이션으로 검증된 상태.
