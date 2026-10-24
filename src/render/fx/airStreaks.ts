@@ -105,6 +105,8 @@ export class AirStreaks {
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 10;
     this.mesh.visible = false;
+    // AO(N8AO)는 투명 물체를 한 번 더 그려 그늘을 가리는데, 옅은 줄무늬에는 필요 없어 빼서 그리기 1회로 둔다.
+    this.mesh.userData['treatAsOpaque'] = true;
     scene.add(this.mesh);
   }
 
