@@ -12,8 +12,9 @@ import { loadModelCar } from '../src/render/car/modelCar';
 import { Environment } from '../src/render/env/environment';
 
 /**
- * 차 디자인 실험실. URL: ?car=<id>&view=3q|front|rear|side|top|low&tod=studio|day|sunset|night&weather=clear|rain…
+ * 차 디자인 실험실. URL: ?car=<id>&view=3q|front|rear|side|top|low&tod=studio|day|sunset|night&weather=clear|rain…&spin=<km/h>
  * 키: [ ] 차 변경, 1 스튜디오 2 낮 3 노을 4 밤, L 헤드라이트, B 브레이크등, Space 자동 회전.
+ * spin: 그 속도로 바퀴를 돌린다(스포크 흐림 확인).
  */
 const params = new URLSearchParams(location.search);
 const canvas = document.querySelector<HTMLCanvasElement>('#c')!;
@@ -42,6 +43,8 @@ let brake = 0;
 let autoRotate = false;
 let index = Math.max(0, CARS.findIndex((c) => c.id === (params.get('car') ?? 'porsche-911-gt3-rs')));
 let model: CarModel | undefined;
+const spinKmh = Number(params.get('spin') ?? 0) || 0;
+let wheelAngle = 0;
 
 function applyMode(): void {
   if (mode === 'studio') {
@@ -134,6 +137,11 @@ renderer.setAnimationLoop((t) => {
   controls.autoRotate = autoRotate;
   controls.update(dt);
   model?.setLights({ headlights, brake, reverse: 0, drl: 1 });
+  if (spinKmh) {
+    const rate = spinKmh / 3.6 / CARS[index]!.dims.wheelRadius;
+    wheelAngle += rate * dt;
+    model?.updateWheels([wheelAngle, wheelAngle, wheelAngle, wheelAngle], [0, 0, 0, 0], [0, 0, 0, 0], [rate, rate, rate, rate]);
+  }
   env.update(dt, focus, camera);
   pipeline.render(dt);
   const c = CARS[index]!;

@@ -282,6 +282,7 @@ export async function loadModelCar(car: CarSpec, fit: ModelFit, paint?: number):
     spec: bodySpecFor(car),
     wheels: placements,
     exhausts,
+    // 실사 바퀴는 스포크 모양을 몰라 흐린 원판을 쓰지 않는다(spinRate 무시, 인터페이스만 맞춤).
     updateWheels(spin, steer, drop) {
       for (let i = 0; i < 4; i++) {
         const p = pivots[i]!;
