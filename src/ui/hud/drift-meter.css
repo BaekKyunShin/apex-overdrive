@@ -1,0 +1,299 @@
+/* ── 위 가운데: 드리프트 계기(점수·배수 고리·각도·확정 여유) ── */
+.hud-dm {
+  /* 배수가 오를수록 흰색 → 하늘 → 초록 → 금 → 보라로 달아오른다. 실패는 빨강. */
+  --dm: #f2f4f8;
+  --dm-ink: var(--hud-ink);
+  --dm-glow: rgba(255, 255, 255, 0.32);
+  position: absolute;
+  top: calc(104 * var(--u));
+  left: 50%;
+  z-index: 1;
+  translate: -50% 0;
+}
+
+.hud-dm[data-combo='2'] {
+  --dm: var(--data);
+  --dm-glow: rgba(52, 224, 255, 0.55);
+}
+
+.hud-dm[data-combo='3'] {
+  --dm: var(--sector-green);
+  --dm-glow: rgba(47, 224, 122, 0.55);
+}
+
+.hud-dm[data-combo='4'] {
+  --dm: var(--gold);
+  --dm-glow: rgba(255, 197, 66, 0.6);
+}
+
+.hud-dm[data-combo='5'] {
+  --dm: var(--sector-purple);
+  --dm-ink: #fff;
+  --dm-glow: rgba(180, 80, 255, 0.75);
+}
+
+.hud-dm.is-failed {
+  --dm: var(--accent);
+  --dm-ink: #fff;
+  --dm-glow: rgba(255, 42, 60, 0.8);
+}
+
+.hud-dm__body {
+  display: flex;
+  align-items: center;
+  gap: calc(16 * var(--u));
+  opacity: 0;
+  transform: translateY(calc(-10 * var(--u))) scale(0.96);
+  transition:
+    opacity 0.2s,
+    transform 0.28s cubic-bezier(0.2, 0.9, 0.25, 1);
+}
+
+.hud-dm.is-live .hud-dm__body {
+  opacity: 1;
+  transform: none;
+}
+
+/* 기울어진 유리 판 + 왼쪽 색 띠(배수 색) */
+.hud-dm__slab {
+  min-width: calc(250 * var(--u));
+  padding: calc(11 * var(--u)) calc(40 * var(--u)) calc(17 * var(--u)) calc(34 * var(--u));
+}
+
+.hud-dm__slab::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: calc(5 * var(--u));
+  background: var(--dm);
+  box-shadow: 0 0 calc(16 * var(--u)) var(--dm-glow);
+  transform: skewX(var(--hud-slant));
+  transition:
+    background 0.25s,
+    box-shadow 0.25s;
+}
+
+/* 실패 순간 판 전체가 빨갛게 번쩍인다. */
+.hud-dm__flash {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--accent);
+  opacity: 0;
+  transform: skewX(var(--hud-slant));
+}
+
+.hud-dm__head {
+  display: flex;
+  align-items: center;
+  gap: calc(12 * var(--u));
+  padding-left: calc(10 * var(--u));
+}
+
+.hud-dm__tag {
+  position: relative;
+  isolation: isolate;
+  padding: calc(4 * var(--u)) calc(12 * var(--u)) calc(4 * var(--u)) calc(13 * var(--u));
+  font-size: max(9px, calc(13 * var(--u)));
+  font-style: italic;
+  font-weight: 800;
+  letter-spacing: 0.22em;
+  white-space: nowrap;
+  color: var(--dm-ink);
+  transition: color 0.2s;
+}
+
+.hud-dm__tag::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--dm);
+  box-shadow: 0 0 calc(18 * var(--u)) var(--dm-glow);
+  transform: skewX(var(--hud-slant));
+  transition:
+    background 0.25s,
+    box-shadow 0.25s;
+}
+
+.hud-dm__angle {
+  margin-left: auto;
+  font-size: calc(22 * var(--u));
+  color: var(--text-dim);
+}
+
+.hud-dm__score {
+  margin-top: calc(4 * var(--u));
+  font-size: calc(74 * var(--u));
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  text-shadow:
+    0 0 calc(26 * var(--u)) var(--dm-glow),
+    0 2px 14px rgba(0, 0, 0, 0.45);
+  transition: color 0.2s;
+}
+
+/* 실패: 흰 바탕 빨간 글씨 태그 + 빨간 줄이 그어진 흰 숫자(빨간 번쩍임 위에서도 읽히게). */
+.hud-dm.is-failed .hud-dm__tag {
+  color: var(--accent);
+}
+
+.hud-dm.is-failed .hud-dm__tag::before {
+  background: #fff;
+}
+
+/* 실패로 바뀔 때는 배수 색에서 서서히 넘어가지 않고 바로 빨개진다. */
+.hud-dm.is-failed .hud-dm__tag,
+.hud-dm.is-failed .hud-dm__tag::before,
+.hud-dm.is-failed .hud-dm__slab::after,
+.hud-dm.is-failed .hud-dm__ring,
+.hud-dm.is-failed .hud-dm__x {
+  transition: none;
+}
+
+.hud-dm.is-failed .hud-dm__score {
+  color: #fff;
+  text-decoration: line-through;
+  text-decoration-thickness: calc(5 * var(--u));
+  text-decoration-color: var(--accent);
+}
+
+/* 확정까지 남은 여유: 미끄러지는 동안 가득, 멈추면 줄어든다. */
+.hud-dm__grace {
+  position: absolute;
+  left: calc(26 * var(--u));
+  right: calc(22 * var(--u));
+  bottom: calc(8 * var(--u));
+  height: calc(4 * var(--u));
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.1);
+  transform: skewX(var(--hud-slant));
+}
+
+.hud-dm__grace-fill {
+  position: absolute;
+  inset: 0;
+  background: var(--dm);
+  box-shadow: 0 0 calc(10 * var(--u)) var(--dm-glow);
+  transform-origin: 0 50%;
+}
+
+.hud-dm.is-draining .hud-dm__grace-fill {
+  background: linear-gradient(90deg, var(--accent), var(--gold));
+  animation: hud-dm-hurry 0.22s steps(1) infinite;
+}
+
+.hud-dm.is-draining .hud-dm__score {
+  color: rgba(242, 244, 248, 0.78);
+}
+
+@keyframes hud-dm-hurry {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+/* 배수 배지: 둥근 유리 + 다음 배수까지 차오르는 고리 */
+.hud-dm__combo {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: calc(80 * var(--u));
+  height: calc(80 * var(--u));
+  border-radius: 50%;
+}
+
+.hud-dm__ring-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.hud-dm__ring-track,
+.hud-dm__ring {
+  fill: none;
+  stroke-width: 6;
+}
+
+.hud-dm__ring-track {
+  stroke: rgba(255, 255, 255, 0.1);
+}
+
+.hud-dm__ring {
+  stroke: var(--dm);
+  stroke-linecap: round;
+  filter: drop-shadow(0 0 4px var(--dm-glow));
+  transition: stroke 0.25s;
+}
+
+.hud-dm__x {
+  position: relative;
+  font-size: calc(32 * var(--u));
+  font-weight: 800;
+  color: var(--dm);
+  text-shadow: 0 0 calc(16 * var(--u)) var(--dm-glow);
+  transition: color 0.25s;
+}
+
+/* 확정된 +점수: 제자리에서 튀어나온 뒤 니트로 게이지로 날아간다. */
+.hud-dm__pop {
+  position: absolute;
+  top: calc(-6 * var(--u));
+  left: 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  translate: -50% 0;
+  white-space: nowrap;
+  will-change: transform, opacity;
+}
+
+.hud-dm__grade {
+  position: relative;
+  isolation: isolate;
+  padding: calc(4 * var(--u)) calc(18 * var(--u));
+  font-size: max(10px, calc(17 * var(--u)));
+  font-style: italic;
+  font-weight: 800;
+  letter-spacing: 0.26em;
+  color: #1d1400;
+}
+
+.hud-dm__grade::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(100deg, #f5a623, var(--gold) 40%, #ffe39a 62%, var(--gold) 85%);
+  box-shadow: 0 0 calc(22 * var(--u)) rgba(255, 197, 66, 0.55);
+  transform: skewX(-14deg);
+}
+
+.hud-dm__gain {
+  margin-top: calc(2 * var(--u));
+  font-size: calc(96 * var(--u));
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  color: #ffd76a;
+  background: linear-gradient(180deg, #fff6d6 8%, #ffd76a 46%, #f5a623 92%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 0 calc(18 * var(--u)) rgba(255, 197, 66, 0.6)) drop-shadow(0 3px 8px rgba(0, 0, 0, 0.5));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hud-dm__body,
+  .hud-dm__slab::after,
+  .hud-dm__tag::before {
+    transition: none;
+  }
+
+  .hud-dm.is-draining .hud-dm__grace-fill {
+    animation: none;
+  }
+}

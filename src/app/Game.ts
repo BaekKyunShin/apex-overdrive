@@ -494,10 +494,9 @@ export class Game {
     if (pp.wrongWay && !this.wrongWayShown) this.hud.notify('WRONG WAY', 'warning');
     this.wrongWayShown = pp.wrongWay;
     const banked = this.drift.update(dt, v.bodySlipAngle, Math.abs(v.speed), wallHit);
-    if (banked > 0) {
-      this.hud.notify(`DRIFT +${banked}`, 'info');
-      v.nitro = Math.min(1, v.nitro + banked / 5000);
-    }
+    if (banked > 0) v.nitro = Math.min(1, v.nitro + banked / 5000);
+    // 드리프트 계기: 확정되면 +점수가 니트로 게이지로 날아가고, 벽에 부딪혀 잃으면 DRIFT FAILED.
+    if (this.drift.lastEvent) this.hud.driftEvent(this.drift.lastEvent);
     if (session.phase === 'finished' && !this.resultsShown) {
       this.resultsShown = true;
       this.showResults();
@@ -536,6 +535,7 @@ export class Game {
     st.gLat = v.accelLat / 9.81;
     st.drifting = v.drifting;
     st.driftAngleDeg = Math.abs(v.bodySlipAngle) * 57.3;
+    st.drift = this.drift;
     st.lap = Math.min(pp.lapsDone + 1, this.laps);
     st.lapTimeMs = session.phase === 'countdown' ? 0 : pp.lapTimeMs;
     st.bestLapMs = pp.bestLapMs;

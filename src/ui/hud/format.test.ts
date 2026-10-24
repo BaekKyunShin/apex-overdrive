@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { deltaSign, formatDelta, formatDriftAngle, formatLapTime, gearLabel, speedDigits } from './format';
+import { deltaSign, driftGrade, formatDelta, formatDriftAngle, formatLapTime, formatPoints, gearLabel, speedDigits } from './format';
 
 describe('formatLapTime', () => {
   it('formats minutes, seconds and milliseconds', () => {
@@ -79,5 +79,24 @@ describe('formatDriftAngle', () => {
   it('rounds the magnitude to whole degrees', () => {
     expect(formatDriftAngle(33.6)).toBe('34°');
     expect(formatDriftAngle(-12.2)).toBe('12°');
+  });
+});
+
+describe('formatPoints', () => {
+  it('rounds to whole points and groups thousands', () => {
+    expect(formatPoints(0)).toBe('0');
+    expect(formatPoints(999.4)).toBe('999');
+    expect(formatPoints(1234.6)).toBe('1,235');
+    expect(formatPoints(1234567)).toBe('1,234,567');
+  });
+});
+
+describe('driftGrade', () => {
+  it('names a banked drift by how many points it earned', () => {
+    expect(driftGrade(120)).toBe('DRIFT');
+    expect(driftGrade(300)).toBe('GOOD DRIFT');
+    expect(driftGrade(800)).toBe('GREAT DRIFT');
+    expect(driftGrade(2000)).toBe('INSANE DRIFT');
+    expect(driftGrade(5000)).toBe('LEGENDARY DRIFT');
   });
 });
