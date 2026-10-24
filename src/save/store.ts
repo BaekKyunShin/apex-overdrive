@@ -1,0 +1,184 @@
+import type { TimeOfDay, Weather } from '../app/launchParams';
+
+export const SAVE_KEY = 'apex-overdrive:save';
+const VERSION = 1;
+
+export type QualityChoice = 'low' | 'medium' | 'high';
+
+export interface LapRecord {
+  bestLapMs: number;
+  carId: string;
+  timeOfDay: TimeOfDay;
+  weather: Weather;
+  /** 기록한 날짜(ISO). */
+  date: string;
+}
+
+export interface SaveData {
+  version: number;
+  settings: {
+    quality: QualityChoice;
+    /** 주행 보조 단계: 0 전체, 1 드리프트만, 2 끔. */
+    assists: 0 | 1 | 2;
+    /** 0~1 */
+    volume: number;
+  };
+  /** 마지막으로 고른 레이스 설정(다음에 그대로 시작). */
+  last: {
+    carId: string;
+    paint?: number;
+    trackId: string;
+    timeOfDay: TimeOfDay;
+    weather: Weather;
+    laps: number;
+    opponents: number;
+  };
+  /** 트랙별 최고 랩. */
+  records: Record<string, LapRecord>;
+  stats: { races: number; wins: number; distanceKm: number };
+}
+
+export function defaultSave(): SaveData {
+  return {
+    version: VERSION,
+    settings: { quality: 'high', assists: 0, volume: 0.8 },
+    last: { carId: 'porsche-911-gt3-rs', trackId: 'city', timeOfDay: 'sunset', weather: 'clear', laps: 3, opponents: 7 },
+    records: {},
+    stats: { races: 0, wins: 0, distanceKm: 0 },
+  };
+}
+
+/** localStorage와 같은 최소 인터페이스(시험·대체용). */
+export interface StorageLike {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+  removeItem(key: string): void;
+}
+
+const TIMES: readonly string[] = ['day', 'sunset', 'night'];
+const WEATHERS: readonly string[] = ['clear', 'rain', 'fog', 'snow'];
+const QUALITIES: readonly string[] = ['low', 'medium', 'high'];
+
+function num(v: unknown, fallback: number, min: number, max: number): number {
+  return typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback;
+}
+
+function pick<T extends string>(v: unknown, allowed: readonly string[], fallback: T): T {
+  return typeof v === 'string' && allowed.includes(v) ? (v as T) : fallback;
+}
+
+/** 저장된 값을 검사해 빠지거나 틀린 항목은 기본값으로 채운다(이전 버전 호환). */
+function sanitize(raw: unknown): SaveData {
+  const d = defaultSave();
+  if (!raw || typeof raw !== 'object') return d;
+  const r = raw as Partial<SaveData> & Record<string, unknown>;
+  const s = (r.settings ?? {}) as Partial<SaveData['settings']>;
+  d.settings.quality = pick(s.quality, QUALITIES, d.settings.quality);
+  d.settings.assists = ([0, 1, 2] as const).includes(s.assists as 0) ? (s.assists as 0 | 1 | 2) : d.settings.assists;
+  d.settings.volume = num(s.volume, d.settings.volume, 0, 1);
+  const l = (r.last ?? {}) as Partial<SaveData['last']>;
+  if (typeof l.carId === 'string') d.last.carId = l.carId;
+  if (typeof l.paint === 'number') d.last.paint = l.paint;
+  if (typeof l.trackId === 'string') d.last.trackId = l.trackId;
+  d.last.timeOfDay = pick(l.timeOfDay, TIMES, d.last.timeOfDay);
+  d.last.weather = pick(l.weather, WEATHERS, d.last.weather);
+  d.last.laps = Math.round(num(l.laps, d.last.laps, 1, 10));
+  d.last.opponents = Math.round(num(l.opponents, d.last.opponents, 0, 7));
+  if (r.records && typeof r.records === 'object') {
+    for (const [track, rec] of Object.entries(r.records as Record<string, Partial<LapRecord>>)) {
+      if (rec && typeof rec.bestLapMs === 'number' && rec.bestLapMs > 0 && typeof rec.carId === 'string') {
+        d.records[track] = {
+          bestLapMs: rec.bestLapMs,
+          carId: rec.carId,
+          timeOfDay: pick(rec.timeOfDay, TIMES, 'day'),
+          weather: pick(rec.weather, WEATHERS, 'clear'),
+          date: typeof rec.date === 'string' ? rec.date : new Date(0).toISOString(),
+        };
+      }
+    }
+  }
+  const st = (r.stats ?? {}) as Partial<SaveData['stats']>;
+  d.stats.races = Math.round(num(st.races, 0, 0, 1e9));
+  d.stats.wins = Math.round(num(st.wins, 0, 0, 1e9));
+  d.stats.distanceKm = num(st.distanceKm, 0, 0, 1e9);
+  return d;
+}
+
+/**
+ * 진행 저장(localStorage). 깨진 데이터는 백업 키로 옮겨 두고 기본값으로 시작하며,
+ * 저장소를 쓸 수 없는 환경에서는 메모리에만 둔다(persistent = false).
+ */
+export class SaveStore {
+  data: SaveData;
+  persistent = true;
+  private readonly storage: StorageLike | null;
+  private readonly key: string;
+
+  constructor(storage: StorageLike | null, key = SAVE_KEY) {
+    this.storage = storage;
+    this.key = key;
+    this.data = this.load();
+  }
+
+  private load(): SaveData {
+    let raw: string | null = null;
+    try {
+      raw = this.storage?.getItem(this.key) ?? null;
+    } catch {
+      this.persistent = false;
+      return defaultSave();
+    }
+    if (raw === null) return defaultSave();
+    try {
+      return sanitize(JSON.parse(raw));
+    } catch {
+      try {
+        this.storage?.setItem(`${this.key}:backup-${Date.now()}`, raw);
+      } catch {
+        // 백업도 못 하면 그냥 새로 시작
+      }
+      return defaultSave();
+    }
+  }
+
+  private save(): void {
+    if (!this.storage || !this.persistent) return;
+    try {
+      this.storage.setItem(this.key, JSON.stringify(this.data));
+    } catch {
+      this.persistent = false;
+    }
+  }
+
+  update(fn: (d: SaveData) => void): void {
+    fn(this.data);
+    this.save();
+  }
+
+  /** 랩 기록. 그 트랙 최고 기록보다 빠르면 저장하고 true. */
+  recordLap(trackId: string, lapMs: number, cond: { carId: string; timeOfDay: TimeOfDay; weather: Weather }): boolean {
+    const prev = this.data.records[trackId];
+    if (prev && prev.bestLapMs <= lapMs) return false;
+    this.update((d) => {
+      d.records[trackId] = { bestLapMs: lapMs, carId: cond.carId, timeOfDay: cond.timeOfDay, weather: cond.weather, date: new Date().toISOString() };
+    });
+    return true;
+  }
+
+  recordRace(result: { position: number; distanceM: number }): void {
+    this.update((d) => {
+      d.stats.races += 1;
+      if (result.position === 1) d.stats.wins += 1;
+      d.stats.distanceKm += result.distanceM / 1000;
+    });
+  }
+}
+
+/** 브라우저 localStorage(없거나 막혀 있으면 null). */
+export function browserStorage(): StorageLike | null {
+  try {
+    return typeof localStorage === 'undefined' ? null : localStorage;
+  } catch {
+    return null;
+  }
+}
