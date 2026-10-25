@@ -32,8 +32,9 @@ APEX OVERDRIVE — Three.js(WebGL) 기반 브라우저 3D 레이싱 게임. 순�
 | `autopilot` | 플래그 | 플레이어 차를 AI가 운전(시험·데모) |
 | `timescale` | 1~8 | 시뮬레이션 배속(시험용) |
 | `autostart` | 플래그 | 메뉴 없이 바로 시작 |
-| `debug` | 플래그 | 디버그 오버레이(F3로도 토글) |
-| `quality` | `low`·`medium`·`high`(기본) | 그래픽 품질(`src/render/core/quality.ts`). E2E는 `low` |
+| `debug` | 플래그 | 디버그 오버레이(F3로도 토글, 해상도 자동 조절 단계 `RES …` 줄 포함) |
+| `quality` | `low`·`medium`·`high`(기본) | 그래픽 품질(`src/render/core/quality.ts`). 없으면 설정 메뉴에 저장된 값. E2E는 `low` |
+| `drs` | `0` | 해상도 자동 조절 끄기(맨 위 단계 고정: 측정·화질 비교용, `src/render/core/dynamicResolution.ts`) |
 | `comfort` | 0~1 | 속도감 번짐·흔들림 배수(멀미 방지, `src/app/speedFeel.ts`) |
 | `cine` | `0`·`1` | 출발 전 시네마틱 강제 끔/켬(기본: 자동 주행·배속이면 생략, `src/app/showtime.ts`) |
 | `devmodel` | 플래그 | 모든 차를 개발 확인용 모델로(`public/dev-assets`, 배포 안 함) |
@@ -90,7 +91,8 @@ src/data     차 12종 스펙 · 트랙 · 시간대·날씨 · 에셋 메타 JS
 
 - 양자화(quantized) glTF 메시는 변환 행렬을 굽기 전에 float로 바꿔야 한다(`toFloat`, `modelCar.ts`·`streetProps.ts`).
 - `DataArrayTexture`는 flipY가 안 된다 → 행을 직접 뒤집는다(`src/render/core/textureArray.ts`).
-- N8AO는 투명 물체를 두 번 그린다 → 제외할 메시는 `userData.treatAsOpaque = true`(예: `airStreaks.ts`).
+- N8AO는 투명 물체를 두 번 그린다 → 제외할 메시는 `userData.treatAsOpaque = true`(예: `airStreaks.ts`). 지금은 파이프라인이 `transparencyAware`를 꺼 두었다(그때마다 그림자맵까지 다시 그려 비싸고, 화면 차이가 없다).
+- 해상도 자동 조절이 주행 중 캔버스·합성기 크기를 바꾼다(`pipeline.setRenderLevel`). 다음 프레임이 읽는 화면 크기 버퍼(예: 젖은 노면 반사)를 가진 패스는 `setSize`에서 옛 버퍼를 한 프레임 남겨야 깜빡이지 않는다(`ssr.ts`).
 - 소품 `BatchedMesh`는 `WEBGL_multi_draw` 확장을 쓴다.
 - Vite: `cacheDir: '.vite-cache'` + `optimizeDeps.include`에 three 부가 모듈을 미리 넣어 three가 두 벌 실리지 않게 한다. three 부가 모듈을 새로 import하면 이 목록에도 넣는다.
 - 헤드리스 크로미움 기본은 SwiftShader(CPU, 1fps 미만). 맥에서는 `--use-angle=metal --enable-gpu --ignore-gpu-blocklist`(`playwright.config.ts`).

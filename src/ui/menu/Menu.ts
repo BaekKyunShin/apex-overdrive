@@ -292,7 +292,7 @@ export class Menu {
         }, o.v === current ? 'is-selected' : '');
       if (note) el('span', 'mn-choice__note', r, note);
     };
-    row('그래픽 품질', [{ v: 'low', name: '낮음' }, { v: 'medium', name: '중간' }, { v: 'high', name: '높음' }], s.quality, (v: 'low') => this.save.update((d) => (d.settings.quality = v)), '다음 실행부터 적용');
+    row('그래픽 품질', [{ v: 'low', name: '낮음' }, { v: 'medium', name: '중간' }, { v: 'high', name: '높음' }], s.quality, (v: 'low') => this.save.update((d) => (d.settings.quality = v)), '높음·중간은 해상도 자동 조절로 60fps 유지 · 다음 실행부터 적용');
     row('주행 보조', [{ v: 0, name: '전체' }, { v: 1, name: '드리프트만' }, { v: 2, name: '끔' }], s.assists, (v: 0) => this.save.update((d) => (d.settings.assists = v)));
     row('소리 크기', [{ v: 0, name: '끔' }, { v: 0.4, name: '작게' }, { v: 0.8, name: '보통' }, { v: 1, name: '크게' }], s.volume, (v: 0.8) => this.save.update((d) => (d.settings.volume = v)));
     button(col, '뒤로', () => this.show('main'));
