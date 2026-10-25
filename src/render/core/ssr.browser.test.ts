@@ -139,6 +139,54 @@ describe('젖은 노면 반사(SSR)', () => {
     expect(vertical).toBeGreaterThan(horizontal * 1.5 + 4);
   });
 
+  it('해상도 단계를 바꾼 바로 그 프레임에도 반사가 끊기지 않는다', () => {
+    // 픽셀 비율 2배 → 1배(단계 표 맨 아래)로 바꾸는 장면. 비교 기준은 처음부터 1배로 그린 것.
+    const shot = (resize: boolean): Shot => {
+      GLOBAL_UNIFORMS.uWetness.value = 1;
+      const canvas = document.createElement('canvas');
+      const scene = new Scene();
+      scene.background = new Color(0.01, 0.01, 0.012);
+      const road = new Mesh(new PlaneGeometry(40, 80).rotateX(-Math.PI / 2), roadMaterial(1));
+      road.position.set(0, 0, -30);
+      scene.add(road);
+      const box = new Mesh(new BoxGeometry(1.2, 0.6, 0.4), new MeshBasicMaterial({ color: new Color(6, 6, 4.8) }));
+      box.position.set(0, 2.2, -14);
+      scene.add(box);
+      const camera = new PerspectiveCamera(50, W / H, 0.2, 500);
+      camera.position.set(0, 1.2, 0);
+      camera.lookAt(0, 0.6, -10);
+      camera.updateMatrixWorld();
+      const q = { ...qualitySettings('low'), maxPixelRatio: 2 };
+      const p = new RenderPipeline(canvas, scene, camera, q, { preserveDrawingBuffer: true, reflections: true });
+      p.setSize(W, H, 2);
+      p.finish.grain = 0;
+      const last = p.ladder.length - 1;
+      if (!resize) p.setRenderLevel(last);
+      p.render(1 / 60);
+      p.render(1 / 60);
+      if (resize) p.setRenderLevel(last);
+      p.render(1 / 60);
+      const gl = p.renderer.getContext();
+      const px = new Uint8Array(W * H * 4);
+      gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      const out = { px, glError: gl.getError(), calls: 0 };
+      p.dispose();
+      return out;
+    };
+    const resized = shot(true);
+    const steady = shot(false);
+    expect(resized.glError).toBe(0);
+    // 거울상 자리 밝기: 바꾼 프레임도 처음부터 그 크기로 그린 것과 거의 같다(반 해상도 번짐 차이만큼).
+    let a = 0;
+    let b = 0;
+    for (let y = 26; y < 46; y++) {
+      a = Math.max(a, lum(resized, W / 2, y));
+      b = Math.max(b, lum(steady, W / 2, y));
+    }
+    expect(b).toBeGreaterThan(120);
+    expect(a).toBeGreaterThan(b * 0.8);
+  });
+
   it('그리기는 2회만 늘어난다(추적·번짐, 반 해상도)', () => {
     const on = render({ reflections: true, wetness: 1 });
     const off = render({ reflections: false, wetness: 1 });

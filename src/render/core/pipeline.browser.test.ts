@@ -119,3 +119,82 @@ describe('RenderPipeline', () => {
     expect(mean).toBeLessThan(230);
   });
 });
+
+describe('해상도 자동 조절 단계', () => {
+  function highPipeline(transparent = false): { p: RenderPipeline; canvas: HTMLCanvasElement } {
+    const canvas = document.createElement('canvas');
+    const scene = new Scene();
+    scene.background = new Color(0x223344);
+    scene.add(new Mesh(new BoxGeometry(1, 1, 1), new MeshBasicMaterial({ color: 0xff8800 })));
+    if (transparent) {
+      const glass = new Mesh(new BoxGeometry(2, 2, 0.1), new MeshBasicMaterial({ color: 0x88ccff, transparent: true, opacity: 0.4 }));
+      glass.position.z = 1;
+      scene.add(glass);
+    }
+    const camera = new PerspectiveCamera(50, 16 / 9, 0.1, 100);
+    camera.position.z = 5;
+    const p = new RenderPipeline(canvas, scene, camera, qualitySettings('high'), { preserveDrawingBuffer: true });
+    return { p, canvas };
+  }
+
+  it('화면 배율로 단계 표를 만들고 맨 위(원래 화질)에서 시작한다', () => {
+    const { p, canvas } = highPipeline();
+    p.setSize(160, 90, 2);
+    expect(p.ladder.map((r) => `${r.pixelRatio}/${r.msaa}`)).toEqual(['1.5/4', '1.5/2', '1.375/2', '1.25/2', '1.125/2', '1/2']);
+    expect(p.renderLevel).toBe(0);
+    p.render(1 / 60);
+    expect([canvas.width, canvas.height]).toEqual([240, 135]);
+    expect(p.composer.multisampling).toBe(4);
+    p.dispose();
+  });
+
+  it('단계를 바꾸면 캔버스·합성기 버퍼·AO가 같은 크기로 바뀌고 MSAA도 따라간다', () => {
+    const { p, canvas } = highPipeline();
+    p.setSize(160, 90, 2);
+    p.render(1 / 60);
+    expect(p.setRenderLevel(5)).toBe(true);
+    p.render(1 / 60);
+    expect([canvas.width, canvas.height]).toEqual([160, 90]);
+    expect([p.composer.inputBuffer.width, p.composer.inputBuffer.height]).toEqual([160, 90]);
+    expect([p.composer.outputBuffer.width, p.composer.outputBuffer.height]).toEqual([160, 90]);
+    expect([p.ao!.width, p.ao!.height]).toEqual([160, 90]);
+    expect(p.composer.multisampling).toBe(2);
+    expect(p.renderRung).toEqual({ pixelRatio: 1, msaa: 2 });
+    // 같은 단계는 아무것도 하지 않는다.
+    expect(p.setRenderLevel(5)).toBe(false);
+    // 범위 밖은 끝 단계로.
+    expect(p.setRenderLevel(99)).toBe(false);
+    expect(p.setRenderLevel(-3)).toBe(true);
+    expect(p.renderLevel).toBe(0);
+    p.render(1 / 60);
+    expect([canvas.width, canvas.height]).toEqual([240, 135]);
+    expect(p.renderer.getContext().getError()).toBe(0);
+    p.dispose();
+  });
+
+  it('창 크기가 바뀌어도 고른 단계(픽셀 비율)를 지킨다', () => {
+    const { p, canvas } = highPipeline();
+    p.setSize(160, 90, 2);
+    p.setRenderLevel(3);
+    p.setSize(320, 180, 2);
+    p.render(1 / 60);
+    expect(p.renderLevel).toBe(3);
+    expect([canvas.width, canvas.height]).toEqual([400, 225]);
+    p.dispose();
+  });
+
+  it('AO는 투명 물체를 따로 두 번 더 그리지 않는다(장면에 유리가 있어도)', () => {
+    const { p } = highPipeline(true);
+    p.setSize(160, 90, 1);
+    p.render(1 / 60);
+    p.render(1 / 60);
+    expect(p.ao!.configuration.transparencyAware).toBe(false);
+    p.dispose();
+  });
+
+  it('AO 해상도는 품질 표를 따른다(높음도 반 해상도)', () => {
+    const { p } = highPipeline();
+    expect(p.ao!.configuration.halfRes).toBe(qualitySettings('high').aoHalfRes);
+    p.dispose();
+  });
+});
