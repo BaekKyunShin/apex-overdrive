@@ -29,6 +29,7 @@ import { AirStreaks } from '../render/fx/airStreaks';
 import { CarFx } from '../render/fx/carFx';
 import { SlipstreamFx, type SlipLead } from '../render/fx/slipstreamFx';
 import { buildTrackScene, type TrackScene } from '../render/track/trackScene';
+import { CROWD_HYPE, crowdHypeTarget, stepCrowdHype } from '../render/track/scenery/crowd';
 import { buildGantryLights, panelOnScreen, type GantryLights } from '../render/track/scenery/gantryLights';
 import { gantryFrame } from '../render/track/scenery/venueLayout';
 import { AiDriver } from '../sim/ai/driver';
@@ -1017,6 +1018,8 @@ export class Game {
     this.updateJuice(dt);
     // 연출 단계(시네마틱 끝·GO·결승·결과표)와 출발 신호등(3D 갠트리 + 작은 HUD 알약).
     for (const ev of this.show.update(real, session.phase)) this.onShowEvent(ev);
+    // 관중 흥분도: 시네마틱·신호등 대기에 술렁이고(박수·일부 기립), 결승에 일어나 환호한다.
+    CROWD_HYPE.value = stepCrowdHype(CROWD_HYPE.value, crowdHypeTarget(this.show.phase, session.lightsOn), real);
     const counting = session.phase === 'countdown' && this.show.phase === 'grid';
     this.hud.setStart(session.lightsOn, counting, real, counting && this.gantryInView());
     this.gantryLights?.set(counting ? session.lightsOn : 0);

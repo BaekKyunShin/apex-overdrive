@@ -1,0 +1,108 @@
+{
+  "views": [
+    -70,
+    -35,
+    0,
+    35,
+    70
+  ],
+  "poses": [
+    "sit",
+    "clapA",
+    "clapB",
+    "stand",
+    "cheerA",
+    "cheerB"
+  ],
+  "seated": [
+    true,
+    true,
+    true,
+    false,
+    false,
+    false
+  ],
+  "frame": [
+    128,
+    192
+  ],
+  "cols": 30,
+  "rows": 8,
+  "rect": {
+    "sit": {
+      "w": 1.069,
+      "y0": -0.03,
+      "y1": 1.5735,
+      "cx": [
+        0.2675,
+        0.1568,
+        0.0025,
+        -0.1624,
+        -0.2539
+      ]
+    },
+    "stand": {
+      "w": 1.5566,
+      "y0": -0.03,
+      "y1": 2.3048,
+      "cx": [
+        0.3613,
+        0.2482,
+        -0.0022,
+        -0.2286,
+        -0.3396
+      ]
+    }
+  },
+  "standForward": 0.3,
+  "people": [
+    {
+      "key": "rp-nathan",
+      "row": 0,
+      "height": 1.856,
+      "topLum": 0.4135
+    },
+    {
+      "key": "rp-sophia",
+      "row": 1,
+      "height": 1.7,
+      "topLum": 0.6967
+    },
+    {
+      "key": "rp-manuel",
+      "row": 2,
+      "height": 1.885,
+      "topLum": 0.3174
+    },
+    {
+      "key": "rp-eric",
+      "row": 3,
+      "height": 1.864,
+      "topLum": 0.0153
+    },
+    {
+      "key": "rp-carla",
+      "row": 4,
+      "height": 1.732,
+      "topLum": 0.0096
+    },
+    {
+      "key": "rp-claudia",
+      "row": 5,
+      "height": 1.839,
+      "topLum": 0.6534
+    },
+    {
+      "key": "in3d-iphonex",
+      "row": 6,
+      "height": 1.8,
+      "topLum": 0.0208
+    },
+    {
+      "key": "in3d-body",
+      "row": 7,
+      "height": 1.933,
+      "topLum": 0.8028
+    }
+  ]
+}

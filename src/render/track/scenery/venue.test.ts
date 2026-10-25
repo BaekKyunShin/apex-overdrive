@@ -15,17 +15,19 @@ const byName = (n: string) => venue.meshes.find((m) => m.name === n)!;
 const tris = (m: Mesh | InstancedMesh) => (m.geometry.index ? m.geometry.index.count : m.geometry.getAttribute('position').count) / 3;
 
 describe('buildVenue', () => {
-  it('메시 4개: 구조물 2(그림자 드리움) + 디테일 1 + 관중 1(그림자 받기만)', () => {
-    expect(venue.meshes.map((m) => m.name).sort()).toEqual(['venue:crowd', 'venue:detail', 'venue:overpass', 'venue:start']);
+  it('메시 5개: 구조물 2(그림자 드리움) + 디테일 1 + 관중 1 + 깃발 1(그림자 받기만)', () => {
+    expect(venue.meshes.map((m) => m.name).sort()).toEqual(['venue:crowd', 'venue:detail', 'venue:flags', 'venue:overpass', 'venue:start']);
     expect(byName('venue:start').castShadow).toBe(true);
     expect(byName('venue:overpass').castShadow).toBe(true);
     expect(byName('venue:detail').castShadow).toBe(false);
     expect(byName('venue:crowd').castShadow).toBe(false);
+    expect(byName('venue:flags').castShadow).toBe(false);
     for (const m of venue.meshes) expect(m.receiveShadow).toBe(true);
   });
 
   it('삼각형 예산: 본 패스 + 그림자 패스 합이 14만 개 이하', () => {
-    const total = tris(byName('venue:start')) * 2 + tris(byName('venue:overpass')) * 2 + tris(byName('venue:detail')) + tris(byName('venue:crowd')) * (byName('venue:crowd') as InstancedMesh).count;
+    const inst = (n: string) => tris(byName(n)) * (byName(n) as InstancedMesh).count;
+    const total = tris(byName('venue:start')) * 2 + tris(byName('venue:overpass')) * 2 + tris(byName('venue:detail')) + inst('venue:crowd') + inst('venue:flags');
     expect(total).toBeLessThan(140_000);
     expect((byName('venue:crowd') as InstancedMesh).count).toBeGreaterThan(1500);
   });
