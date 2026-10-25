@@ -75,7 +75,9 @@ describe('보상 소리 크기(오프라인 렌더)', () => {
 describe('벽 긁힘·충돌 쇳소리(오프라인 렌더)', () => {
   it('빠르게 긁을수록 커지고(시속 70km에서 엔진보다 작지만 또렷), 천천히 닿기만 하면 조용하다', async () => {
     const eng = await engineLevel();
-    const at = async (slide: number): Promise<number> => rms(await render(1, (a) => new ScrapeVoice(a).update(slide, true)), 0.5, 0.9);
+    // 떨림 난수를 고정해 실행마다 크기가 ±6dB 흔들리지 않게 한다(가운데 값 0.5).
+    const fixed = (): number => 0.5;
+    const at = async (slide: number): Promise<number> => rms(await render(1, (a) => new ScrapeVoice(a, fixed).update(slide, true)), 0.5, 0.9);
     const fast = await at(20);
     const slow = await at(8);
     const touch = await at(1);
@@ -85,7 +87,7 @@ describe('벽 긁힘·충돌 쇳소리(오프라인 렌더)', () => {
     expect(db(fast, slow)).toBeGreaterThan(4);
     expect(db(touch, eng)).toBeLessThan(-45);
     // 닿지 않으면 조용하다
-    expect(db(rms(await render(1, (a) => new ScrapeVoice(a).update(20, false)), 0.5, 0.9), eng)).toBeLessThan(-45);
+    expect(db(rms(await render(1, (a) => new ScrapeVoice(a, fixed).update(20, false)), 0.5, 0.9), eng)).toBeLessThan(-45);
   });
 
   it('세게 부딪히면 짧은 쇠울림 챙이 나고 1초 안에 사라진다', async () => {

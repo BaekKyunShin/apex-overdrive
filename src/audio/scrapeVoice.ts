@@ -32,9 +32,12 @@ export class ScrapeVoice {
   private readonly src: AudioBufferSourceNode;
   private lastHit = -Infinity;
   private lastHitStrength = 0;
+  /** 떨림·음높이 흔들림용 난수(시험에서는 고정값을 넣어 크기를 재현 가능하게 잰다). */
+  private readonly random: () => number;
 
-  constructor(audio: AudioEngine) {
+  constructor(audio: AudioEngine, random: () => number = Math.random) {
     this.audio = audio;
+    this.random = random;
     const ctx = audio.ctx;
     this.src = ctx.createBufferSource();
     this.src.buffer = audio.noise;
@@ -63,7 +66,7 @@ export class ScrapeVoice {
     gg.gain.value = 0.35;
     this.src.connect(grind).connect(gg).connect(sum);
     sum.connect(this.chatter).connect(this.level).connect(audio.sfxBus);
-    this.src.start(ctx.currentTime, Math.random());
+    this.src.start(ctx.currentTime, this.random());
   }
 
   /** 매 프레임: 벽에 닿아 미끄러지는 속도(m/s). 닿지 않았으면 touching = false. */
@@ -73,9 +76,9 @@ export class ScrapeVoice {
     this.level.gain.setTargetAtTime(v * SCRAPE_LEVEL, now, v > this.level.gain.value ? 0.012 : 0.06);
     if (v <= 0) return;
     const f = scrapePitch(slide);
-    this.bands.forEach((bp, k) => bp.frequency.setTargetAtTime(f * PARTIALS[k]! * (0.97 + Math.random() * 0.06), now, 0.03));
+    this.bands.forEach((bp, k) => bp.frequency.setTargetAtTime(f * PARTIALS[k]! * (0.97 + this.random() * 0.06), now, 0.03));
     // 프레임마다 거칠게 떨리는 크기(쇠가 튀며 갈리는 느낌)
-    this.chatter.gain.setTargetAtTime(0.5 + 0.5 * Math.random(), now, 0.006);
+    this.chatter.gain.setTargetAtTime(0.5 + 0.5 * this.random(), now, 0.006);
   }
 
   /** 세게 부딪힘(strength 0~1): 쇠가 울리는 '챙'. 0.09초 안의 약한 거듭 충돌은 무시. */
@@ -87,10 +90,10 @@ export class ScrapeVoice {
     if (t - this.lastHit < 0.09 && s <= this.lastHitStrength) return;
     this.lastHit = t;
     this.lastHitStrength = s;
-    const base = 480 + Math.random() * 160;
+    const base = 480 + this.random() * 160;
     [1, 2.32, 4.25].forEach((ratio, k) => {
       const osc = ctx.createOscillator();
-      osc.frequency.value = base * ratio * (0.98 + Math.random() * 0.04);
+      osc.frequency.value = base * ratio * (0.98 + this.random() * 0.04);
       const g = ctx.createGain();
       const decay = 0.45 - k * 0.12;
       g.gain.setValueAtTime(0.0001, t);
