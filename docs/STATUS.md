@@ -41,7 +41,7 @@
 - **속도감**: 깊이 기반 카메라 모션 블러, 스치는 휙 소리, 휠 스포크 흐림, 고속 공기 줄무늬, 니트로 폭발(시야각·흔들림), 속도 비네트. 멀미 방지 배수 `?comfort=0~1`.
 - **수정**: 앞줄 건물 폭·깊이 뒤바뀜, 피트 건물 배치 누락, E2E 크로미움을 맥 GPU(Metal)로 전환.
 
-### 3-1. 사실성·세련됨·쾌감 묶음 (2026-10-25, 서브에이전트 6개)
+### 3-1. 사실성·세련됨·쾌감 묶음 (2026-10-25, 서브에이전트 8개)
 
 | 영역 | 내용 | 주요 파일·조절값 |
 |---|---|---|
@@ -52,7 +52,6 @@
 | 쾌감 | 니어미스·추월·슬립스트림 추월 보상, 스킬 체인(×1~×5), 배기 팡팡·변속 부앙·터보 블로오프·리미터, 벽 긁힘 불꽃·소리, 슬립스트림 바람 터널 | `src/sim/race/{nearMiss,overtake,skillChain}.ts`, `src/audio/{exhaustVoice,rewardVoice,scrapeVoice}.ts` |
 | 연출 | 출발 전 시네마틱(5.5초, 아무 키로 건너뜀, `?cine=0/1`), 3D 갠트리 신호등 연동, 아래쪽 키캡 조작 안내, GO 펀치, 결승 슬로모션·회전 카메라·색종이·결과표 | `src/render/camera/cinematic.ts`, `src/app/showtime.ts`, `src/render/track/scenery/gantryLights.ts` |
 | 수정 | 주소로 바로 레이스를 열면 메뉴 바탕이 화면을 어둡게 덮던 버그, 불안정한 HUD 애니메이션 시험 3개(고정 대기 → 조건 대기) | `src/ui/menu/Menu.ts` |
-
 | 관중 | 실제 인물 스캔 8종(Sketchfab, 모두 CC BY) 임포스터, 자세 6가지 × 5방향, 옷 색·키·좌우 반전 다양화, 연출 단계별 흥분도(박수 → 기립 → 환호), 깃발 | `src/render/track/scenery/crowd.ts`, `scripts/assets/crowd.mjs` |
 | 성능 | 해상도 자동 조절(DRS): 프레임 시간을 보고 렌더 배율·MSAA를 단계 조정(높음 1.5배·MSAA4 → … → 1.0배), N8AO 투명 이중 그리기 제거·AO 반 해상도. F3에 현재 배율 표시, `?drs=0`으로 끔. 설정 메뉴의 품질이 실제로 적용 안 되던 버그 수정 | `src/render/core/dynamicResolution.ts`(`DEFAULT_DRS_TUNING`), `quality.ts` |
 
