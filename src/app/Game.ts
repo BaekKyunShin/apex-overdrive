@@ -643,6 +643,9 @@ export class Game {
     this.drs.reset();
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    // 창 크기가 바뀌면 화면비(투영)가 바뀌어 지난 프레임 기록으로는 움직임을 잘못 잰다: 다음 한 프레임은 번지지 않게.
+    // (해상도 자동 조절은 투영이 그대로라 기록을 이어 쓴다.)
+    this.pipeline.motionBlur?.resetHistory();
   }
 
   /**
