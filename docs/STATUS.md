@@ -53,6 +53,7 @@
 | 연출 | 출발 전 시네마틱(5.5초, 아무 키로 건너뜀, `?cine=0/1`), 3D 갠트리 신호등 연동, 아래쪽 키캡 조작 안내, GO 펀치, 결승 슬로모션·회전 카메라·색종이·결과표 | `src/render/camera/cinematic.ts`, `src/app/showtime.ts`, `src/render/track/scenery/gantryLights.ts` |
 | 수정 | 주소로 바로 레이스를 열면 메뉴 바탕이 화면을 어둡게 덮던 버그, 불안정한 HUD 애니메이션 시험 3개(고정 대기 → 조건 대기) | `src/ui/menu/Menu.ts` |
 | 관중 | 실제 인물 스캔 8종(Sketchfab, 모두 CC BY) 임포스터, 자세 6가지 × 5방향, 옷 색·키·좌우 반전 다양화, 연출 단계별 흥분도(박수 → 기립 → 환호), 깃발 | `src/render/track/scenery/crowd.ts`, `scripts/assets/crowd.mjs` |
+| 조작 | 사용자 피드백 "고속 코너에서 직진하듯 벽에 박는다" → 고속 꺾임 0.23→0.17초, 고속 조향 범위 확대(`lockSpeed` 30, 최소 30%), 코너 접지력 1.3→1.45배. 페라리 160km/h 1.5초 회전 34→40° | `src/input/steeringFilter.ts`(`DEFAULT_STEERING`), `src/sim/vehicle/calibrate.ts`(`GAME_GRIP`) |
 | 성능 | 해상도 자동 조절(DRS): 프레임 시간을 보고 렌더 배율·MSAA를 단계 조정(높음 1.5배·MSAA4 → … → 1.0배), N8AO 투명 이중 그리기 제거·AO 반 해상도. F3에 현재 배율 표시, `?drs=0`으로 끔. 설정 메뉴의 품질이 실제로 적용 안 되던 버그 수정 | `src/render/core/dynamicResolution.ts`(`DEFAULT_DRS_TUNING`), `quality.ts` |
 
 **성능(2026-10-25, 프로덕션 빌드, DPR 2, Chrome Metal, M4 Pro, AI 7대)**: 높음 품질에서 1600×900·1728×1117 두 크기, 출발선·노을 주행·낮 협곡·비 오는 밤 모두 59~60fps, p95 16.8ms 이하(DRS 전에는 34~49fps).
