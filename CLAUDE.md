@@ -16,7 +16,7 @@ APEX OVERDRIVE — Three.js(WebGL) 기반 브라우저 3D 레이싱 게임. 순�
 | `npm run test:e2e` | Playwright. 직접 `vite build && vite preview`(4173)를 띄운다. 크로미움 전체 + WebKit은 `@smoke`만 |
 | `npm run typecheck` / `npm run build` | 타입 검사 / 타입 검사 + 빌드 |
 
-개발용 페이지(배포 빌드엔 안 들어감): `lab/{car,city,facade,hud,props,track,trees}.html` — dev 서버에서 `/lab/car.html` 식으로 연다.
+개발용 페이지(배포 빌드엔 안 들어감): `lab/{car,city,crowd,facade,hud,props,track,trees}.html` — dev 서버에서 `/lab/car.html` 식으로 연다.
 
 ## URL 파라미터 (`src/app/launchParams.ts`)
 
@@ -83,6 +83,7 @@ src/data     차 12종 스펙 · 트랙 · 시간대·날씨 · 에셋 메타 JS
 - 출처: Poly Haven API(HDRI 하늘·텍스처·모델, CC0) · ambientCG(CC0) · Sketchfab API(차 12종).
 - 차: `cars.mjs`(Sketchfab에서 받아 구조 요약) → `optimize-car.mjs`(삼각형·텍스처 축소, meshopt 압축) → `public/assets/cars/<id>.glb`. 재질 이름 규칙·바퀴 찾기는 `src/render/car/carModels.ts`.
 - 가로수: `trees.mjs`가 헤드리스 크로미움에서 임포스터(시점별 색·노멀 아틀라스)를 굽는다(`treeBake.browser.js`).
+- 관중: `crowd.mjs`가 Sketchfab 인물 스캔 8종(CC BY)을 자세 6가지 × 5방향 임포스터로 굽는다(`crowdBake.browser.js`, 토큰 필요). 확인은 `/lab/crowd.html`.
 - `dev-model.mjs`의 모델은 라이선스 확인 불가 → `public/dev-assets/`(gitignore)에만, 배포 금지.
 
 ## 함정
