@@ -82,4 +82,13 @@ describe('상용 레이싱 게임 같은 키보드 조향', () => {
   it('시속 150km에서도 조향 범위를 넉넉히 남긴다(최대의 25% 이상)', () => {
     expect(steerLockFraction(150 / 3.6, DEFAULT_STEERING)).toBeGreaterThanOrEqual(0.25);
   });
+
+  // 사용자 피드백(2026-10-25): 고속 코너에서 핸들이 잘 안 먹고 직진하듯 벽에 박는다 → 고속 민감도를 올린다.
+  it('시속 160km에서도 0.2초 안에 끝까지 꺾인다', () => {
+    expect(timeToReach(new SteeringFilter(DEFAULT_STEERING), 1, 1, 160 / 3.6)).toBeLessThan(0.2);
+  });
+
+  it('시속 160km에서도 최대 조향의 30% 이상을 쓸 수 있다', () => {
+    expect(steerLockFraction(160 / 3.6, DEFAULT_STEERING)).toBeGreaterThanOrEqual(0.3);
+  });
 });

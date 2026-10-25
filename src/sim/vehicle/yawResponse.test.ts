@@ -63,5 +63,27 @@ describe('키보드 조향 응답', () => {
     it(`${car.id}: 안정성 보조가 있어도 키를 꾹 누르면 목표 횡G의 90% 이상을 낸다`, () => {
       expect(heldLatG(car.id, 120)).toBeGreaterThan(gameTargets(car).lateralG * 0.9);
     });
+    // 사용자 피드백(2026-10-25): 고속 코너에서 직진하듯 벽에 박는다. 코너링이 가장 약한 차도 충분히 돌아야 한다.
+    it(`${car.id}: 시속 160km에서 조향 키를 1.5초 꾹 누르면 30° 넘게 돈다`, () => {
+      expect(turnDeg(car.id, 160)).toBeGreaterThan(30);
+    });
   }
+
+  it('ferrari-812-competizione: 시속 160km에서 조향 키를 1.5초 꾹 누르면 38° 넘게 돈다', () => {
+    expect(turnDeg('ferrari-812-competizione', 160)).toBeGreaterThan(38);
+  });
 });
+
+/** 가속 페달을 살짝 밟고 조향 키를 1.5초 꾹 눌렀을 때 바뀐 진행 방향(도). */
+function turnDeg(id: string, kmh: number): number {
+  const v = new Vehicle(calibrate(CARS.find((c) => c.id === id)!));
+  v.placeAt(pad, 10, 0);
+  v.setSpeed(kmh / 3.6);
+  const input = { ...emptyInput(), throttle: 0.3, steer: 1 };
+  let heading = 0;
+  for (let i = 0; i < 180; i++) {
+    v.step(DT, input, { track: pad, gripScale: 1, assists: FULL_ASSISTS });
+    heading += Math.abs(v.yawRate) * DT;
+  }
+  return (heading * 180) / Math.PI;
+}

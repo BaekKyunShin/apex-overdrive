@@ -20,6 +20,7 @@ export async function openTuningPanel(target: { params: () => VehicleParams; ste
   st.add(target.steering, 'rateInFast', 0.5, 8, 0.1);
   st.add(target.steering, 'rateOut', 1, 14, 0.1);
   st.add(target.steering, 'minLockFraction', 0.05, 0.6, 0.01);
+  st.add(target.steering, 'lockSpeed', 10, 60, 1);
   const cam = gui.addFolder('Camera');
   cam.add(target.chase, 'distance', 3, 14, 0.1);
   cam.add(target.chase, 'height', 0.8, 5, 0.05);

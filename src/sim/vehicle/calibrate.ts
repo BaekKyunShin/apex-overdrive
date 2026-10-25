@@ -88,7 +88,7 @@ export function steadyStateLateralG(p: VehicleParams, radius = SKIDPAD_RADIUS): 
 }
 
 /** 상용 아케이드 레이싱처럼 코너 접지력은 실차보다 높게, 제동거리는 짧게(차종 간 차이·순서는 그대로). */
-export const GAME_GRIP = 1.3;
+export const GAME_GRIP = 1.45;
 export const GAME_BRAKE = 0.8;
 
 /** 시뮬레이션이 맞추는 게임 목표 성능(실차 기반 스펙 × 게임 배수). */

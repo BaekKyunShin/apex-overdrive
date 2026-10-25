@@ -31,11 +31,12 @@ describe('calibrate', () => {
 });
 
 describe('게임 접지력(상용 레이싱 게임처럼)', () => {
-  it('코너 접지력은 실차의 1.3배, 제동거리는 0.8배로 잡고 차종 간 순서는 그대로', () => {
-    expect(GAME_GRIP).toBeCloseTo(1.3);
+  // 1.3 → 1.45: 사용자 피드백(2026-10-25) "고속 코너에서 직진하듯 벽에 박는다".
+  it('코너 접지력은 실차의 1.45배, 제동거리는 0.8배로 잡고 차종 간 순서는 그대로', () => {
+    expect(GAME_GRIP).toBeCloseTo(1.45);
     expect(GAME_BRAKE).toBeCloseTo(0.8);
     for (const spec of CARS) {
-      expect(gameTargets(spec).lateralG).toBeCloseTo(spec.targets.lateralG * 1.3, 6);
+      expect(gameTargets(spec).lateralG).toBeCloseTo(spec.targets.lateralG * 1.45, 6);
       expect(gameTargets(spec).brake100m).toBeCloseTo(spec.targets.brake100m * 0.8, 6);
       expect(gameTargets(spec).topSpeedKmh).toBe(spec.targets.topSpeedKmh);
     }
