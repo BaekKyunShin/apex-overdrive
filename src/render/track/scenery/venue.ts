@@ -30,7 +30,7 @@ import { TEAMS, createSignAtlas, signUv, sponsorUv, teamUv, type UvRect } from '
 /**
  * 서킷 구조물: 관중석(계단식 좌석·통로·지붕 트러스·대형 화면·관중), 피트 건물(차고·유리 라운지·관제탑),
  * 출발 게이트(트러스 빔·LED·출발 신호등), 고가도로(박스 거더·방호벽·난간·교각·받침·조명).
- * 재질 하나(실사 텍스처 배열 + 정점 칠)로 그리기 3회 + 관중 1회.
+ * 재질 하나(실사 텍스처 배열 + 정점 칠)로 그리기 3회 + 관중(실사 인물 임포스터) 1회 + 깃발 1회.
  */
 export interface Venue {
   meshes: (Mesh | InstancedMesh)[];
@@ -613,12 +613,11 @@ export function buildVenue(track: Track, def: TrackDef, plan: CityPlan, overpass
     m.receiveShadow = true;
     return m;
   };
+  // 관중: 실사 인물 스캔 임포스터(인스턴싱 1회) + 환호할 때 흔드는 깃발(인스턴싱 1회). 둘 다 그림자는 받기만.
   const crowd = buildCrowd(people, seed);
-  crowd.mesh.castShadow = false;
-  crowd.mesh.receiveShadow = true;
   return {
-    meshes: [mesh(S, 'venue:start', true), mesh(B, 'venue:overpass', true), mesh(D, 'venue:detail', false), crowd.mesh],
-    materials: [material, crowd.material],
+    meshes: [mesh(S, 'venue:start', true), mesh(B, 'venue:overpass', true), mesh(D, 'venue:detail', false), crowd.mesh, ...(crowd.flags ? [crowd.flags] : [])],
+    materials: [material, ...crowd.materials],
     dispose() {
       for (const t of textures()) t.dispose();
     },
