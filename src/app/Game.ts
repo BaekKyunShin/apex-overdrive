@@ -19,6 +19,7 @@ import { buildCar, type CarModel } from '../render/car/buildCar';
 import { lodPolicy } from '../render/car/carLod';
 import { modelFitFor, upgradeCarView } from '../render/car/carModels';
 import { CarView, type Pose } from '../render/car/carView';
+import { DynamicResolution } from '../render/core/dynamicResolution';
 import { RenderPipeline } from '../render/core/pipeline';
 import { qualitySettings, type QualitySettings } from '../render/core/quality';
 import { Environment } from '../render/env/environment';
@@ -52,7 +53,7 @@ import { CinemaOverlay } from '../ui/hud/Cinema';
 import { ControlsHint } from '../ui/hud/ControlsHint';
 import { formatLapTime } from '../ui/hud/format';
 import { Hud, type HudState, type MinimapMarker, type ResultRow, type SectorColor, type StandingRow } from '../ui/hud/Hud';
-import { DebugOverlay } from './DebugOverlay';
+import { DebugOverlay, type ResolutionInfo } from './DebugOverlay';
 import { FixedStepper } from './fixedStep';
 import type { LaunchParams } from './launchParams';
 import { Rivals, rivalSpecs } from './Rivals';
@@ -208,6 +209,12 @@ export class Game {
   private readonly markers: MinimapMarker[] = [];
   private readonly debug: DebugOverlay;
   private readonly timer = new Timer();
+  /** 해상도 자동 조절: rAF 간격으로 렌더 단계(픽셀 비율·MSAA)를 고른다. ?drs=0이면 맨 위 단계 고정. */
+  private readonly drs = new DynamicResolution(1);
+  private readonly autoResolution: boolean;
+  private lastFrameAt = -1;
+  /** F3·측정 스크립트(window.__apex.drs)에 보이는 지금 해상도(매 프레임 같은 객체를 고쳐 쓴다). */
+  private readonly resolution: ResolutionInfo = { pixelRatio: 1, msaa: 0, width: 0, height: 0, level: 0, levels: 1, auto: true, testing: false };
   private readonly contact = createContact();
   private readonly headRig = new Group();
   private readonly headLights: SpotLight[] = [];
@@ -261,7 +268,8 @@ export class Game {
   private lastImpact = 0;
 
   constructor(canvas: HTMLCanvasElement, uiRoot: HTMLElement, params: LaunchParams) {
-    this.quality = qualitySettings(new URLSearchParams(location.search).get('quality') ?? undefined);
+    this.quality = qualitySettings(params.quality);
+    this.autoResolution = params.autoResolution;
     this.pipeline = new RenderPipeline(canvas, this.scene, this.camera, this.quality);
     this.renderer = this.pipeline.renderer;
     this.env = new Environment(this.scene, this.renderer, this.quality);
@@ -346,6 +354,8 @@ export class Game {
     this.fx.apply(this.conditions);
     this.air.apply(this.conditions);
     this.probe.invalidate();
+    // 반사맵 굽기·하늘 사진 받기로 몇 프레임 튄다: 해상도 자동 조절이 이것을 느린 것으로 보지 않게.
+    this.drs.reset();
     this.slipFx.apply(this.conditions);
     if (announce) this.flash(`${TIME_LABEL[this.time]} · ${WEATHER_LABEL[this.weather]}`);
   }
@@ -378,6 +388,8 @@ export class Game {
     this.exhaustVoice = undefined;
     const model = buildCar(spec, this.paint);
     this.scene.add(model.root);
+    // 새 차 셰이더 컴파일·모델 받기로 튀는 프레임은 해상도 자동 조절이 보지 않게.
+    this.drs.reset();
     this.carView = new CarView(model);
     void upgradeCarView(this.carView, this.scene, spec, modelFitFor(spec, this.devModel), this.paint);
     this.savePrev();
@@ -624,9 +636,40 @@ export class Game {
   private resize(): void {
     const w = window.innerWidth;
     const h = window.innerHeight;
+    // 화면 배율이 바뀌면(창을 다른 모니터로) 단계 표가 달라진다. 고른 단계 번호는 지킨다.
     this.pipeline.setSize(w, h);
+    this.drs.setLevels(this.autoResolution ? this.pipeline.ladder.length : 1);
+    this.pipeline.setRenderLevel(this.drs.level);
+    this.drs.reset();
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    // 창 크기가 바뀌면 화면비(투영)가 바뀌어 지난 프레임 기록으로는 움직임을 잘못 잰다: 다음 한 프레임은 번지지 않게.
+    // (해상도 자동 조절은 투영이 그대로라 기록을 이어 쓴다.)
+    this.pipeline.motionBlur?.resetHistory();
+  }
+
+  /**
+   * 해상도 자동 조절: 직전 rAF 간격을 넣고, 단계가 바뀌면 이번 프레임을 그리기 전에 렌더러·합성기·패스 크기를 바꾼다.
+   * 캔버스 CSS 크기·카메라 투영은 그대로라 화면 위치·모션 블러 기록은 이어진다(반사 버퍼는 패스가 이어 붙인다).
+   */
+  private updateResolution(time: number): void {
+    const interval = this.lastFrameAt >= 0 ? time - this.lastFrameAt : 0;
+    this.lastFrameAt = time;
+    if (interval > 0 && this.drs.sample(interval)) this.pipeline.setRenderLevel(this.drs.level);
+    const rung = this.pipeline.renderRung;
+    const canvas = this.renderer.domElement;
+    const r = this.resolution;
+    r.pixelRatio = rung.pixelRatio;
+    r.msaa = rung.msaa;
+    r.width = canvas.width;
+    r.height = canvas.height;
+    r.level = this.drs.level;
+    r.levels = this.drs.levels;
+    r.auto = this.autoResolution;
+    r.testing = this.drs.testing;
+    this.debug.setResolution(r);
+    const g = window as unknown as { __apex?: { drs?: ResolutionInfo } };
+    if (g.__apex) g.__apex.drs = r;
   }
 
   private savePrev(): void {
@@ -844,6 +887,7 @@ export class Game {
   }
 
   private frame(time: number): void {
+    this.updateResolution(time);
     this.timer.update(time);
     const real = Math.min(this.timer.getDelta(), 0.1) * this.timeScale;
     if (this.mode === 'menu') {

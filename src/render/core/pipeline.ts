@@ -5,7 +5,7 @@ import type { AutoExposureSettings } from './autoExposure';
 import { AutoExposurePass } from './autoExposurePass';
 import { FinishEffect, type ToneMode } from './finishEffect';
 import type { MotionBlur } from './motionBlur';
-import type { QualitySettings } from './quality';
+import { renderLadder, type QualitySettings, type RenderRung } from './quality';
 import { SpeedEffect } from './speedEffect';
 import { RoadReflections } from './ssr';
 
@@ -70,9 +70,16 @@ export class RenderPipeline {
   private bloomThreshold = 1.4;
   private readonly renderPass: RenderPass;
   private quality: QualitySettings;
+  /** 해상도 자동 조절 단계(비싼 것 → 싼 것)와 지금 단계. setSize가 화면 배율로 다시 만든다. */
+  private rungs: RenderRung[];
+  private level = 0;
+  private cssWidth = 1;
+  private cssHeight = 1;
+  private dpr = 1;
 
   constructor(canvas: HTMLCanvasElement, scene: Scene, camera: Camera, quality: QualitySettings, opts: PipelineOptions = {}) {
     this.quality = quality;
+    this.rungs = renderLadder(quality, 1);
     const renderer = new WebGLRenderer({
       canvas,
       antialias: false,
@@ -119,8 +126,12 @@ export class RenderPipeline {
       ao.configuration.distanceFalloff = 1;
       ao.configuration.intensity = 1.7;
       ao.configuration.gammaCorrection = false;
-      ao.configuration.halfRes = quality.level !== 'high';
+      ao.configuration.halfRes = quality.aoHalfRes;
       ao.setQualityMode(quality.level === 'high' ? 'Medium' : 'Low');
+      // 투명 물체(유리·빗방울·연기)를 AO 계산용으로 장면째 두 번 더 그리지 않는다(그때마다 그림자맵도 다시 그려진다).
+      // 그 위의 AO가 뒤 불투명 면 기준이 되는 차이는 화면에서 구분되지 않는다(비 오는 밤 평균 차이 0.05/255).
+      ao.configuration.transparencyAware = false;
+      ao.autoDetectTransparency = false;
       this.composer.addPass(ao);
       this.ao = ao;
     }
@@ -206,14 +217,55 @@ export class RenderPipeline {
     m.smoothing = t * 0.6;
   }
 
-  setSize(width: number, height: number): void {
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.quality.maxPixelRatio));
-    this.composer.setSize(width, height, false);
+  /**
+   * 화면(CSS 픽셀) 크기. 화면 배율로 해상도 자동 조절 단계 표를 다시 만들고, 고른 단계(번호)는 지킨다.
+   * devicePixelRatio는 시험용으로 줄 수 있다.
+   */
+  setSize(width: number, height: number, devicePixelRatio = window.devicePixelRatio || 1): void {
+    this.cssWidth = width;
+    this.cssHeight = height;
+    this.dpr = devicePixelRatio;
+    this.rungs = renderLadder(this.quality, devicePixelRatio);
+    this.level = Math.min(this.level, this.rungs.length - 1);
+    this.applyRung();
+  }
+
+  /** 해상도 자동 조절 단계(0 = 원래 화질, 뒤로 갈수록 싸다). */
+  get ladder(): readonly RenderRung[] {
+    return this.rungs;
+  }
+
+  get renderLevel(): number {
+    return this.level;
+  }
+
+  /** 지금 그리는 픽셀 비율·MSAA. */
+  get renderRung(): RenderRung {
+    return this.rungs[this.level]!;
+  }
+
+  /**
+   * 해상도 자동 조절 단계를 바꾼다(범위 밖은 끝 단계). 캔버스·합성기 버퍼·모든 패스(AO·반사·블룸)가
+   * 새 크기로 맞춰진다. 단계가 그대로면 아무것도 하지 않는다. 바뀌었으면 true.
+   */
+  setRenderLevel(level: number): boolean {
+    const next = Math.min(this.rungs.length - 1, Math.max(0, Math.round(level)));
+    if (next === this.level) return false;
+    this.level = next;
+    this.applyRung();
+    return true;
+  }
+
+  private applyRung(): void {
+    const r = this.rungs[this.level]!;
+    this.composer.multisampling = r.msaa;
+    this.renderer.setPixelRatio(r.pixelRatio);
+    this.composer.setSize(this.cssWidth, this.cssHeight, false);
   }
 
   setQuality(q: QualitySettings): void {
     this.quality = q;
-    this.composer.multisampling = q.msaa;
+    this.setSize(this.cssWidth, this.cssHeight, this.dpr);
   }
 
   render(dt: number): void {

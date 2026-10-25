@@ -1,4 +1,5 @@
 import { clamp } from '../core/math';
+import { QUALITY_LEVELS, type QualityLevel } from '../render/core/quality';
 
 export type TimeOfDay = 'day' | 'sunset' | 'night';
 export type Weather = 'clear' | 'rain' | 'fog' | 'snow';
@@ -26,6 +27,10 @@ export interface LaunchParams {
   devModel: boolean;
   /** 출발 전 시네마틱·결승 연출 강제 켜기(cine=1)·끄기(cine=0). 없으면 자동 주행·배속 시험에서만 끈다. */
   cinematic?: boolean;
+  /** 그래픽 품질(없으면 저장된 설정). */
+  quality?: QualityLevel;
+  /** 해상도 자동 조절(drs=0이면 끄고 맨 위 단계로 고정: 측정·화질 비교용). */
+  autoResolution: boolean;
 }
 
 function pickOne<T extends string>(value: string | null, allowed: readonly T[]): T | undefined {
@@ -61,5 +66,7 @@ export function parseLaunchParams(search: string): LaunchParams {
     timeScale: intParam(q.get('timescale'), 1, 8) ?? 1,
     devModel: flag(q, 'devmodel'),
     cinematic: q.has('cine') ? flag(q, 'cine') : undefined,
+    quality: pickOne(q.get('quality'), QUALITY_LEVELS),
+    autoResolution: !q.has('drs') || flag(q, 'drs'),
   };
 }

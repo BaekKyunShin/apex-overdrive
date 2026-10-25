@@ -1,4 +1,4 @@
-import { SaveStore, browserStorage } from '../save/store';
+import { SaveStore, browserStorage, type SaveData } from '../save/store';
 import { Menu } from '../ui/menu/Menu';
 import { Game } from './Game';
 import type { LaunchParams } from './launchParams';
@@ -11,6 +11,18 @@ export function skipsMenu(params: LaunchParams, search: string): boolean {
 }
 
 /**
+ * 이번 실행의 장면 설정: 메뉴로 시작하면 마지막으로 고른 차·시간대·날씨로 배경을 띄우고(바로 달리면 주소 그대로),
+ * 그래픽 품질은 주소(quality)가 없으면 설정 메뉴에서 저장한 값.
+ */
+export function launchFor(params: LaunchParams, direct: boolean, save: SaveData): LaunchParams {
+  const last = save.last;
+  const base: LaunchParams = direct
+    ? params
+    : { ...params, car: last.carId, timeOfDay: last.timeOfDay, weather: last.weather, laps: last.laps, opponents: last.opponents };
+  return { ...base, quality: params.quality ?? save.settings.quality };
+}
+
+/**
  * 앱: 저장소 → 게임(3D) → 메뉴. 메뉴에서 고른 설정으로 레이스를 시작하고, 완주하면 기록을 저장한다.
  */
 export class App {
@@ -20,13 +32,8 @@ export class App {
 
   constructor(canvas: HTMLCanvasElement, uiRoot: HTMLElement, params: LaunchParams, search: string) {
     this.save = new SaveStore(browserStorage());
-    const last = this.save.data.last;
     const direct = skipsMenu(params, search);
-    // 메뉴로 시작할 때는 마지막으로 고른 차·시간대·날씨로 배경을 띄운다.
-    const launch: LaunchParams = direct
-      ? params
-      : { ...params, car: last.carId, timeOfDay: last.timeOfDay, weather: last.weather, laps: last.laps, opponents: last.opponents };
-    this.game = new Game(canvas, uiRoot, launch);
+    this.game = new Game(canvas, uiRoot, launchFor(params, direct, this.save.data));
     this.menu = new Menu(uiRoot, this.save, {
       preview: (carId, paint) => this.game.previewCar(carId, paint),
       start: () => {

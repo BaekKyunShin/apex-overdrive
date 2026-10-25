@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { QUALITY_LEVELS, qualitySettings } from './quality';
+import { QUALITY_LEVELS, qualitySettings, renderLadder } from './quality';
 
 describe('qualitySettings', () => {
   it('단계가 높을수록 MSAA·그림자·픽셀 비율이 커진다', () => {
@@ -30,5 +30,46 @@ describe('앰비언트 오클루전', () => {
     expect(qualitySettings('low').ao).toBe(false);
     expect(qualitySettings('medium').ao).toBe(true);
     expect(qualitySettings('high').ao).toBe(true);
+  });
+
+  it('AO는 반 해상도로 계산한다(깊이 맞춰 키우면 전체 해상도와 눈으로 구분되지 않는다)', () => {
+    expect(qualitySettings('medium').aoHalfRes).toBe(true);
+    expect(qualitySettings('high').aoHalfRes).toBe(true);
+  });
+});
+
+describe('renderLadder(해상도 자동 조절 단계)', () => {
+  const rungs = (level: string, dpr: number): string[] => renderLadder(qualitySettings(level), dpr).map((r) => `${r.pixelRatio}/${r.msaa}`);
+
+  it('높음·레티나: 맨 위는 원래 화질(1.5배·MSAA 4), MSAA를 먼저 2로 낮춘 뒤 0.125씩 1배까지', () => {
+    expect(rungs('high', 2)).toEqual(['1.5/4', '1.5/2', '1.375/2', '1.25/2', '1.125/2', '1/2']);
+  });
+
+  it('중간·레티나: 1.25배에서 1배까지', () => {
+    expect(rungs('medium', 2)).toEqual(['1.25/2', '1.125/2', '1/2']);
+  });
+
+  it('낮음은 한 단계뿐(자동 조절 없음)', () => {
+    expect(rungs('low', 2)).toEqual(['1/0']);
+  });
+
+  it('화면 배율보다 크게 그리지 않고 1배 밑으로 내리지 않는다', () => {
+    expect(rungs('high', 1)).toEqual(['1/4', '1/2']);
+    expect(rungs('high', 1.25)).toEqual(['1.25/4', '1.25/2', '1.125/2', '1/2']);
+    expect(rungs('high', 1.1)).toEqual(['1.1/4', '1.1/2', '1/2']);
+    expect(rungs('high', 3)).toEqual(rungs('high', 2));
+  });
+
+  it('화면 배율을 모르면(0·NaN) 1배로 본다', () => {
+    expect(rungs('high', 0)).toEqual(['1/4', '1/2']);
+    expect(rungs('high', Number.NaN)).toEqual(['1/4', '1/2']);
+  });
+
+  it('위 단계일수록 그리는 양(픽셀 × 표본)이 줄지 않는다', () => {
+    for (const level of QUALITY_LEVELS)
+      for (const dpr of [1, 1.25, 2]) {
+        const cost = renderLadder(qualitySettings(level), dpr).map((r) => r.pixelRatio ** 2 * Math.max(1, r.msaa));
+        for (let i = 1; i < cost.length; i++) expect(cost[i]).toBeLessThan(cost[i - 1]!);
+      }
   });
 });

@@ -18,6 +18,7 @@ describe('parseLaunchParams', () => {
       autopilot: false,
       timeScale: 1,
       devModel: false,
+      autoResolution: true,
     });
   });
 
@@ -41,6 +42,20 @@ describe('parseLaunchParams', () => {
     const p = parseLaunchParams('?autostart&screen=garage');
     expect(p.autostart).toBe(true);
     expect(p.screen).toBe('garage');
+  });
+});
+
+describe('그래픽 품질·해상도 자동 조절', () => {
+  it('quality는 low·medium·high만 받는다(없거나 모르는 값은 정하지 않음 → 저장된 설정)', () => {
+    expect(parseLaunchParams('?quality=medium').quality).toBe('medium');
+    expect(parseLaunchParams('?quality=ultra').quality).toBeUndefined();
+    expect(parseLaunchParams('').quality).toBeUndefined();
+  });
+
+  it('drs=0이면 해상도 자동 조절을 끈다(측정·비교용), 기본은 켬', () => {
+    expect(parseLaunchParams('?drs=0').autoResolution).toBe(false);
+    expect(parseLaunchParams('').autoResolution).toBe(true);
+    expect(parseLaunchParams('?drs=1').autoResolution).toBe(true);
   });
 });
 

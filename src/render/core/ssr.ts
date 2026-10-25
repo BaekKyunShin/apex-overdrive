@@ -233,11 +233,23 @@ function fullscreen(fragmentShader: string, uniforms: Record<string, { value: un
 const UP = new Vector3(0, 1, 0);
 const CLEAR_KEEP = new Color();
 
+/** 번진 반사 버퍼(반 해상도): 다음 프레임 노면 재질이 읽는다. */
+function blurTarget(width: number, height: number): WebGLRenderTarget {
+  const t = new WebGLRenderTarget(width, height, { type: HalfFloatType, format: RGBAFormat, depthBuffer: false, minFilter: LinearFilter, magFilter: LinearFilter });
+  t.texture.name = 'RoadReflections.Blur';
+  return t;
+}
+
 /** 젖은 노면 반사 후처리 패스(설명은 파일 머리). */
 export class RoadReflections extends Pass {
   private readonly view: PerspectiveCamera;
   private readonly traceTarget: WebGLRenderTarget;
-  private readonly blurTarget: WebGLRenderTarget;
+  private blurTarget: WebGLRenderTarget;
+  /**
+   * 크기가 바뀌기 전 반사 버퍼: 다음 프레임 노면 재질이 아직 이것을 읽는다(새 버퍼는 이번 프레임 패스가 채우기 전까지 비어 있다).
+   * 패스가 새 버퍼를 채우면 버린다. 이렇게 해야 해상도가 바뀌는 프레임에 반사가 한 프레임 꺼졌다 켜지지 않는다.
+   */
+  private retiredBlur: WebGLRenderTarget | null = null;
   private readonly traceMaterial: ShaderMaterial;
   private readonly blurMaterial: ShaderMaterial;
   private readonly shared: Record<string, { value: unknown }>;
@@ -277,8 +289,7 @@ export class RoadReflections extends Pass {
       generateMipmaps: true,
     });
     this.traceTarget.textures.forEach((t, i) => (t.name = `RoadReflections.Trace${i}`));
-    this.blurTarget = new WebGLRenderTarget(1, 1, { type: HalfFloatType, format: RGBAFormat, depthBuffer: false, minFilter: LinearFilter, magFilter: LinearFilter });
-    this.blurTarget.texture.name = 'RoadReflections.Blur';
+    this.blurTarget = blurTarget(1, 1);
 
     this.shared = {
       tDepth: { value: null },
@@ -308,16 +319,28 @@ export class RoadReflections extends Pass {
     this.shared['tDepth']!.value = depthTexture;
   }
 
-  /** 크기가 바뀌면 타깃을 새로 만든다(새 텍스처는 0으로 시작). */
+  /**
+   * 크기가 바뀌면 타깃을 새로 만든다(새 텍스처는 0으로 시작). 반사 버퍼는 다음 프레임 노면이 읽어야 하므로
+   * 옛것을 남겨 두고(재질은 화면 좌표로 읽어 크기와 무관) 새 버퍼에 그린 뒤 버린다.
+   */
   override setSize(width: number, height: number): void {
     this.fullSize.set(Math.max(1, width), Math.max(1, height));
     this.halfSize.set(Math.max(1, Math.ceil(width / 2)), Math.max(1, Math.ceil(height / 2)));
     this.traceTarget.setSize(this.halfSize.x, this.halfSize.y);
-    this.blurTarget.setSize(this.halfSize.x, this.halfSize.y);
+    const b = this.blurTarget;
+    if (b.width === this.halfSize.x && b.height === this.halfSize.y) return;
+    if (ROAD_SSR_UNIFORMS.tSsr.value === b.texture) {
+      this.retiredBlur?.dispose();
+      this.retiredBlur = b;
+    } else {
+      b.dispose();
+    }
+    this.blurTarget = blurTarget(this.halfSize.x, this.halfSize.y);
   }
 
   private clearReflections(): void {
     ROAD_SSR_UNIFORMS.tSsr.value = null;
+    this.dropRetired();
     const r = this.renderer;
     if (!r) return;
     const prev = r.getRenderTarget();
@@ -352,6 +375,13 @@ export class RoadReflections extends Pass {
     // 다음 프레임 재질이 이 반사를 지금 카메라 기준으로 되짚어 읽는다.
     ROAD_SSR_UNIFORMS.tSsr.value = ROAD_REFLECTIONS.strength > 0 ? this.blurTarget.texture : null;
     ROAD_SSR_UNIFORMS.uSsrViewProj.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+    this.dropRetired();
+  }
+
+  /** 크기 바꾸기 전 반사 버퍼(이번 프레임 노면이 마지막으로 읽었다)를 버린다. */
+  private dropRetired(): void {
+    this.retiredBlur?.dispose();
+    this.retiredBlur = null;
   }
 
   /** 타깃·재질은 Pass.dispose가 지운다(필드를 훑음). */
