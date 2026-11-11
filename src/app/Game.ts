@@ -8,6 +8,7 @@ import { RewardVoice } from '../audio/rewardVoice';
 import { ScrapeVoice } from '../audio/scrapeVoice';
 import { clamp, damp, smoothstep } from '../core/math';
 import { CARS } from '../data/cars';
+import type { MenuScreen } from '../ui/menu/Menu';
 import { resolveConditions, type Conditions, type TimeOfDay, type Weather } from '../data/conditions';
 import { trackById, TRACKS } from '../data/tracks';
 import type { TrackDef } from '../data/tracks/types';
@@ -195,6 +196,8 @@ export class Game {
   private mode: 'menu' | 'race' = 'race';
   private paused = false;
   private orbit = 0;
+  /** 메뉴가 지금 보여 주는 화면(배경 카메라 구도를 고르는 데 쓴다). */
+  private menuStage: MenuScreen = 'title';
   private paint?: number;
   /** 플레이어가 완주했을 때(결과표가 뜬 뒤) 한 번 부른다. */
   onRaceFinished?: (r: RaceSummary) => void;
@@ -763,6 +766,24 @@ export class Game {
     this.paint = paint;
     this.spawnCar(CARS[i]!);
     this.startRace();
+  }
+
+  /** 메뉴 화면이 바뀌었다: 배경 카메라 구도를 그 화면에 맞춘다. */
+  setMenuStage(screen: MenuScreen): void {
+    this.menuStage = screen;
+  }
+
+  /** 메뉴가 지금 보여 주는 화면. */
+  get menuScreen(): MenuScreen {
+    return this.menuStage;
+  }
+
+  /** 레이스 설정 화면의 실시간 미리보기: 시간대·날씨를 배경 장면에 바로 적용한다. */
+  previewConditions(timeOfDay: TimeOfDay, weather: Weather): void {
+    if (timeOfDay === this.time && weather === this.weather) return;
+    this.time = timeOfDay;
+    this.weather = weather;
+    this.applyConditions(false);
   }
 
   /** 메뉴에서 고른 설정을 적용하고 신호등부터 레이스를 시작한다. */

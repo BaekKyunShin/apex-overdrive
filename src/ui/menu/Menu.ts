@@ -39,9 +39,14 @@ export interface MenuHandlers {
   /** Esc로 멈출 수 있는 상태인지(레이스 중). */
   canPause(): boolean;
   pause(): void;
+  /** 화면이 바뀔 때: 배경 카메라 구도를 그 화면에 맞춘다. */
+  stage(screen: MenuScreen): void;
+  /** 레이스 설정에서 시간대·날씨를 고를 때: 배경 장면에 바로 적용한다. */
+  previewConditions(timeOfDay: TimeOfDay, weather: Weather): void;
 }
 
-type Screen = 'title' | 'main' | 'garage' | 'setup' | 'records' | 'settings' | 'pause' | 'results';
+export type MenuScreen = 'title' | 'main' | 'garage' | 'setup' | 'records' | 'settings' | 'pause' | 'results';
+type Screen = MenuScreen;
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, parent?: HTMLElement, text?: string): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
@@ -99,6 +104,7 @@ export class Menu {
     this.root.hidden = false;
     this.root.replaceChildren();
     this.root.dataset.screen = screen;
+    this.on.stage(screen);
     switch (screen) {
       case 'title':
         return this.renderTitle();

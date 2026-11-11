@@ -12,6 +12,8 @@ const noop: MenuHandlers = {
   resume: () => {},
   canPause: () => false,
   pause: () => {},
+  stage: () => {},
+  previewConditions: () => {},
 };
 
 let host: HTMLDivElement;
