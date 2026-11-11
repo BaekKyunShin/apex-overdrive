@@ -1,0 +1,7 @@
+/* 설정(기본 모양 — 다음 단계에서 다시 디자인한다). */
+.mn-settings {
+  gap: var(--s-16);
+}
+.mn-settings .k-field__hint {
+  max-width: calc(460 * var(--u));
+}

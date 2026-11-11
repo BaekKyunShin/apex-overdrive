@@ -1,0 +1,74 @@
+import type { TimeOfDay, Weather } from '../../data/conditions';
+import type { SaveStore } from '../../save/store';
+import type { CarSpec } from '../../sim/vehicle/types';
+import type { FocusScope } from '../kit/focus';
+import type { Prompt } from '../kit/promptBar';
+
+export type MenuScreen = 'title' | 'main' | 'garage' | 'setup' | 'records' | 'settings' | 'pause' | 'results';
+
+/** 메뉴가 게임(App)에 시키는 일. */
+export interface MenuHandlers {
+  /** 차고에서 차·색을 고를 때(배경의 차를 바꿔 보여 준다). */
+  preview(carId: string, paint?: number): void;
+  /** 출발. */
+  start(): void;
+  /** 다시 하기(결과·일시정지). */
+  restart(): void;
+  /** 메뉴로 돌아왔을 때(게임을 메뉴 배경 상태로). */
+  backToMenu(): void;
+  /** 일시정지 해제. */
+  resume(): void;
+  /** Esc로 멈출 수 있는 상태인지(레이스 중). */
+  canPause(): boolean;
+  pause(): void;
+  /** 화면이 바뀔 때: 배경 카메라 구도를 그 화면에 맞춘다. */
+  stage(screen: MenuScreen): void;
+  /** 레이스 설정에서 시간대·날씨를 고를 때: 배경 장면에 바로 적용한다. */
+  previewConditions(timeOfDay: TimeOfDay, weather: Weather): void;
+}
+
+/** 화면 모듈이 메뉴에게서 받는 것: 저장 데이터·고른 차·화면 전환·게임 동작. */
+export interface MenuContext {
+  readonly save: SaveStore;
+  /** 게임 쪽 동작(대부분은 아래 도우미로 충분하다). */
+  readonly on: MenuHandlers;
+  /** 포커스 범위: 목록을 다시 그린 뒤 `focus.refresh()`, 특정 항목으로 옮길 때 `focus.focus(el)`. */
+  readonly focus: FocusScope;
+  /** 지금 고른 차·색(PAINTS의 번호). */
+  readonly car: CarSpec;
+  readonly carIndex: number;
+  readonly paintIndex: number;
+  /** 다른 화면으로. */
+  go(screen: MenuScreen): void;
+  /** 뒤로(Esc/Backspace와 같다). */
+  back(): void;
+  /** 차를 고른다: 저장 + 배경 미리보기. */
+  selectCar(index: number): void;
+  /** 색을 고른다: 저장 + 배경 미리보기. */
+  selectPaint(index: number): void;
+  /** 출발(메뉴를 숨기고 레이스 시작). */
+  startRace(): void;
+  /** 다시 하기(결과·일시정지). */
+  restart(): void;
+  /** 메뉴(메인 화면)로. */
+  toMenu(): void;
+  /** 일시정지 해제. */
+  resume(): void;
+  /** 조작 안내 줄을 바꾼다(화면 안에서 상태에 따라 달라질 때). */
+  setPrompts(prompts: readonly Prompt[]): void;
+}
+
+/** 화면 모듈이 돌려주는 것. */
+export interface ScreenHandle {
+  /** 조작 안내 줄에 보일 키(이 화면에서 쓸 수 있는 것만). */
+  prompts: readonly Prompt[];
+  /** 처음 포커스할 항목(없으면 화면의 첫 포커스 가능 항목). */
+  focus?: HTMLElement | null;
+  /** 공통 처리(포커스 이동·선택·뒤로)보다 먼저 키를 받는다. 처리했으면 true. */
+  onKey?(e: KeyboardEvent): boolean;
+  /** 화면이 치워질 때(타이머·관찰자 정리). DOM은 메뉴가 지운다. */
+  dispose?(): void;
+}
+
+/** 화면 모듈: root(화면 전체를 덮는 빈 section) 안에 화면을 그리고 핸들을 돌려준다. */
+export type ScreenRender = (ctx: MenuContext, root: HTMLElement) => ScreenHandle;

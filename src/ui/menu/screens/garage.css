@@ -1,0 +1,79 @@
+/* 차고(기본 모양 — 다음 단계에서 다시 디자인한다). 왼쪽 단: 등급 탭 · 차 목록 · 색상, 오른쪽 아래: 제원·스탯. */
+.mn-garage {
+  width: calc(560 * var(--u));
+  gap: var(--s-16);
+}
+
+.mn-garage__tabs {
+  display: flex;
+  align-items: center;
+  gap: var(--s-16);
+  /* 탭 글자의 왼쪽 끝을 정렬선에 맞춘다. */
+  margin-left: calc(-1 * var(--s-16));
+}
+.mn-garage__keys {
+  display: inline-flex;
+  gap: var(--s-4);
+  opacity: 0.7;
+}
+
+.mn-garage__cars {
+  margin-left: calc(-1 * var(--s-16));
+  min-height: calc(276 * var(--u));
+}
+/* 지금 고른 차: 이름 앞의 작은 사각 표시. */
+.mn-garage__cars .k-item {
+  justify-content: flex-start;
+  gap: var(--s-12);
+}
+.mn-garage__cars .k-item.is-selected::after {
+  content: '';
+  order: 2;
+  width: calc(8 * var(--u));
+  height: calc(8 * var(--u));
+  background: currentColor;
+}
+
+.mn-garage__paints {
+  display: flex;
+  align-items: center;
+  gap: var(--s-24);
+  margin-top: var(--s-8);
+}
+.mn-garage__swatches {
+  display: flex;
+  gap: var(--s-12);
+}
+
+.mn-garage__actions {
+  margin-top: var(--s-16);
+}
+
+.mn-garage__card {
+  position: absolute;
+  right: var(--safe-x);
+  bottom: var(--safe-y);
+  width: calc(600 * var(--u));
+  min-width: 420px;
+  padding: var(--s-24) var(--s-32);
+}
+.mn-garage__model {
+  margin-top: var(--s-4);
+  font-size: var(--fs-40);
+  line-height: 1.1;
+}
+.mn-garage__spec {
+  margin: var(--s-16) 0;
+  padding: var(--s-16) 0;
+  border-top: 1px solid var(--hair);
+  border-bottom: 1px solid var(--hair);
+}
+.mn-garage__spec .k-cell {
+  padding: 0 var(--s-16);
+}
+.mn-garage__spec .k-cell:first-child {
+  padding-left: 0;
+}
+.mn-garage__spec .k-cell__v {
+  font-size: var(--fs-16);
+}

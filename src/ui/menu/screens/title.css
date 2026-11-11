@@ -1,0 +1,78 @@
+/* 타이틀: 로고 왼쪽 아래 + 에이펙스 라인. 가운데·오른쪽은 장면(차)에 내준다. */
+.mn-title {
+  position: absolute;
+  left: var(--safe-x);
+  bottom: calc(160 * var(--u));
+}
+
+.mn-title__logo {
+  position: relative;
+  margin: 0;
+  /* 16:9에서 112u. 아주 작은 창에서도 화면 폭의 38% 안에 들도록 화면에 그대로 비례시킨다. */
+  font-size: min(calc(112 * var(--u)), 5.83vw, 10.37vh);
+  line-height: 0.9;
+  letter-spacing: 0;
+  color: var(--paper);
+}
+
+.mn-title__word {
+  display: block;
+  position: relative;
+  width: fit-content;
+  white-space: nowrap;
+}
+
+.mn-title__probe {
+  display: inline-block;
+  width: 0;
+  height: 0;
+}
+
+.mn-title__apex {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.mn-title__line {
+  fill: none;
+  stroke: var(--paper);
+  stroke-linecap: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: mn-apex-draw 1100ms cubic-bezier(0.6, 0, 0.2, 1) 420ms forwards;
+}
+
+.mn-title__dot {
+  fill: var(--redline);
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: mn-apex-dot 360ms var(--ease) 1240ms both;
+}
+
+@keyframes mn-apex-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes mn-apex-dot {
+  from {
+    opacity: 0;
+    transform: scale(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mn-title__line {
+    stroke-dashoffset: 0;
+    animation: k-fade 400ms linear both;
+  }
+  .mn-title__dot {
+    animation: k-fade 400ms linear both;
+  }
+}

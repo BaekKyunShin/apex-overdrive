@@ -1,0 +1,126 @@
+/* 메인: 왼쪽 정렬선의 큰 글자 목록 + 오른쪽 아래 "다음 레이스". 가운데·오른쪽 위는 장면(차)에 내준다. */
+
+/* 작은 상표(왼쪽 위) */
+.mn-brand {
+  position: absolute;
+  left: var(--safe-x);
+  top: var(--safe-y);
+  display: flex;
+  align-items: center;
+  gap: var(--s-12);
+}
+.mn-brand__mark {
+  width: max(30px, calc(44 * var(--u)));
+  height: max(18px, calc(26 * var(--u)));
+  overflow: visible;
+}
+.mn-brand__line {
+  fill: none;
+  stroke: var(--paper);
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+.mn-brand__dot {
+  fill: var(--redline);
+}
+.mn-brand__name {
+  font-size: var(--fs-20);
+  line-height: 1;
+  letter-spacing: 0.02em;
+}
+
+/* 목록: 글자의 왼쪽 끝이 정렬선(96u)에 오도록 판의 안쪽 여백만큼 왼쪽으로 뺀다. */
+.mn-main__nav {
+  position: absolute;
+  left: calc(var(--safe-x) - var(--s-24));
+  bottom: calc(160 * var(--u));
+}
+
+/* 다음 레이스 */
+.mn-next {
+  position: absolute;
+  right: var(--safe-x);
+  bottom: var(--safe-y);
+  width: calc(560 * var(--u));
+  min-width: 400px;
+  padding: var(--s-24) var(--s-32);
+}
+.mn-next__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--s-24);
+}
+.mn-next__sub {
+  margin-top: var(--s-4);
+  font-size: var(--fs-14);
+  color: var(--mute);
+}
+.mn-next__map {
+  flex: none;
+  width: calc(132 * var(--u));
+  height: calc(96 * var(--u));
+  min-width: 99px;
+  min-height: 72px;
+  overflow: visible;
+}
+.mn-next__road {
+  fill: none;
+  stroke: var(--paper);
+  stroke-width: 2.4;
+  stroke-linejoin: round;
+}
+.mn-next__start {
+  fill: var(--ink);
+  stroke: var(--paper);
+  stroke-width: 2;
+}
+.mn-next__track {
+  margin-top: var(--s-4);
+  font-size: var(--fs-28);
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+}
+.mn-next__cells {
+  margin-top: var(--s-16);
+  padding: var(--s-16) 0;
+  border-top: 1px solid var(--hair);
+  border-bottom: 1px solid var(--hair);
+}
+.mn-next__cells .k-cell {
+  flex: 1 1 0;
+}
+.mn-next__foot {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--s-24);
+  margin-top: var(--s-16);
+}
+.mn-next__car,
+.mn-next__best {
+  display: grid;
+  gap: var(--s-4);
+}
+.mn-next__best {
+  justify-items: end;
+  text-align: right;
+}
+.mn-next__model {
+  font-size: var(--fs-20);
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.mn-next__lap {
+  font-size: var(--fs-28);
+  line-height: 1;
+  color: var(--best);
+}
+.mn-next__lap.is-empty {
+  font-size: var(--fs-16);
+  font-weight: 500;
+  font-stretch: normal;
+  line-height: 1.5;
+  color: var(--faint);
+}

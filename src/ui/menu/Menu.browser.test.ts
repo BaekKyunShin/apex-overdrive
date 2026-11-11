@@ -1,45 +1,455 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { userEvent } from 'vitest/browser';
+import type { TimeOfDay, Weather } from '../../data/conditions';
 import { SaveStore } from '../../save/store';
 import '../hud/hud.css';
-import './menu.css';
-import { Menu, type MenuHandlers } from './Menu';
+import { Menu, PAINTS, type MenuHandlers, type MenuScreen } from './Menu';
 
-const noop: MenuHandlers = {
-  preview: () => {},
-  start: () => {},
-  restart: () => {},
-  backToMenu: () => {},
-  resume: () => {},
-  canPause: () => false,
-  pause: () => {},
-  stage: () => {},
-  previewConditions: () => {},
-};
+interface Calls {
+  stage: MenuScreen[];
+  conditions: [TimeOfDay, Weather][];
+  preview: [string, number | undefined][];
+  start: number;
+  restart: number;
+  backToMenu: number;
+  resume: number;
+  pause: number;
+}
 
 let host: HTMLDivElement;
+let menus: Menu[] = [];
 
 beforeEach(() => {
   host = document.createElement('div');
+  host.style.cssText = 'position:fixed;inset:0';
   document.body.append(host);
 });
 
 afterEach(() => {
+  // 메뉴는 창의 키 입력을 계속 듣는다: 다음 시험에 끼어들지 않게 숨겨 둔다.
+  for (const m of menus) m.hide();
+  menus = [];
   host.remove();
 });
 
+function make(opts: { canPause?: () => boolean } = {}): { menu: Menu; save: SaveStore; calls: Calls } {
+  const calls: Calls = { stage: [], conditions: [], preview: [], start: 0, restart: 0, backToMenu: 0, resume: 0, pause: 0 };
+  const handlers: MenuHandlers = {
+    preview: (id, paint) => calls.preview.push([id, paint]),
+    start: () => calls.start++,
+    restart: () => calls.restart++,
+    backToMenu: () => calls.backToMenu++,
+    resume: () => calls.resume++,
+    canPause: opts.canPause ?? (() => false),
+    pause: () => calls.pause++,
+    stage: (s) => calls.stage.push(s),
+    previewConditions: (t, w) => calls.conditions.push([t, w]),
+  };
+  const save = new SaveStore(null);
+  const menu = new Menu(host, save, handlers);
+  menus.push(menu);
+  return { menu, save, calls };
+}
+
+const root = (): HTMLElement => host.querySelector<HTMLElement>('.mn')!;
+const screen = (): string | undefined => root().dataset.screen;
+const focused = (): HTMLElement | null => root().querySelector<HTMLElement>('.is-focus');
+const focusedText = (): string => focused()?.textContent ?? '';
+const button = (name: string): HTMLElement => [...root().querySelectorAll<HTMLElement>('button')].find((b) => (b.getAttribute('aria-label') ?? b.textContent ?? '').includes(name))!;
+const press = (keys: string): Promise<void> => userEvent.keyboard(keys);
+/** 꾹 누른 키의 반복 입력(실제 키보드로는 만들기 어려워 직접 보낸다). */
+const repeat = (code: string): boolean => window.dispatchEvent(new KeyboardEvent('keydown', { code, repeat: true, bubbles: true, cancelable: true }));
+
 describe('Menu 보이기', () => {
   it('만들기만 하면 숨어 있어 장면을 가리거나 클릭을 막지 않는다(주소로 바로 레이스를 열 때)', () => {
-    const menu = new Menu(host, new SaveStore(null), noop);
-    const root = host.querySelector<HTMLElement>('.mn')!;
+    const { menu } = make();
     expect(menu.visible).toBe(false);
-    expect(getComputedStyle(root).display).toBe('none');
+    expect(getComputedStyle(root()).display).toBe('none');
   });
 
   it('타이틀을 띄우면 보이고, 숨기면 다시 사라진다', () => {
-    const menu = new Menu(host, new SaveStore(null), noop);
+    const { menu } = make();
     menu.show('title');
     expect(menu.visible).toBe(true);
+    expect(root().querySelector('.mn-title')).not.toBeNull();
     menu.hide();
     expect(menu.visible).toBe(false);
+    expect(root().querySelector('.mn-screen')).toBeNull();
+  });
+
+  it('화면이 바뀔 때마다 stage로 알린다', async () => {
+    const { menu, calls } = make();
+    menu.show('title');
+    await press('{Enter}');
+    await press('{Enter}');
+    expect(calls.stage).toEqual(['title', 'main', 'setup']);
+  });
+
+  it('고른 차·색을 저장 데이터에서 읽는다', () => {
+    const { menu, save } = make();
+    expect(menu.car.id).toBe(save.data.last.carId);
+    expect(menu.paint).toBe(PAINTS[0]!.color);
+  });
+});
+
+describe('타이틀', () => {
+  it('Enter·Space·클릭으로 메인으로 간다', async () => {
+    const { menu } = make();
+    menu.show('title');
+    await press('{Enter}');
+    expect(screen()).toBe('main');
+    menu.show('title');
+    await press(' ');
+    expect(screen()).toBe('main');
+    menu.show('title');
+    await userEvent.click(root().querySelector('.mn-title')!);
+    expect(screen()).toBe('main');
+  });
+
+  it('조작 안내 줄의 "시작"을 눌러도 된다', async () => {
+    const { menu } = make();
+    menu.show('title');
+    await userEvent.click(button('시작'));
+    expect(screen()).toBe('main');
+  });
+});
+
+describe('메인 — 방향키 포커스', () => {
+  it('첫 포커스는 "레이스 시작"이고 항목은 버튼 넷', () => {
+    const { menu } = make();
+    menu.show('main');
+    expect(focusedText()).toContain('레이스 시작');
+    expect(document.activeElement).toBe(focused());
+    const names = [...root().querySelectorAll('.mn-main__nav button')].map((b) => b.firstChild?.textContent);
+    expect(names).toEqual(['레이스 시작', '차고', '기록', '설정']);
+  });
+
+  it('↑↓와 WS로 옮기고, 끝에서는 반대쪽 끝으로 돈다', async () => {
+    const { menu } = make();
+    menu.show('main');
+    await press('{ArrowDown}');
+    expect(focusedText()).toContain('차고');
+    await press('s');
+    expect(focusedText()).toContain('기록');
+    await press('{ArrowUp}');
+    expect(focusedText()).toContain('차고');
+    await press('w');
+    await press('w');
+    expect(focusedText()).toContain('설정');
+    await press('{ArrowDown}');
+    expect(focusedText()).toContain('레이스 시작');
+  });
+
+  it('흰 판은 화면에 하나뿐이고 포커스된 항목 밑에 있다', async () => {
+    const { menu } = make();
+    menu.show('main');
+    await press('{ArrowDown}');
+    const plates = root().querySelectorAll<HTMLElement>('.k-plate.is-on');
+    expect(plates).toHaveLength(1);
+    expect(root().querySelectorAll('.is-focus')).toHaveLength(1);
+    // 미끄러지는 중일 수 있으니 판이 가려는 자리(변수)를 본다.
+    const item = focused()!;
+    const plate = plates[0]!;
+    expect(plate.style.getPropertyValue('--pw')).toBe(`${item.offsetWidth}px`);
+    expect(plate.style.getPropertyValue('--ph')).toBe(`${item.offsetHeight}px`);
+    await expect.poll(() => Math.abs(plate.getBoundingClientRect().top - item.getBoundingClientRect().top)).toBeLessThan(1.5);
+    expect(Math.abs(plate.getBoundingClientRect().left - item.getBoundingClientRect().left)).toBeLessThan(1.5);
+  });
+
+  it('마우스를 올리면 포커스가 옮겨 간다', async () => {
+    const { menu } = make();
+    menu.show('main');
+    await userEvent.hover(button('기록'));
+    expect(focusedText()).toContain('기록');
+  });
+
+  it('Enter로 고른다: 레이스 시작 → 레이스 설정', async () => {
+    const { menu } = make();
+    menu.show('main');
+    await press('{Enter}');
+    expect(screen()).toBe('setup');
+    expect(root().querySelector('.mn-head')?.textContent).toBe('레이스 설정');
+  });
+
+  it('Space로 골라도 한 번만 눌린다(다음 화면의 버튼까지 누르지 않는다)', async () => {
+    const { menu, calls } = make();
+    menu.show('main');
+    await press(' ');
+    expect(screen()).toBe('setup');
+    expect(calls.start).toBe(0);
+    expect(menu.visible).toBe(true);
+  });
+
+  it('꾹 누른 Enter(반복 입력)로는 넘어가지 않는다', () => {
+    const { menu } = make();
+    menu.show('main');
+    repeat('Enter');
+    expect(screen()).toBe('main');
+  });
+
+  it('Esc는 타이틀로, 다른 화면에서는 Esc·Backspace가 메인으로', async () => {
+    const { menu } = make();
+    menu.show('main');
+    await press('{Escape}');
+    expect(screen()).toBe('title');
+    for (const s of ['garage', 'setup', 'records', 'settings'] as const) {
+      menu.show(s);
+      await press('{Escape}');
+      expect(screen()).toBe('main');
+      menu.show(s);
+      await press('{Backspace}');
+      expect(screen()).toBe('main');
+    }
+  });
+
+  it('진입 연출: 항목에 차례(--i)가 매겨진다', () => {
+    const { menu } = make();
+    menu.show('main');
+    const order = [...root().querySelectorAll<HTMLElement>('.mn-screen .k-enter:not(.k-plate)')].map((el) => el.style.getPropertyValue('--i'));
+    expect(order.length).toBeGreaterThan(4);
+    expect(order).toEqual(order.map((_, i) => String(i)));
+  });
+
+  it('"다음 레이스"에 트랙·조건·차가 보인다', () => {
+    const { menu } = make();
+    menu.show('main');
+    const text = root().querySelector('.mn-next')!.textContent!;
+    for (const part of ['네오 시티 서킷', '노을', '맑음', '7대', '911 GT3 RS', '아직 없음']) expect(text).toContain(part);
+  });
+});
+
+describe('레이스 설정', () => {
+  it('첫 포커스는 출발이고 Enter로 출발한다(메뉴는 숨는다)', async () => {
+    const { menu, calls } = make();
+    menu.show('setup');
+    expect(focusedText()).toBe('출발');
+    await press('{Enter}');
+    expect(calls.start).toBe(1);
+    expect(menu.visible).toBe(false);
+  });
+
+  it('위로 올라가면 그 줄의 지금 값에 포커스가 가고, 좌우로 옮기면 바로 바뀌어 저장된다', async () => {
+    const { menu, save } = make();
+    menu.show('setup');
+    await press('{ArrowUp}');
+    expect(focusedText()).toBe('7대');
+    await press('{ArrowLeft}');
+    expect(focusedText()).toBe('5대');
+    expect(save.data.last.opponents).toBe(5);
+    expect(focused()!.getAttribute('aria-checked')).toBe('true');
+    // 줄 끝에서는 머문다.
+    await press('{ArrowRight}');
+    await press('{ArrowRight}');
+    expect(focusedText()).toBe('7대');
+    expect(save.data.last.opponents).toBe(7);
+  });
+
+  it('값을 바꿔도 화면을 다시 그리지 않는다(진입 연출이 다시 돌지 않고 포커스가 남는다)', async () => {
+    const { menu } = make();
+    menu.show('setup');
+    const view = root().querySelector('.mn-screen');
+    const head = root().querySelector('.mn-head');
+    await press('{ArrowUp}');
+    await press('{ArrowLeft}');
+    await userEvent.click(button('1랩'));
+    expect(root().querySelector('.mn-screen')).toBe(view);
+    expect(root().querySelector('.mn-head')).toBe(head);
+    expect(focusedText()).toBe('1랩');
+  });
+
+  it('Enter·Space는 포커스된 버튼을 정확히 한 번 누른다(브라우저 기본 동작과 겹치지 않는다)', async () => {
+    const { menu } = make();
+    menu.show('setup');
+    await press('{ArrowUp}');
+    let clicks = 0;
+    focused()!.addEventListener('click', () => clicks++);
+    await press('{Enter}');
+    expect(clicks).toBe(1);
+    await press(' ');
+    expect(clicks).toBe(2);
+  });
+
+  it('시간대·날씨를 고르면 previewConditions로 배경에 바로 알린다', async () => {
+    const { menu, save, calls } = make();
+    menu.show('setup');
+    await userEvent.click(button('밤'));
+    expect(calls.conditions).toEqual([['night', 'clear']]);
+    await userEvent.click(button('안개'));
+    expect(calls.conditions).toEqual([
+      ['night', 'clear'],
+      ['night', 'fog'],
+    ]);
+    expect(save.data.last.timeOfDay).toBe('night');
+    expect(save.data.last.weather).toBe('fog');
+    // 키보드로도: 날씨 줄(안개)에서 오른쪽 → 눈
+    await press('{ArrowRight}');
+    expect(calls.conditions.at(-1)).toEqual(['night', 'snow']);
+    // 이미 고른 값을 다시 눌러도 알리지 않는다.
+    await userEvent.click(button('눈'));
+    expect(calls.conditions).toHaveLength(3);
+  });
+
+  it('차 바꾸기 → 차고', async () => {
+    const { menu } = make();
+    menu.show('setup');
+    await userEvent.click(button('차 바꾸기'));
+    expect(screen()).toBe('garage');
+  });
+});
+
+describe('차고', () => {
+  it('첫 포커스는 지금 고른 차, 위아래로 옮기면 바로 그 차를 보여 주고 저장한다', async () => {
+    const { menu, save, calls } = make();
+    menu.show('garage');
+    expect(focusedText()).toBe('Porsche 911 GT3 RS');
+    await press('{ArrowUp}');
+    expect(focusedText()).toBe('Audi R8 V10 performance');
+    expect(save.data.last.carId).toBe('audi-r8-v10');
+    expect(menu.car.id).toBe('audi-r8-v10');
+    expect(calls.preview.at(-1)).toEqual(['audi-r8-v10', undefined]);
+    expect(root().querySelector('.mn-garage__model')?.textContent).toBe('R8 V10 performance');
+  });
+
+  it('차를 바꾸면 들어올 때 타던 차와의 차이(▲▼)가 스탯에 붙는다', async () => {
+    const { menu } = make();
+    menu.show('garage');
+    expect(root().querySelector('.k-stat__d')?.textContent).toBe('');
+    await press('{ArrowUp}');
+    const deltas = [...root().querySelectorAll('.k-stat__d')].map((d) => d.textContent ?? '');
+    expect(deltas.some((d) => /^[▲▼] [+−]/.test(d))).toBe(true);
+  });
+
+  it('Q/E로 등급을 바꾸면 목록만 갈아 끼우고 그 등급의 차에 포커스를 둔다', async () => {
+    const { menu } = make();
+    menu.show('garage');
+    const view = root().querySelector('.mn-screen');
+    await press('e');
+    expect(root().querySelector('.k-tab.is-selected')?.textContent).toBe('S');
+    expect(focusedText()).toBe('Mercedes-AMG GT Black Series');
+    await press('q');
+    expect(focusedText()).toBe('Porsche 911 GT3 RS');
+    expect(root().querySelector('.mn-screen')).toBe(view);
+  });
+
+  it('색상: 좌우로 옮기면 바로 칠해 보여 준다', async () => {
+    const { menu, save, calls } = make();
+    menu.show('garage');
+    await press('{ArrowDown}');
+    expect(focused()?.getAttribute('aria-label')).toBe('기본 색');
+    await press('{ArrowRight}');
+    expect(focused()?.getAttribute('aria-label')).toBe('Guards Red');
+    expect(save.data.last.paint).toBe(0xb5121b);
+    expect(menu.paint).toBe(0xb5121b);
+    expect(calls.preview.at(-1)).toEqual(['porsche-911-gt3-rs', 0xb5121b]);
+  });
+
+  it('이미 고른 차에서 Enter를 누르면 레이스 설정으로 간다', async () => {
+    const { menu } = make();
+    menu.show('garage');
+    await press('{Enter}');
+    expect(screen()).toBe('setup');
+  });
+});
+
+describe('기록 · 설정', () => {
+  it('기록이 없으면 빈 시간, 있으면 랩 타임', () => {
+    const { menu, save } = make();
+    menu.show('records');
+    expect(root().querySelector('.mn-record__v')?.textContent).toBe('--:--.---');
+    save.recordLap('city', 83184, { carId: 'porsche-911-gt3-rs', timeOfDay: 'day', weather: 'clear' });
+    menu.show('records');
+    expect(root().querySelector('.mn-record__v')?.textContent).toBe('1:23.184');
+  });
+
+  it('저장할 수 없는 브라우저면 경고를 보여 준다', () => {
+    const { menu, save } = make();
+    save.persistent = false;
+    menu.show('records');
+    expect(root().querySelector('.mn-warn')).not.toBeNull();
+  });
+
+  it('설정: 첫 포커스는 첫 줄의 지금 값(맨 앞 칸이 아니라)', () => {
+    const { menu } = make();
+    menu.show('settings');
+    expect(focusedText()).toBe('높음');
+    expect(focused()!.classList.contains('is-selected')).toBe(true);
+  });
+
+  it('설정: 고르면 바로 저장된다', async () => {
+    const { menu, save } = make();
+    menu.show('settings');
+    await userEvent.click(button('낮음'));
+    expect(save.data.settings.quality).toBe('low');
+    await userEvent.click(button('드리프트만'));
+    expect(save.data.settings.assists).toBe(1);
+    await userEvent.click(button('작게'));
+    expect(save.data.settings.volume).toBe(0.4);
+    expect(screen()).toBe('settings');
+  });
+});
+
+describe('레이스 중(메뉴 숨김) · 일시정지 · 결과', () => {
+  it('숨어 있을 때는 주행 키를 가로채지 않는다', () => {
+    const { calls } = make({ canPause: () => true });
+    for (const code of ['ArrowUp', 'KeyW', 'Space', 'Enter', 'KeyR', 'Backspace']) {
+      const e = new KeyboardEvent('keydown', { code, bubbles: true, cancelable: true });
+      window.dispatchEvent(e);
+      expect(e.defaultPrevented).toBe(false);
+    }
+    expect(calls.stage).toEqual([]);
+    expect(calls.pause).toBe(0);
+  });
+
+  it('레이스 중 Esc는 일시정지, 다시 Esc는 계속하기', async () => {
+    const { menu, calls } = make({ canPause: () => true });
+    await press('{Escape}');
+    expect(calls.pause).toBe(1);
+    expect(screen()).toBe('pause');
+    expect(focusedText()).toBe('계속하기');
+    await press('{Escape}');
+    expect(calls.resume).toBe(1);
+    expect(menu.visible).toBe(false);
+  });
+
+  it('멈출 수 없는 상태(메뉴 배경 등)에서는 Esc가 아무 일도 하지 않는다', async () => {
+    const { menu, calls } = make({ canPause: () => false });
+    await press('{Escape}');
+    expect(calls.pause).toBe(0);
+    expect(menu.visible).toBe(false);
+  });
+
+  it('일시정지: 다시 시작 · 메뉴로', async () => {
+    const { menu, calls } = make();
+    menu.show('pause');
+    await press('{ArrowDown}');
+    await press('{Enter}');
+    expect(calls.restart).toBe(1);
+    expect(menu.visible).toBe(false);
+    menu.show('pause');
+    await press('{ArrowUp}');
+    expect(focusedText()).toBe('메뉴로');
+    await press('{Enter}');
+    expect(calls.backToMenu).toBe(1);
+    expect(screen()).toBe('main');
+  });
+
+  it('결과: R 다시 하기 · M 메뉴로(버튼으로도), Enter는 쓰지 않는다', async () => {
+    const { menu, calls } = make();
+    menu.show('results');
+    const again = [...root().querySelectorAll('button')].filter((b) => /다시 하기/.test(b.textContent ?? ''));
+    expect(again).toHaveLength(1);
+    await press('{Enter}');
+    expect(calls.restart).toBe(0);
+    expect(menu.visible).toBe(true);
+    await press('r');
+    expect(calls.restart).toBe(1);
+    expect(menu.visible).toBe(false);
+    menu.show('results');
+    await press('m');
+    expect(calls.backToMenu).toBe(1);
+    expect(screen()).toBe('main');
+    menu.show('results');
+    await userEvent.click(again[0] && button('다시 하기'));
+    expect(calls.restart).toBe(2);
   });
 });
