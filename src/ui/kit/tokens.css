@@ -1,0 +1,65 @@
+/*
+ * 디자인 토큰 — "Pit Wall" (docs/plans/2026-11-12-ui-redesign-design.md 3절).
+ * 메뉴·킷 부품은 여기 값만 쓴다. global.css의 --accent·--data·--gold 등은 HUD 전용이라 메뉴에서 쓰지 않는다.
+ */
+:root {
+  /* 크기 단위: 1920×1080에서 1u = 1px, 화면에 비례(최소 0.75px ~ 4K 2px). HUD와 같은 규칙. */
+  --u: clamp(0.75px, min(0.0521vw, 0.0926vh), 2px);
+
+  /* 색 */
+  --ink: #0b0d11; /* 흰 판 위 글자, 가장 짙은 가림막 */
+  --ink-rgb: 11, 13, 17;
+  --graphite: rgba(13, 16, 21, 0.72); /* 패널 바탕(뒤 흐림과 함께) */
+  --paper: #f4f5f1; /* 포커스 플레이트, 주 글자 */
+  --paper-rgb: 244, 245, 241;
+  --mute: rgba(244, 245, 241, 0.62); /* 보조 글자 */
+  --faint: rgba(244, 245, 241, 0.34); /* 비활성·단위 */
+  --hair: rgba(244, 245, 241, 0.14); /* 헤어라인(1px) */
+  --redline: #ff3b30; /* 출발(주 행동)·경고. 화면당 한 곳 */
+  --best: #b45cff; /* 전체 최고(숫자에만) */
+  --gain: #2fe07a; /* 개인 향상(숫자에만) */
+  --caution: #ffd23f; /* 주의·느려짐(숫자에만) */
+
+  /* 글자: 라틴·숫자는 Archivo, 한글은 Pretendard로 자동 대체. 기울임 금지. */
+  --font-ui: 'Archivo Variable', 'Pretendard Variable', system-ui, sans-serif;
+  --font-wide: var(--font-ui); /* + font-stretch 125%, 무게 700~800 → .k-wide */
+  --font-num: var(--font-ui); /* + font-stretch 88%, tabular-nums → .k-num */
+  --stretch-wide: 125%;
+  --stretch-num: 88%;
+
+  /* 글자 크기 단계(작은 화면에서도 최소 12px, 단계 차이는 남긴다) */
+  --fs-12: max(12px, calc(12 * var(--u)));
+  --fs-14: max(13px, calc(14 * var(--u)));
+  --fs-16: max(14px, calc(16 * var(--u)));
+  --fs-20: max(16px, calc(20 * var(--u)));
+  --fs-28: max(20px, calc(28 * var(--u)));
+  --fs-40: calc(40 * var(--u));
+  --fs-64: calc(64 * var(--u));
+  --fs-112: calc(112 * var(--u));
+
+  /* 간격 단계 */
+  --s-4: calc(4 * var(--u));
+  --s-8: calc(8 * var(--u));
+  --s-12: calc(12 * var(--u));
+  --s-16: calc(16 * var(--u));
+  --s-24: calc(24 * var(--u));
+  --s-32: calc(32 * var(--u));
+  --s-48: calc(48 * var(--u));
+  --s-64: calc(64 * var(--u));
+  --s-96: calc(96 * var(--u));
+
+  /* 화면 안전 여백: 모든 화면의 왼쪽 정렬선이 같다. */
+  --safe-x: var(--s-96);
+  --safe-y: var(--s-64);
+
+  /* 모양 */
+  --r-plate: calc(4 * var(--u)); /* 판·버튼 */
+  --r-panel: calc(8 * var(--u)); /* 패널 */
+  --panel-blur: blur(24px) saturate(1.2);
+
+  /* 움직임 */
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --t-plate: 160ms; /* 포커스 플레이트가 미끄러지는 시간 */
+  --t-enter: 280ms; /* 화면 진입: 항목 하나 */
+  --t-step: 40ms; /* 화면 진입: 항목 사이 간격 */
+}

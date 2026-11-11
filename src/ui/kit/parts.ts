@@ -1,0 +1,235 @@
+import { h } from './dom';
+
+/**
+ * 킷 부품 만들기 함수. 모양은 kit.css, 포커스 이동·흰 판은 focus.ts(FocusScope)가 맡는다.
+ * 여기서 만든 포커스 가능한 부품은 모두 `button.k-f`다.
+ */
+
+/** 여러 값 중 하나를 고르는 부품(세그먼트·탭)에 넣는 선택지. */
+export interface Choice<T> {
+  value: T;
+  label: string;
+}
+
+/** 이름표 + 값 한 칸. */
+export interface Cell {
+  k: string;
+  v: string;
+}
+
+/** 포커스 가능한 맨 버튼(모양 없음). cls로 부품 클래스를 붙인다. */
+export function focusable(parent: Element, cls: string, label: string, onClick: () => void): HTMLButtonElement {
+  const b = h('button', `k-f ${cls}`.trim(), parent, label);
+  b.type = 'button';
+  b.addEventListener('click', onClick);
+  return b;
+}
+
+/** 버튼. variant 'go' = 주 행동(출발, 화면에서 유일한 빨강). */
+export function button(parent: Element, label: string, onClick: () => void, variant?: 'go'): HTMLButtonElement {
+  return focusable(parent, variant === 'go' ? 'k-btn k-btn--go' : 'k-btn', label, onClick);
+}
+
+export interface ListEntry {
+  label: string;
+  onSelect: () => void;
+  /** 포커스됐을 때 판 오른쪽에 뜨는 한 줄 설명(접근성 이름에는 넣지 않는다). */
+  hint?: string;
+}
+
+export interface ListOptions {
+  /** 글자 크기: lg 40u(기본) · sm 28u · xs 20u. */
+  size?: 'lg' | 'sm' | 'xs';
+  /** 화면 진입 때 항목이 차례로 떠오른다. */
+  enter?: boolean;
+  cls?: string;
+}
+
+export interface ListHandle {
+  el: HTMLElement;
+  items: HTMLButtonElement[];
+}
+
+/** 상자 없는 글자 목록. 포커스된 항목 밑으로 흰 판이 미끄러져 온다(판은 글자 폭에 맞는다). */
+export function menuList(parent: Element, entries: readonly ListEntry[], opts: ListOptions = {}): ListHandle {
+  const size = opts.size && opts.size !== 'lg' ? ` k-list--${opts.size}` : '';
+  const el = h('div', `k-list${size} ${opts.cls ?? ''}`.trim(), parent);
+  const items = entries.map((e) => {
+    const b = focusable(el, opts.enter ? 'k-item k-enter' : 'k-item', e.label, e.onSelect);
+    if (e.hint) h('span', 'k-item__hint', b, e.hint).setAttribute('aria-hidden', 'true');
+    return b;
+  });
+  return { el, items };
+}
+
+export interface PickOptions<T> {
+  /** 묶음의 접근성 이름(예: "시간대"). */
+  label: string;
+  choices: readonly Choice<T>[];
+  value: T;
+  /** 값이 실제로 바뀌었을 때만 불린다. */
+  onChange: (value: T) => void;
+  /** 좌우 끝에서 반대쪽 끝으로 돈다. */
+  wrap?: boolean;
+  cls?: string;
+}
+
+export interface PickHandle<T> {
+  el: HTMLElement;
+  options: HTMLButtonElement[];
+  readonly value: T;
+  /** 표시만 바꾼다(onChange를 부르지 않는다). */
+  set(value: T): void;
+}
+
+function picker<T>(kind: 'seg' | 'tabs', parent: Element, opts: PickOptions<T>): PickHandle<T> {
+  const tabs = kind === 'tabs';
+  const el = h('div', `${tabs ? 'k-tabs' : 'k-seg'} ${opts.cls ?? ''}`.trim(), parent);
+  el.setAttribute('role', tabs ? 'tablist' : 'radiogroup');
+  el.setAttribute('aria-label', opts.label);
+  // 묶음: 밖에서 들어오면 지금 값으로, 방향키로 안에서 옮기면 바로 고른다.
+  el.dataset.navGroup = '';
+  el.dataset.navAuto = '';
+  if (opts.wrap) el.dataset.navWrap = '';
+  let value = opts.value;
+  const options: HTMLButtonElement[] = [];
+  const paint = (): void => {
+    opts.choices.forEach((c, i) => {
+      const on = c.value === value;
+      const b = options[i]!;
+      b.classList.toggle('is-selected', on);
+      b.setAttribute(tabs ? 'aria-selected' : 'aria-checked', String(on));
+      b.tabIndex = on ? 0 : -1;
+    });
+  };
+  for (const c of opts.choices) {
+    const b = focusable(el, tabs ? 'k-tab' : 'k-seg__opt', c.label, () => {
+      if (c.value === value) return;
+      value = c.value;
+      paint();
+      opts.onChange(c.value);
+    });
+    b.setAttribute('role', tabs ? 'tab' : 'radio');
+    options.push(b);
+  }
+  paint();
+  return {
+    el,
+    options,
+    get value() {
+      return value;
+    },
+    set(v: T) {
+      value = v;
+      paint();
+    },
+  };
+}
+
+/** 세그먼트 선택: 여러 값 중 하나. 고른 값은 옅은 칩, 포커스는 흰 판. */
+export function segmented<T>(parent: Element, opts: PickOptions<T>): PickHandle<T> {
+  return picker('seg', parent, opts);
+}
+
+/** 탭: 고른 탭은 밑줄. */
+export function tabs<T>(parent: Element, opts: PickOptions<T>): PickHandle<T> {
+  return picker('tabs', parent, opts);
+}
+
+/** 이름표 + 조작부 한 줄. 돌려준 줄에 조작부(세그먼트 등)를 붙이고, hint는 그 아래 설명. */
+export function field(parent: Element, label: string, cls = ''): HTMLElement {
+  const row = h('div', `k-field ${cls}`.trim(), parent);
+  h('span', 'k-field__k', row, label);
+  return row;
+}
+
+export function fieldHint(row: Element, text: string): HTMLElement {
+  return h('span', 'k-field__hint', row, text);
+}
+
+export interface StatData {
+  label: string;
+  /** 막대 길이 0~1. */
+  value: number;
+  /** 실제 수치와 단위. */
+  text: string;
+  unit: string;
+  /** 비교 차이: better면 ▲(초록), 아니면 ▼(노랑). */
+  delta?: { better: boolean; text: string };
+  /** 비교 기준의 막대 위치 0~1(눈금으로 표시). */
+  base?: number;
+}
+
+export interface StatHandle {
+  el: HTMLElement;
+  set(data: StatData): void;
+}
+
+/** 스탯 막대 한 줄: 이름 · 헤어라인 막대 · 수치(+ 비교 차이 ▲▼). set()으로 값만 바꾼다. */
+export function statBar(parent: Element, cls = ''): StatHandle {
+  const el = h('div', `k-stat ${cls}`.trim(), parent);
+  const k = h('span', 'k-stat__k', el);
+  const bar = h('span', 'k-stat__bar', el);
+  const fill = h('span', 'k-stat__fill', bar);
+  const base = h('span', 'k-stat__base', bar);
+  const v = h('span', 'k-stat__v', el);
+  const n = h('span', 'k-stat__n k-num', v);
+  const u = h('span', 'k-stat__u', v);
+  const d = h('span', 'k-stat__d k-num', v);
+  base.hidden = true;
+  return {
+    el,
+    set(data) {
+      k.textContent = data.label;
+      fill.style.setProperty('--v', String(Math.min(1, Math.max(0, data.value))));
+      n.textContent = data.text;
+      u.textContent = data.unit;
+      d.textContent = data.delta ? `${data.delta.better ? '▲' : '▼'} ${data.delta.text}` : '';
+      d.className = `k-stat__d k-num${data.delta ? (data.delta.better ? ' is-better' : ' is-worse') : ''}`;
+      base.hidden = data.base === undefined || !data.delta;
+      if (data.base !== undefined) base.style.setProperty('--b', String(Math.min(1, Math.max(0, data.base))));
+    },
+  };
+}
+
+/** 패널: 흐린 유리 바탕 + 헤어라인. 안에 포커스 부품을 넣으면 `data-plate-host`를 붙인다(판이 패널 안에서 움직이게). */
+export function panel(parent: Element, cls = ''): HTMLDivElement {
+  return h('div', `k-panel ${cls}`.trim(), parent);
+}
+
+export interface CellsHandle {
+  el: HTMLElement;
+  set(list: readonly Cell[]): void;
+}
+
+/** 이름표 + 값 칸을 헤어라인으로 나눠 한 줄로. */
+export function cells(parent: Element, list: readonly Cell[], cls = ''): CellsHandle {
+  const el = h('div', `k-cells ${cls}`.trim(), parent);
+  const set = (next: readonly Cell[]): void => {
+    el.replaceChildren();
+    for (const c of next) {
+      const cell = h('div', 'k-cell', el);
+      h('span', 'k-cell__k', cell, c.k);
+      h('span', 'k-cell__v', cell, c.v);
+    }
+  };
+  set(list);
+  return { el, set };
+}
+
+/** 원형 색 견본. color가 null이면 "기본 색"(반반 무늬). */
+export function swatch(parent: Element, name: string, color: string | null, onPick: () => void): HTMLButtonElement {
+  const b = focusable(parent, 'k-swatch', '', onPick);
+  b.dataset.plate = 'ring';
+  b.setAttribute('aria-label', name);
+  b.title = name;
+  b.style.setProperty('--c', color ?? 'conic-gradient(#c9ccd1 0 50%, #5b6068 0 100%)');
+  return b;
+}
+
+/** 화면 진입 순서: root 안의 `.k-enter`에 문서 순서대로 --i(0, 1, 2…)를 준다. 돌려주는 값은 개수. */
+export function stagger(root: Element, start = 0): number {
+  let i = start;
+  for (const el of root.querySelectorAll<HTMLElement>('.k-enter')) el.style.setProperty('--i', String(i++));
+  return i - start;
+}
