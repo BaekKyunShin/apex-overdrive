@@ -19,6 +19,11 @@
   word-break: keep-all;
 }
 
+/* hidden 속성은 부품의 display 지정보다 우선한다. */
+.k-root [hidden] {
+  display: none !important;
+}
+
 .k-wide {
   font-family: var(--font-wide);
   font-stretch: var(--stretch-wide);
