@@ -108,6 +108,16 @@
     "license": "CC Attribution-NonCommercial-ShareAlike"
   },
   {
+    "key": "car-thumbs",
+    "title": "차 옆모습 썸네일 12장(cars/thumbs/<id>.webp) — 각 차 모델(car-<id>)을 그린 파생물",
+    "authors": [
+      "Ddiaz Design",
+      "Tiaan Pretorius"
+    ],
+    "source": "scripts/assets/car-thumbs.mjs",
+    "license": "원본 모델과 같은 조건(car-<id> 항목: CC Attribution-NonCommercial-ShareAlike 9 · CC Attribution 2 · CC Attribution-NonCommercial 1)"
+  },
+  {
     "key": "crowd-in3d-body",
     "title": "3D body + head scan done with smartphone",
     "authors": [

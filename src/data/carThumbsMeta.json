@@ -1,0 +1,68 @@
+{
+  "width": 960,
+  "height": 320,
+  "groundY": 296,
+  "pxPerMeter": 184,
+  "cars": {
+    "mazda-rx7": {
+      "x0": 82,
+      "x1": 878,
+      "y0": 62
+    },
+    "ford-mustang-gt500": {
+      "x0": 33,
+      "x1": 927,
+      "y0": 37
+    },
+    "bmw-m4-csl": {
+      "x0": 35,
+      "x1": 925,
+      "y0": 35
+    },
+    "porsche-taycan-turbo-gt": {
+      "x0": 19,
+      "x1": 941,
+      "y0": 39
+    },
+    "nissan-gtr-nismo": {
+      "x0": 42,
+      "x1": 918,
+      "y0": 34
+    },
+    "audi-r8-v10": {
+      "x0": 69,
+      "x1": 891,
+      "y0": 61
+    },
+    "porsche-911-gt3-rs": {
+      "x0": 57,
+      "x1": 903,
+      "y0": 35
+    },
+    "mercedes-amg-gt-black-series": {
+      "x0": 59,
+      "x1": 901,
+      "y0": 52
+    },
+    "ferrari-812-competizione": {
+      "x0": 43,
+      "x1": 917,
+      "y0": 57
+    },
+    "mclaren-720s": {
+      "x0": 60,
+      "x1": 900,
+      "y0": 64
+    },
+    "lamborghini-aventador-svj": {
+      "x0": 25,
+      "x1": 935,
+      "y0": 83
+    },
+    "bugatti-chiron-super-sport": {
+      "x0": 56,
+      "x1": 904,
+      "y0": 80
+    }
+  }
+}
