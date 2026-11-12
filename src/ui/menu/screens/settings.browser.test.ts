@@ -1,0 +1,138 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { userEvent } from 'vitest/browser';
+import { mount, press, type Mounted } from './screenTestKit';
+
+let m: Mounted;
+beforeEach(() => {
+  m = mount();
+});
+afterEach(() => m.dispose());
+
+/** 설명 칸에 지금 보이는 것: 항목 이름 · 값 이름 · 보이는 설명 칸. */
+const head = (): [string, string] => [m.$('.mn-set__dhead .k-label')!.textContent!, m.$('.mn-set__dvalue')!.textContent!];
+const view = (): HTMLElement => {
+  const on = m.$$('.mn-set__view.is-on');
+  expect(on).toHaveLength(1);
+  return on[0]!;
+};
+/** 보이는 설명 칸의 표: 켜진 줄의 이름 / 모든 줄의 이름 / 모든 줄의 값. */
+const linesOn = (): string[] => [...view().querySelectorAll('.mn-set__line.is-on .mn-set__lname')].map((el) => el.textContent ?? '');
+const lineNames = (): string[] => [...view().querySelectorAll('.mn-set__lname')].map((el) => el.textContent ?? '');
+const lineValues = (): string[] => [...view().querySelectorAll('.mn-set__lvalue')].map((el) => el.textContent ?? '');
+const option = (name: string): HTMLElement => m.$$('.k-seg__opt').find((b) => b.textContent === name)!;
+
+describe('설정 — 항목 줄', () => {
+  it('묶음(그래픽 · 주행 · 소리)마다 한 줄, 값은 세그먼트', () => {
+    m.menu.show('settings');
+    expect(m.texts('.mn-set__group')).toEqual(['그래픽', '주행', '소리']);
+    expect(m.texts('.mn-set__name')).toEqual(['품질', '주행 보조', '크기']);
+    expect(m.$$('[role="radiogroup"]').map((g) => g.getAttribute('aria-label'))).toEqual(['그래픽 품질', '주행 보조', '소리 크기']);
+  });
+
+  it('조작 안내 줄: ↑↓ 항목 · ←→ 값 바꾸기 · Esc 뒤로', () => {
+    m.menu.show('settings');
+    expect(m.prompts()).toBe('↑↓항목←→값 바꾸기Esc뒤로');
+  });
+});
+
+describe('설정 — 포커스한 값의 설명', () => {
+  it('처음에는 첫 줄의 지금 값을 설명한다', () => {
+    m.menu.show('settings');
+    expect(head()).toEqual(['그래픽 품질', '높음']);
+    expect(view().id).toBe('mn-set-quality');
+    expect(view().textContent).toContain('가장 선명합니다');
+    // 그래픽 품질은 다음 실행부터 적용된다는 것을 설명 머리에 알린다.
+    expect(m.$('.mn-set__dnote')!.textContent).toContain('다시 열면 적용');
+    expect(lineNames()).toEqual(['해상도', '계단 제거', '그림자', '장식 밀도']);
+    expect(m.texts('.mn-set__row.is-active .mn-set__name')).toEqual(['품질']);
+  });
+
+  it('↑↓로 줄을 옮기면 그 항목의 설명으로 바뀐다 — 화면은 다시 그리지 않는다', async () => {
+    m.menu.show('settings');
+    const screen = m.$('.mn-screen')!;
+    const sheet = m.$('.mn-set__sheet')!;
+    await press('{ArrowDown}');
+    expect(head()).toEqual(['주행 보조', '전체']);
+    expect(view().id).toBe('mn-set-assists');
+    expect(m.$('.mn-set__dnote')!.textContent).toBe('');
+    expect(m.texts('.mn-set__row.is-active .mn-set__name')).toEqual(['주행 보조']);
+    await press('{ArrowDown}');
+    expect(head()).toEqual(['소리 크기', '보통']);
+    expect(view().id).toBe('mn-set-volume');
+    expect(m.$('.mn-screen')).toBe(screen);
+    expect(sheet.isConnected).toBe(true);
+    expect(m.focused()?.textContent).toBe('보통');
+  });
+
+  it('←→로 값을 바꾸면 바로 저장되고, 설명과 장치 표가 따라 바뀐다(끝에서 돌지 않는다)', async () => {
+    m.menu.show('settings');
+    await press('{ArrowDown}');
+    expect(linesOn()).toEqual(['ABS', '구동력 제어', '자세 제어', '드리프트 보조']);
+    await press('{ArrowRight}');
+    expect(m.save.data.settings.assists).toBe(1);
+    expect(head()).toEqual(['주행 보조', '드리프트만']);
+    expect(linesOn()).toEqual(['ABS', '드리프트 보조']);
+    expect(lineValues()).toEqual(['켬', '끔', '끔', '켬']);
+    await press('{ArrowRight}');
+    expect(m.save.data.settings.assists).toBe(2);
+    expect(linesOn()).toEqual([]);
+    await press('{ArrowRight}');
+    expect(m.save.data.settings.assists).toBe(2);
+    expect(m.focused()?.textContent).toBe('끔');
+    expect(m.screen()).toBe('settings');
+  });
+
+  it('그래픽 품질을 내리면 표의 수치가 그 단계의 값으로 바뀐다', async () => {
+    m.menu.show('settings');
+    expect(lineValues().slice(1)).toEqual(['MSAA 4×', '4096', '100%']);
+    await press('{ArrowLeft}');
+    await press('{ArrowLeft}');
+    expect(m.save.data.settings.quality).toBe('low');
+    expect(head()).toEqual(['그래픽 품질', '낮음']);
+    expect(lineValues()).toEqual(['1×', '끔', '1024', '55%']);
+    expect(view().textContent).not.toContain('60fps');
+  });
+
+  it('소리 크기: 단계마다 한 줄(크기 막대 + 백분율), 지금 단계만 켜진다', async () => {
+    m.menu.show('settings');
+    await press('{ArrowDown}');
+    await press('{ArrowDown}');
+    expect(lineNames()).toEqual(['끔', '작게', '보통', '크게']);
+    expect(lineValues()).toEqual(['0%', '40%', '80%', '100%']);
+    expect([...view().querySelectorAll<HTMLElement>('.mn-set__bar')].map((bar) => bar.style.getPropertyValue('--v'))).toEqual(['0', '0.4', '0.8', '1']);
+    expect(linesOn()).toEqual(['보통']);
+    await press('{ArrowLeft}');
+    expect(m.save.data.settings.volume).toBe(0.4);
+    expect(linesOn()).toEqual(['작게']);
+  });
+
+  it('마우스를 올리면 고르지 않고도 그 값의 설명을 미리 보여 준다', async () => {
+    m.menu.show('settings');
+    await userEvent.hover(option('드리프트만'));
+    expect(head()).toEqual(['주행 보조', '드리프트만']);
+    expect(linesOn()).toEqual(['ABS', '드리프트 보조']);
+    expect(m.save.data.settings.assists).toBe(0);
+  });
+
+  it('설명 칸은 늘 같은 자리·같은 높이다(항목이나 값을 옮겨도 패널이 출렁이지 않는다)', async () => {
+    m.menu.show('settings');
+    // 배치 기준 값(진입 연출의 이동에 영향받지 않는다).
+    const box = (): string => {
+      const detail = m.$('.mn-set__detail')!;
+      return `${detail.offsetTop} ${detail.offsetHeight} ${m.$('.mn-set__sheet')!.offsetHeight}`;
+    };
+    const first = box();
+    for (const key of ['{ArrowLeft}', '{ArrowDown}', '{ArrowRight}', '{ArrowRight}', '{ArrowDown}', '{ArrowLeft}', '{ArrowLeft}']) {
+      await press(key);
+      expect(box(), key).toBe(first);
+    }
+  });
+
+  it('세그먼트마다 그 설명 칸이 접근성 설명으로 이어져 있다', () => {
+    m.menu.show('settings');
+    for (const group of m.$$('[role="radiogroup"]')) {
+      const id = group.getAttribute('aria-describedby')!;
+      expect(m.$(`#${id}`)?.classList.contains('mn-set__view')).toBe(true);
+    }
+  });
+});

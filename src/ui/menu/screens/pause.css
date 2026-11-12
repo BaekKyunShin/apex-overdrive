@@ -1,30 +1,79 @@
-/* 일시정지(기본 모양 — 다음 단계에서 다시 디자인한다). 왼쪽 단: 목록, 그 아래 조작 안내 격자. */
+/*
+ * 일시정지: 왼쪽 위 목록 + 오른쪽 아래 조작 안내 패널(메인 화면의 "다음 레이스"와 같은 자리).
+ * 뒤의 레이스 장면은 메뉴 가림막이 흐리게 덮는다.
+ */
+
+/* 목록: 글자의 왼쪽 끝이 정렬선(96u)에 오도록 판의 안쪽 여백만큼 왼쪽으로 뺀다. */
 .mn-pause__nav {
   margin-left: calc(-1 * var(--s-24));
 }
 
+/* 확인을 기다리는 항목: 판 왼쪽에 빨간 띠(이 화면의 유일한 빨강) + 옆 한 줄이 경고로 바뀐다. */
+.mn-pause .k-item.is-armed::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: max(4px, calc(6 * var(--u)));
+  border-radius: var(--r-plate) 0 0 var(--r-plate);
+  background: var(--redline);
+}
+.mn-pause .k-item.is-armed .k-item__hint {
+  font-size: var(--fs-16);
+  font-weight: 600;
+  color: var(--paper);
+}
+
+/* 화면 낭독기 전용 알림(보이지 않는다). */
+.mn-pause__status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ── 조작 안내 ───────────────────────────────────────────────────────── */
 .mn-pause__keys {
   position: absolute;
-  left: var(--safe-x);
-  bottom: calc(136 * var(--u));
-  width: calc(700 * var(--u));
-  min-width: 520px;
+  right: var(--safe-x);
+  bottom: var(--safe-y);
+  width: calc(620 * var(--u));
+  min-width: 470px;
+  padding: var(--s-24) var(--s-32) calc(28 * var(--u));
 }
+/* 키캡(오른쪽 정렬) | 설명 | 키캡 | 설명: 키캡과 설명이 맞닿는 세로 축이 두 줄 선다. */
 .mn-pause__grid {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
-  gap: var(--s-12) var(--s-16);
-  margin-top: var(--s-12);
-  padding-top: var(--s-16);
-  border-top: 1px solid var(--hair);
+  gap: calc(14 * var(--u)) var(--s-12);
+}
+.mn-pause__head {
+  grid-column: 1 / -1;
+  padding-bottom: var(--s-12);
+  margin-bottom: var(--s-4);
+  border-bottom: 1px solid var(--hair);
 }
 .mn-pause__caps {
   display: inline-flex;
+  justify-content: flex-end;
   gap: var(--s-4);
 }
 .mn-pause__what {
-  font-size: var(--fs-14);
-  color: var(--mute);
+  font-size: var(--fs-16);
   white-space: nowrap;
+  color: rgba(var(--paper-rgb), 0.82);
+}
+/* 개발 키(개발 서버에서만 보인다): 흐리게, 한 단계 작게. */
+.mn-pause__grid .is-dev {
+  opacity: 0.68;
+}
+.mn-pause__head.is-dev {
+  margin-top: var(--s-16);
+  color: rgba(var(--paper-rgb), 0.82);
+}
+.mn-pause__what.is-dev {
+  font-size: var(--fs-14);
 }
