@@ -1,4 +1,4 @@
-import { Vector3, type Mesh, type Object3D } from 'three';
+import { Vector3, type Material, type Mesh, type MeshPhysicalMaterial, type Object3D } from 'three';
 import { describe, expect, it } from 'vitest';
 import { CARS } from '../../data/cars';
 import type { CarModel } from './buildCar';
@@ -16,6 +16,16 @@ const specOf = (id: string) => CARS.find((c) => c.id === id)!;
 /** 조향 피벗 넷(앞왼·앞오·뒤왼·뒤오): 루트 바로 아래에서 차체와 접지 그림자를 뺀 나머지. */
 function pivots(model: CarModel): Object3D[] {
   return model.root.children.filter((o) => o !== model.body && !(o as Mesh).isMesh);
+}
+
+/** 차가 쓰는 재질(중복 없이). */
+function materialsOf(model: CarModel): MeshPhysicalMaterial[] {
+  const seen = new Set<Material>();
+  model.root.traverse((o) => {
+    const mesh = o as Mesh;
+    if (mesh.isMesh && !Array.isArray(mesh.material)) seen.add(mesh.material);
+  });
+  return [...seen] as MeshPhysicalMaterial[];
 }
 
 /** 접지 그림자를 뺀 차 전체의 바닥 높이. */
@@ -67,6 +77,19 @@ describe('loadModelCar(실린 차 모델 12종)', () => {
         expect(model.wheels[l]!.x).toBeGreaterThan(0);
       }
       expect(model.wheels[0]!.z).toBeGreaterThan(model.wheels[2]!.z);
+      model.dispose();
+    },
+    60_000,
+  );
+
+  it.each(ids)(
+    '%s: 창유리는 짙은 틴트이고(뿌옇게 뜨지 않는다), 알파 0으로 숨겨 둔 재질은 그리지 않는다',
+    async (id) => {
+      const model = await loadModelCar(specOf(id), CAR_MODEL_FITS[id]!);
+      const windows = materialsOf(model).filter((m) => m.transparent && /window/i.test(m.name));
+      expect(windows.length, '창유리 재질').toBeGreaterThan(0);
+      for (const m of windows) expect(Math.max(m.color.r, m.color.g, m.color.b), m.name).toBeLessThan(0.05);
+      for (const m of materialsOf(model)) expect(m.transparent && m.opacity < 0.05, `${m.name} 알파 ${m.opacity}`).toBe(false);
       model.dispose();
     },
     60_000,

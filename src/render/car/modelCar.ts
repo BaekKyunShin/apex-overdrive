@@ -28,6 +28,7 @@ import {
   bakeWheelRadial,
   classifyMaterial,
   createLampUniforms,
+  isInvisible,
   isRubber,
   lampLevels,
   materialInfo,
@@ -361,6 +362,19 @@ function orderWheels(holder: Object3D, wheels: WheelRig[]): WheelRig[] {
   return [...fronts, ...rears].map((x) => x.w);
 }
 
+/** 숨겨 둔(알파 0) 재질의 메시를 버린다: 치수를 재거나 그리기 전에. */
+function dropInvisible(scene: Object3D): void {
+  const hidden: Mesh[] = [];
+  scene.traverse((o) => {
+    const mesh = o as Mesh;
+    if (mesh.isMesh && !Array.isArray(mesh.material) && isInvisible(materialInfo(mesh.material))) hidden.push(mesh);
+  });
+  for (const mesh of hidden) {
+    mesh.removeFromParent();
+    mesh.geometry.dispose();
+  }
+}
+
 /** 불러와 맞춘 모델(재질은 아직 원본): 차체 → holder(모델), 바퀴는 조향 피벗 → 회전 피벗에 다시 매단다. */
 interface Rig {
   root: Group;
@@ -379,6 +393,7 @@ interface Rig {
 async function loadRig(car: CarSpec, fit: ModelFit): Promise<Rig> {
   const gltf = await loader.loadAsync(fit.url);
   const scene = gltf.scene;
+  dropInvisible(scene);
   const root = new Group();
   root.name = `car:${car.id}:model`;
   const body = new Group();
