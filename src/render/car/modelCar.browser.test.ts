@@ -1,0 +1,98 @@
+import { Vector3, type Mesh, type Object3D } from 'three';
+import { describe, expect, it } from 'vitest';
+import { CARS } from '../../data/cars';
+import type { CarModel } from './buildCar';
+import { CAR_MODEL_FITS } from './carModels';
+import { createAiCar, loadCarTemplate, loadModelCar } from './modelCar';
+import { isCaliper, preciseBox } from './wheelFit';
+
+/**
+ * 실린 차 모델 12종을 게임 로더로 불러 바퀴·바닥을 잰다(그리지는 않는다).
+ * 받은 모델에는 바퀴를 꺾어 놓았거나 축 둘레로 굴려 놓은 것이 있다 → 차가 뜨거나 바퀴가 비틀거리지 않는지 전수 확인.
+ */
+const ids = CARS.map((c) => c.id);
+const specOf = (id: string) => CARS.find((c) => c.id === id)!;
+
+/** 조향 피벗 넷(앞왼·앞오·뒤왼·뒤오): 루트 바로 아래에서 차체와 접지 그림자를 뺀 나머지. */
+function pivots(model: CarModel): Object3D[] {
+  return model.root.children.filter((o) => o !== model.body && !(o as Mesh).isMesh);
+}
+
+/** 접지 그림자를 뺀 차 전체의 바닥 높이. */
+function bottom(model: CarModel): number {
+  model.root.updateMatrixWorld(true);
+  return preciseBox(model.root.children.filter((o) => !(o as Mesh).isMesh)).min.y;
+}
+
+describe('loadModelCar(실린 차 모델 12종)', () => {
+  it.each(ids)(
+    '%s: 타이어가 땅에 닿고, 바퀴가 똑바로 서 있고, 치수가 실제 크기다',
+    async (id) => {
+      const car = specOf(id);
+      const model = await loadModelCar(car, CAR_MODEL_FITS[id]!);
+      expect(bottom(model)).toBeCloseTo(0, 2);
+      const groups = pivots(model);
+      expect(groups).toHaveLength(4);
+      groups.forEach((steer, i) => {
+        const place = model.wheels[i]!;
+        // 구르는 부품 묶음(조향 피벗의 첫 자식)
+        const spin = steer.children[0]!;
+        const box = preciseBox([spin]);
+        const size = box.getSize(new Vector3());
+        const center = box.getCenter(new Vector3());
+        // 타이어 바닥이 땅(1cm 안)
+        expect(box.min.y, `바퀴 ${i} 바닥`).toBeLessThan(0.01);
+        expect(box.min.y, `바퀴 ${i} 바닥`).toBeGreaterThan(-0.001);
+        // 알려 주는 반지름·폭·중심이 실제 타이어와 같다(연기·타이어 자국·썸네일 조명이 쓴다)
+        expect(Math.abs(place.radius - size.y / 2), `바퀴 ${i} 반지름 ${place.radius}`).toBeLessThan(0.006);
+        expect(Math.abs(place.width - size.x), `바퀴 ${i} 폭 ${place.width}`).toBeLessThan(0.006);
+        expect(center.distanceTo(new Vector3(place.x, place.y, place.z)), `바퀴 ${i} 회전 중심`).toBeLessThan(0.006);
+        // 물리 바퀴 반지름과 한 뼘 넘게 다르지 않다
+        expect(Math.abs(place.radius / car.dims.wheelRadius - 1), `바퀴 ${i} 반지름 ${place.radius}`).toBeLessThan(0.12);
+        // 꺾여 있으면 앞뒤 길이가 높이보다 길어진다
+        expect(size.z / size.y, `바퀴 ${i} 꺾임`).toBeLessThan(1.01);
+        // 캘리퍼는 구르지 않는다
+        spin.traverse((o) => {
+          const mesh = o as Mesh;
+          if (mesh.isMesh && !Array.isArray(mesh.material)) expect(isCaliper(mesh.material.name), mesh.material.name).toBe(false);
+        });
+      });
+      // 좌우 바퀴가 대칭
+      for (const [l, r] of [
+        [0, 1],
+        [2, 3],
+      ] as const) {
+        expect(model.wheels[l]!.x + model.wheels[r]!.x, '좌우 대칭').toBeCloseTo(0, 2);
+        expect(model.wheels[l]!.z - model.wheels[r]!.z, '좌우 대칭').toBeCloseTo(0, 2);
+        expect(model.wheels[l]!.x).toBeGreaterThan(0);
+      }
+      expect(model.wheels[0]!.z).toBeGreaterThan(model.wheels[2]!.z);
+      model.dispose();
+    },
+    60_000,
+  );
+
+  it.each(['mercedes-amg-gt-black-series', 'porsche-911-gt3-rs'])(
+    '%s: AI 차(가벼운 버전·가까운 버전)도 같은 자리에 선다',
+    async (id) => {
+      const car = specOf(id);
+      const fit = CAR_MODEL_FITS[id]!;
+      const player = await loadModelCar(car, fit);
+      const ai = createAiCar(await loadCarTemplate(car, fit), car, 0xffffff);
+      for (const near of [false, true]) {
+        ai.setNear(near);
+        const visible = ai.root.children.filter((o) => !(o as Mesh).isMesh);
+        ai.root.updateMatrixWorld(true);
+        expect(preciseBox(visible).min.y, near ? '가까운 버전' : '가벼운 버전').toBeCloseTo(0, 2);
+      }
+      ai.wheels.forEach((w, i) => {
+        const p = player.wheels[i]!;
+        expect(Math.hypot(w.x - p.x, w.y - p.y, w.z - p.z), `바퀴 ${i}`).toBeLessThan(1e-4);
+        expect(w.radius).toBeCloseTo(p.radius, 4);
+      });
+      player.dispose();
+      ai.dispose();
+    },
+    60_000,
+  );
+});
