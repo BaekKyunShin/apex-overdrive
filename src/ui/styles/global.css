@@ -12,8 +12,9 @@
   --sector-purple: #b450ff;
   --sector-green: #2fe07a;
   --sector-yellow: #ffd23f;
-  --font-display: 'Saira Variable', 'Pretendard Variable', system-ui, sans-serif;
-  --font-body: 'Pretendard Variable', 'Saira Variable', system-ui, sans-serif;
+  /* 옛 이름. 글꼴은 ui/kit/tokens.css의 세 벌(--font-ui·--font-wide·--font-num)만 쓴다. */
+  --font-display: var(--font-wide, system-ui, sans-serif);
+  --font-body: var(--font-ui, system-ui, sans-serif);
   color-scheme: dark;
 }
 
@@ -60,7 +61,6 @@ body {
 }
 
 .num {
-  font-family: var(--font-display);
+  font-family: var(--font-num, system-ui, sans-serif);
   font-variant-numeric: tabular-nums;
-  font-stretch: 85%;
 }

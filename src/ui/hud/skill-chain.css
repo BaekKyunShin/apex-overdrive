@@ -1,40 +1,31 @@
 /* ── 오른쪽 위(순위 배지 아래): 스킬 체인(배수·총점·이을 여유·최근 기술) ── */
 .hud-sc {
   /* 드리프트 계기와 같은 색 단계: 배수가 오를수록 흰색 → 하늘 → 초록 → 금 → 보라. 끊기면 빨강. */
-  --sc: #f2f4f8;
-  --sc-ink: var(--hud-ink);
-  --sc-glow: rgba(255, 255, 255, 0.32);
+  --sc: var(--paper);
   position: absolute;
-  top: calc(150 * var(--u));
-  right: calc(52 * var(--u));
+  top: calc(134 * var(--u));
+  right: calc(48 * var(--u));
   z-index: 1;
 }
 
 .hud-sc[data-mult='2'] {
-  --sc: var(--data);
-  --sc-glow: rgba(52, 224, 255, 0.55);
+  --sc: var(--hud-nitro);
 }
 
 .hud-sc[data-mult='3'] {
-  --sc: var(--sector-green);
-  --sc-glow: rgba(47, 224, 122, 0.55);
+  --sc: var(--gain);
 }
 
 .hud-sc[data-mult='4'] {
-  --sc: var(--gold);
-  --sc-glow: rgba(255, 197, 66, 0.6);
+  --sc: var(--hud-reward);
 }
 
 .hud-sc[data-mult='5'] {
-  --sc: var(--sector-purple);
-  --sc-ink: #fff;
-  --sc-glow: rgba(180, 80, 255, 0.75);
+  --sc: var(--best);
 }
 
 .hud-sc.is-broken {
-  --sc: var(--accent);
-  --sc-ink: #fff;
-  --sc-glow: rgba(255, 42, 60, 0.8);
+  --sc: var(--redline);
 }
 
 .hud-sc__body {
@@ -53,10 +44,13 @@
   transform: none;
 }
 
-/* 기울어진 유리 판 + 왼쪽 색 띠(배수 색) */
+/* 흑연 판 + 왼쪽 색 띠(배수 색) */
 .hud-sc__slab {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
   min-width: calc(236 * var(--u));
-  padding: calc(9 * var(--u)) calc(30 * var(--u)) calc(15 * var(--u)) calc(30 * var(--u));
+  padding: calc(12 * var(--u)) calc(18 * var(--u)) calc(18 * var(--u)) calc(22 * var(--u));
 }
 
 .hud-sc__slab::after {
@@ -67,11 +61,7 @@
   left: 0;
   width: calc(4 * var(--u));
   background: var(--sc);
-  box-shadow: 0 0 calc(14 * var(--u)) var(--sc-glow);
-  transform: skewX(var(--hud-slant));
-  transition:
-    background 0.25s,
-    box-shadow 0.25s;
+  transition: background-color 0.25s;
 }
 
 /* 기술을 잇는 순간(배수 색)·끊기는 순간(빨강) 판 전체가 번쩍인다. */
@@ -81,83 +71,51 @@
   z-index: -1;
   background: var(--sc);
   opacity: 0;
-  transform: skewX(var(--hud-slant));
 }
 
 .hud-sc__head {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   gap: calc(12 * var(--u));
-  padding-left: calc(8 * var(--u));
 }
 
 .hud-sc__tag {
-  position: relative;
-  isolation: isolate;
-  padding: calc(3 * var(--u)) calc(11 * var(--u)) calc(3 * var(--u)) calc(12 * var(--u));
-  font-size: max(9px, calc(12 * var(--u)));
-  font-style: italic;
-  font-weight: 800;
-  letter-spacing: 0.22em;
+  font-size: max(12px, calc(13 * var(--u)));
+  font-weight: 700;
+  letter-spacing: 0.06em;
   white-space: nowrap;
-  color: var(--sc-ink);
-  transition: color 0.2s;
-}
-
-.hud-sc__tag::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background: var(--sc);
-  box-shadow: 0 0 calc(16 * var(--u)) var(--sc-glow);
-  transform: skewX(var(--hud-slant));
-  transition:
-    background 0.25s,
-    box-shadow 0.25s;
+  color: var(--mute);
 }
 
 .hud-sc__x {
   margin-left: auto;
-  font-size: calc(30 * var(--u));
-  font-weight: 800;
+  font-size: calc(32 * var(--u));
+  font-weight: 700;
   color: var(--sc);
-  text-shadow: 0 0 calc(14 * var(--u)) var(--sc-glow);
   transition: color 0.25s;
 }
 
 .hud-sc__score {
-  margin-top: calc(3 * var(--u));
-  font-size: calc(46 * var(--u));
-  font-weight: 800;
-  letter-spacing: -0.01em;
+  margin-top: calc(2 * var(--u));
+  font-size: calc(52 * var(--u));
+  line-height: 0.96;
   text-align: right;
-  text-shadow:
-    0 0 calc(22 * var(--u)) var(--sc-glow),
-    0 2px 12px rgba(0, 0, 0, 0.45);
 }
 
-/* 끊김: 흰 바탕 빨간 글씨 태그 + 빨간 줄이 그어진 흰 숫자(드리프트 실패와 같은 표현). */
+/* 끊김: 빨간 이름표 + 빨간 줄이 그어진 숫자(드리프트 실패와 같은 표현). */
 .hud-sc.is-broken .hud-sc__tag {
-  color: var(--accent);
+  color: var(--redline);
 }
 
-.hud-sc.is-broken .hud-sc__tag::before {
-  background: #fff;
-}
-
-.hud-sc.is-broken .hud-sc__tag,
-.hud-sc.is-broken .hud-sc__tag::before,
 .hud-sc.is-broken .hud-sc__slab::after,
 .hud-sc.is-broken .hud-sc__x {
   transition: none;
 }
 
 .hud-sc.is-broken .hud-sc__score {
-  color: #fff;
   text-decoration: line-through;
   text-decoration-thickness: calc(4 * var(--u));
-  text-decoration-color: var(--accent);
+  text-decoration-color: var(--redline);
 }
 
 /* 다음 기술까지 남은 여유 */
@@ -165,18 +123,17 @@
   position: absolute;
   left: calc(22 * var(--u));
   right: calc(18 * var(--u));
-  bottom: calc(7 * var(--u));
-  height: calc(3 * var(--u));
+  bottom: calc(9 * var(--u));
+  height: max(2px, calc(3 * var(--u)));
   overflow: hidden;
-  background: rgba(255, 255, 255, 0.1);
-  transform: skewX(var(--hud-slant));
+  border-radius: calc(2 * var(--u));
+  background: rgba(var(--paper-rgb), 0.12);
 }
 
 .hud-sc__grace-fill {
   position: absolute;
   inset: 0;
   background: var(--sc);
-  box-shadow: 0 0 calc(8 * var(--u)) var(--sc-glow);
   transform-origin: 0 50%;
 }
 
@@ -186,7 +143,7 @@
 }
 
 .hud-sc.is-hurry .hud-sc__grace-fill {
-  background: linear-gradient(90deg, var(--accent), var(--gold));
+  background: var(--caution);
   animation: hud-sc-hurry 0.22s steps(1) infinite;
 }
 
@@ -202,55 +159,42 @@
   }
 }
 
-/* 최근 기술 줄(맨 위가 최신, 아래로 갈수록 흐리게) */
+/* 최근 기술 줄(맨 위가 최신, 아래로 갈수록 글자만 흐리게 — 딱지 바탕은 그대로 두어 밝은 장면에서도 읽힌다) */
 .hud-sc__feed {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
   gap: calc(4 * var(--u));
-  margin-top: calc(8 * var(--u));
-  padding-right: calc(6 * var(--u));
+  margin-top: calc(6 * var(--u));
 }
 
 .hud-sc__line {
-  position: relative;
-  isolation: isolate;
   display: flex;
   align-items: baseline;
-  gap: calc(12 * var(--u));
-  padding: calc(4 * var(--u)) calc(14 * var(--u)) calc(5 * var(--u)) calc(18 * var(--u));
+  gap: calc(10 * var(--u));
+  padding: calc(5 * var(--u)) calc(10 * var(--u)) calc(6 * var(--u));
+  border-radius: var(--r-plate);
+  background: var(--hud-chip);
   white-space: nowrap;
 }
 
-.hud-sc__line::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background: rgba(8, 11, 17, 0.55);
-  border-left: calc(3 * var(--u)) solid var(--sc);
-  transform: skewX(var(--hud-slant));
+.hud-sc__line:nth-child(2) > * {
+  opacity: 0.74;
 }
 
-.hud-sc__line:nth-child(2) {
-  opacity: 0.7;
-}
-
-.hud-sc__line:nth-child(3) {
-  opacity: 0.42;
+.hud-sc__line:nth-child(3) > * {
+  opacity: 0.5;
 }
 
 .hud-sc__label {
-  font-size: max(9px, calc(12 * var(--u)));
-  font-style: italic;
-  font-weight: 800;
-  letter-spacing: 0.18em;
+  font-size: var(--fs-12);
+  font-weight: 700;
+  letter-spacing: 0.04em;
 }
 
 .hud-sc__pts {
-  font-size: calc(19 * var(--u));
+  font-size: max(14px, calc(20 * var(--u)));
   color: var(--sc);
-  text-shadow: 0 0 calc(10 * var(--u)) var(--sc-glow);
 }
 
 /* 확정된 +총점: 제자리에서 튀어나온 뒤 니트로 게이지로 날아간다. */
@@ -266,43 +210,25 @@
 }
 
 .hud-sc__grade {
-  position: relative;
-  isolation: isolate;
-  padding: calc(4 * var(--u)) calc(16 * var(--u));
-  font-size: max(10px, calc(15 * var(--u)));
-  font-style: italic;
-  font-weight: 800;
-  letter-spacing: 0.24em;
-  color: #1d1400;
-}
-
-.hud-sc__grade::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background: linear-gradient(100deg, #f5a623, var(--gold) 40%, #ffe39a 62%, var(--gold) 85%);
-  box-shadow: 0 0 calc(20 * var(--u)) rgba(255, 197, 66, 0.55);
-  transform: skewX(-14deg);
+  padding: calc(6 * var(--u)) calc(12 * var(--u)) calc(7 * var(--u));
+  border-radius: var(--r-plate);
+  background: var(--hud-reward);
+  font-size: max(12px, calc(15 * var(--u)));
+  color: var(--ink);
 }
 
 .hud-sc__gain {
-  margin-top: calc(2 * var(--u));
-  font-size: calc(64 * var(--u));
-  font-weight: 800;
-  letter-spacing: -0.01em;
-  color: #ffd76a;
-  background: linear-gradient(180deg, #fff6d6 8%, #ffd76a 46%, #f5a623 92%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
-  filter: drop-shadow(0 0 calc(16 * var(--u)) rgba(255, 197, 66, 0.6)) drop-shadow(0 3px 8px rgba(0, 0, 0, 0.5));
+  margin-top: calc(4 * var(--u));
+  font-size: calc(72 * var(--u));
+  font-weight: 700;
+  line-height: 0.94;
+  color: var(--hud-reward);
+  text-shadow: var(--hud-ts);
 }
 
 @media (prefers-reduced-motion: reduce) {
   .hud-sc__body,
-  .hud-sc__slab::after,
-  .hud-sc__tag::before {
+  .hud-sc__slab::after {
     transition: none;
   }
 

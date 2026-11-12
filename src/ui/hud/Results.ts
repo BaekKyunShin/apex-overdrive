@@ -29,12 +29,12 @@ export function formatGap(ms: number): string {
   return `+${formatLapTime(t)}`;
 }
 
-/** 레이스 결과표(완주 뒤 화면 가운데): 큰 순위 + 줄이 차례로 미끄러져 들어온다. 전체 최고 랩은 보라색. */
+/** 레이스 결과표(완주 뒤 화면 오른쪽): 큰 순위 → 표(줄이 차례로 들어온다). 내 줄은 흰 판, 전체 최고 랩은 보라. */
 export class Results {
   private readonly root: HTMLElement;
 
   constructor(parent: HTMLElement) {
-    this.root = h('div', 'hud-results hud-glass', parent);
+    this.root = h('div', 'hud-results hud-panel hud-frost', parent);
     this.root.hidden = true;
   }
 
@@ -42,20 +42,20 @@ export class Results {
     this.root.replaceChildren();
     const pos = info.position;
     const podium = pos !== undefined && pos >= 1 && pos <= 3;
-    this.root.className = `hud-results hud-glass${podium ? ` ${PLACE[pos - 1]}` : ''}`;
+    this.root.className = `hud-results hud-panel hud-frost${podium ? ` ${PLACE[pos - 1]}` : ''}`;
     const head = h('div', 'hud-results__head', this.root);
     if (pos !== undefined) {
-      const place = h('div', 'hud-results__place hud-num', head);
+      const place = h('div', 'hud-results__place hud-wide', head);
       h('span', 'hud-results__p', place, 'P');
       place.append(String(pos));
-      if (info.total) h('span', 'hud-results__of', place, `/${info.total}`);
+      if (info.total) h('span', 'hud-results__of hud-num', place, `/${info.total}`);
     }
     const titles = h('div', 'hud-results__titles', head);
-    h('div', 'hud-results__title', titles, podium ? HEAD[pos - 1]! : title);
+    h('div', 'hud-results__title hud-wide', titles, podium ? HEAD[pos - 1]! : title);
     if (info.subtitle) h('div', 'hud-results__sub', titles, info.subtitle);
 
     const cols = h('div', 'hud-results__cols', this.root);
-    for (const c of ['POS', 'DRIVER', 'TIME', 'BEST LAP']) h('span', '', cols, c);
+    for (const c of ['순위', '차', '기록', '최고 랩']) h('span', '', cols, c);
 
     const table = h('div', 'hud-results__table', this.root);
     const winner = rows.find((r) => r.timeMs !== undefined)?.timeMs;
