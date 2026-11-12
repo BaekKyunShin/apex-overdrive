@@ -124,8 +124,7 @@ export class Environment {
     this.hemi.intensity = c.hemiIntensity;
     rgb(c.fogColor, this.fog.color);
     this.fog.density = c.fogDensity;
-    const sunFog = new Color(c.sunColor[0], c.sunColor[1], c.sunColor[2]).lerp(rgb(c.fogColor), night ? 0.85 : 0.45 + c.overcast * 0.5);
-    GLOBAL_UNIFORMS.uFogSunColor.value.copy(sunFog).multiplyScalar(night ? 1 : 1.15);
+    rgb(c.fogSunColor, GLOBAL_UNIFORMS.uFogSunColor.value);
     GLOBAL_UNIFORMS.uWetness.value = c.wetness;
     GLOBAL_UNIFORMS.uSnow.value = c.snowCover;
     GLOBAL_UNIFORMS.uWindowLights.value = c.windowLights;
@@ -172,13 +171,14 @@ export class Environment {
     const meta = SKY_META[c.skyMap];
     const tex = this.loadedSkies.get(c.skyMap);
     const fog = rgb(c.fogColor);
-    const tint = new Color(c.skyTint[0], c.skyTint[1], c.skyTint[2]);
+    const tint = rgb(c.skyTint);
+    const tintTop = rgb(c.skyZenithTint);
     const fogBlend = Math.min(0.85, c.fogDensity / 0.006);
-    this.sky.setPhoto(tex ?? null, meta.scale * c.skyIntensity, tint, c.skyRotationDeg * DEG, fog, fogBlend);
+    this.sky.setPhoto(tex ?? null, meta.scale * c.skyIntensity, tint, tintTop, c.skyFlatten, c.skyRotationDeg * DEG, fog, fogBlend);
     if (tex) return;
     void this.loadPhotoSky(c.skyMap).then((loaded) => {
       if (!loaded || this.conditions !== c) return;
-      this.sky.setPhoto(loaded, meta.scale * c.skyIntensity, tint, c.skyRotationDeg * DEG, fog, fogBlend);
+      this.sky.setPhoto(loaded, meta.scale * c.skyIntensity, tint, tintTop, c.skyFlatten, c.skyRotationDeg * DEG, fog, fogBlend);
       this.bake(c, this.bakeProps);
     });
   }
