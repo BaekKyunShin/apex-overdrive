@@ -289,6 +289,12 @@ export class CarFx {
     this.renderer.sync(this.pool);
   }
 
+  /** 새로 뿌리지 않고 남은 입자만 흘려보낸다(메뉴 배경: 직전 레이스의 연기·물보라가 공중에 멈춰 남지 않게). */
+  settle(dt: number): void {
+    this.pool.update(dt);
+    this.renderer.sync(this.pool);
+  }
+
   /**
    * 불꽃: 세게 부딪힌 순간 한 다발(충격량만큼), 닿은 채 미끄러지는 동안은 초당 (60 + 속도×16)개 줄기.
    * 불꽃은 차 속도를 물려받아 접점에서 흩날리며 뒤로 처지고(속도 방향으로 늘여 그려 줄무늬), 일부는 오래 남는 불티.

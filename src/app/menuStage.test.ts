@@ -1,0 +1,557 @@
+import { describe, expect, it } from 'vitest';
+import { DEG, angleDelta } from '../core/math';
+import { CARS } from '../data/cars';
+import { newPose, type CarPose } from '../render/camera/cinematic';
+import {
+  MENU_SHOTS,
+  MenuStage,
+  STAGE,
+  STAGE_SCREENS,
+  Settled,
+  inCameraZone,
+  isStageScreen,
+  newStagePose,
+  openSide,
+  screenBox,
+  skyline,
+  solveShot,
+  stageCar,
+  stageEase,
+  stageEye,
+  stageToWorld,
+  type ScreenRect,
+  type StageCar,
+  type StagePose,
+  type StageRoom,
+  type StageScreen,
+} from './menuStage';
+
+const ASPECTS = [16 / 9, 21 / 9, 4 / 3];
+/** 도심 서킷 출발 그리드: 플레이어는 오른쪽 줄(가운데에서 −3m), 벽은 양쪽 16.3m → 왼쪽이 열려 있다. */
+const ROOM: StageRoom = openSide(-3, 16.3, 16.3);
+const SMALL = stageCar(CARS.find((c) => c.id === 'mazda-rx7')!);
+const WIDE = stageCar(CARS.find((c) => c.id === 'bugatti-chiron-super-sport')!);
+const TALL = stageCar(CARS.find((c) => c.id === 'porsche-taycan-turbo-gt')!);
+const EPS = 2e-3;
+
+/** UI가 놓여 차가 들어가면 안 되는 곳을 뺀 영역: 왼쪽 38% 밖, 차고는 아래 22% 위, 화면 가장자리 안쪽. */
+function safeArea(screen: StageScreen): ScreenRect {
+  return { x0: STAGE.uiLeft, x1: 1 - STAGE.edge, y0: STAGE.edge, y1: screen === 'garage' ? 1 - STAGE.garageStrip : 1 - STAGE.edge };
+}
+
+function inside(inner: ScreenRect, outer: ScreenRect, eps = EPS): boolean {
+  return inner.x0 >= outer.x0 - eps && inner.x1 <= outer.x1 + eps && inner.y0 >= outer.y0 - eps && inner.y1 <= outer.y1 + eps;
+}
+
+function solve(screen: StageScreen, car: StageCar, aspect = 16 / 9, time = 0, room = ROOM): StagePose {
+  return solveShot(MENU_SHOTS[screen], car, aspect, room, time, newStagePose());
+}
+
+/** 카메라에서 차 상자(여유 포함)까지 거리: 상자 안이면 0. */
+function distanceToBox(pose: StagePose, car: StageCar): number {
+  const e = stageEye(pose);
+  const da = Math.max(0, Math.abs(e.ahead) - (car.length / 2 + STAGE.pad.ahead));
+  const dl = Math.max(0, Math.abs(e.left) - (car.width / 2 + STAGE.pad.side));
+  const du = Math.max(0, e.up - (car.height + STAGE.pad.up));
+  return Math.hypot(da, dl, du);
+}
+
+function eyeDistance(a: StagePose, b: StagePose): number {
+  const p = stageEye(a);
+  const q = stageEye(b);
+  return Math.hypot(p.ahead - q.ahead, p.left - q.left, p.up - q.up);
+}
+
+function close(a: StagePose, b: StagePose, eps = 1e-6): boolean {
+  return (
+    Math.abs(angleDelta(a.azimuth, b.azimuth)) < eps &&
+    Math.abs(a.radius - b.radius) < eps &&
+    Math.abs(a.height - b.height) < eps &&
+    Math.abs(a.pan - b.pan) < eps &&
+    Math.abs(a.tilt - b.tilt) < eps &&
+    Math.abs(a.fov - b.fov) < eps
+  );
+}
+
+function stageOf(screen: StageScreen, car = TALL, aspect = 16 / 9): MenuStage {
+  const s = new MenuStage(screen);
+  s.setRoom(ROOM);
+  s.setCar(car, true);
+  s.update(0, aspect);
+  return s;
+}
+
+describe('메뉴 배경 구도', () => {
+  it('구도 영역은 UI가 놓이는 곳(왼쪽 38%, 차고는 아래 22%)과 화면 가장자리를 피한다', () => {
+    for (const screen of STAGE_SCREENS) expect(inside(MENU_SHOTS[screen].frame, safeArea(screen), 0), screen).toBe(true);
+  });
+
+  it('모든 화면 × 차 12종 × 화면비 3종: 차 상자의 여덟 꼭짓점이 구도 영역 안에 들어온다', () => {
+    for (const screen of STAGE_SCREENS)
+      for (const spec of CARS)
+        for (const aspect of ASPECTS) {
+          const car = stageCar(spec);
+          const box = screenBox(solve(screen, car, aspect), car, aspect);
+          expect(inside(box, MENU_SHOTS[screen].frame), `${screen} ${spec.id} ${aspect.toFixed(2)} ${JSON.stringify(box)}`).toBe(true);
+        }
+  });
+
+  it('차종이 달라도 화면에서 차지하는 크기가 같다: 다가갔을 때 구도 영역의 가로나 세로를 꽉 채운다', () => {
+    for (const screen of STAGE_SCREENS) {
+      const shot = MENU_SHOTS[screen];
+      const f = shot.frame;
+      // 달리 인이 끝난 순간(가장 가까울 때)과 화면에 막 들어온 순간(가장 물러났을 때).
+      const closest = (shot.period * STAGE.dollyRatio) / 2;
+      for (const spec of CARS)
+        for (const aspect of ASPECTS) {
+          const car = stageCar(spec);
+          const fillAt = (time: number): number => {
+            const box = screenBox(solve(screen, car, aspect, time), car, aspect);
+            // 영역 가운데에 놓인다.
+            expect((box.x0 + box.x1) / 2, `${screen} ${spec.id}`).toBeCloseTo((f.x0 + f.x1) / 2, 3);
+            expect((box.y0 + box.y1) / 2, `${screen} ${spec.id}`).toBeCloseTo((f.y0 + f.y1) / 2, 3);
+            return Math.max((box.x1 - box.x0) / (f.x1 - f.x0), (box.y1 - box.y0) / (f.y1 - f.y0));
+          };
+          expect(fillAt(closest), `${screen} ${spec.id}`).toBeCloseTo(1, 3);
+          expect(fillAt(0), `${screen} ${spec.id}`).toBeCloseTo(1 - shot.dolly, 3);
+        }
+    }
+  });
+
+  it('카메라는 차 상자 밖 멀찍이, 지면 위 최소 높이 이상에 있다', () => {
+    for (const screen of STAGE_SCREENS)
+      for (const spec of CARS)
+        for (const aspect of ASPECTS) {
+          const car = stageCar(spec);
+          const pose = solve(screen, car, aspect);
+          expect(distanceToBox(pose, car), `${screen} ${spec.id}`).toBeGreaterThan(4);
+          expect(stageEye(pose).up, `${screen} ${spec.id}`).toBeGreaterThanOrEqual(STAGE.minHeight);
+        }
+  });
+
+  it('타이틀: 긴 렌즈(26~32°)로 잡은 낮은 앞 3/4, 차는 화면 오른쪽 2/3 지점', () => {
+    const shot = MENU_SHOTS.title;
+    expect(shot.fov).toBeGreaterThanOrEqual(26);
+    expect(shot.fov).toBeLessThanOrEqual(32);
+    expect(shot.azimuth).toBeGreaterThan(20);
+    expect(shot.azimuth).toBeLessThan(60);
+    expect(shot.height).toBeLessThan(0.8);
+    for (const car of [SMALL, WIDE, TALL]) {
+      const box = screenBox(solve('title', car), car, 16 / 9);
+      expect((box.x0 + box.x1) / 2).toBeGreaterThan(0.62);
+      expect((box.x0 + box.x1) / 2).toBeLessThan(0.72);
+    }
+  });
+
+  it('메인: 타이틀보다 옆쪽 3/4, 차는 오른쪽 가운데~위(오른쪽 아래 카드 자리를 비운다)', () => {
+    expect(MENU_SHOTS.main.azimuth).toBeGreaterThan(MENU_SHOTS.title.azimuth + 8);
+    expect(MENU_SHOTS.main.azimuth).toBeLessThan(90);
+    expect(MENU_SHOTS.main.fov).toBeLessThanOrEqual(34);
+    for (const car of [SMALL, WIDE, TALL])
+      for (const aspect of ASPECTS) {
+        const box = screenBox(solve('main', car, aspect), car, aspect);
+        expect(box.y1).toBeLessThan(0.68);
+        expect((box.x0 + box.x1) / 2).toBeGreaterThan(0.6);
+      }
+  });
+
+  it('차고: 옆 3/4에서 차 전체가 아래 썸네일 띠 위에 들어온다', () => {
+    expect(MENU_SHOTS.garage.azimuth).toBeGreaterThan(55);
+    expect(MENU_SHOTS.garage.azimuth).toBeLessThan(100);
+    expect(MENU_SHOTS.garage.fov).toBeLessThanOrEqual(34);
+    for (const spec of CARS)
+      for (const aspect of ASPECTS) {
+        const car = stageCar(spec);
+        const box = screenBox(solve('garage', car, aspect), car, aspect);
+        expect(box.y1, spec.id).toBeLessThan(1 - STAGE.garageStrip);
+        expect(box.x0, spec.id).toBeGreaterThan(STAGE.uiLeft);
+      }
+  });
+
+  it('레이스 설정: 차 뒤 높은 곳의 넓은 숏 — 지평선이 화면 위 1/3보다 아래(하늘 1/3 이상), 차는 오른쪽 아래', () => {
+    const shot = MENU_SHOTS.setup;
+    expect(shot.azimuth).toBeGreaterThan(140);
+    expect(shot.height).toBeGreaterThan(2.5);
+    expect(shot.fov).toBeGreaterThan(MENU_SHOTS.title.fov);
+    for (const car of [SMALL, WIDE, TALL])
+      for (const aspect of ASPECTS) {
+        const pose = solve('setup', car, aspect);
+        expect(skyline(pose, car), `${aspect}`).toBeGreaterThan(0.36);
+        const box = screenBox(pose, car, aspect);
+        expect((box.x0 + box.x1) / 2).toBeGreaterThan(0.6);
+        expect((box.y0 + box.y1) / 2).toBeGreaterThan(0.6);
+      }
+  });
+
+  it('기록·설정: 서로 다른 차분한 숏(뒤 3/4, 낮은 옆모습)', () => {
+    expect(MENU_SHOTS.records.azimuth).toBeGreaterThan(110);
+    expect(MENU_SHOTS.records.azimuth).toBeLessThan(160);
+    expect(MENU_SHOTS.settings.azimuth).toBeGreaterThan(80);
+    expect(MENU_SHOTS.settings.azimuth).toBeLessThan(105);
+    expect(MENU_SHOTS.settings.height).toBeLessThan(0.8);
+    expect(Math.abs(MENU_SHOTS.records.azimuth - MENU_SHOTS.settings.azimuth)).toBeGreaterThan(20);
+  });
+
+  it('숨쉬기: 몇 도 범위를 느리게 오가고(한 바퀴 돌지 않는다) 차는 구도 영역을 벗어나지 않는다', () => {
+    for (const screen of STAGE_SCREENS) {
+      const shot = MENU_SHOTS[screen];
+      expect(shot.sway, screen).toBeGreaterThan(0);
+      expect(shot.sway, screen).toBeLessThanOrEqual(5);
+      expect(shot.period, screen).toBeGreaterThanOrEqual(16);
+      expect(shot.dolly, screen).toBeGreaterThan(0);
+      expect(shot.dolly, screen).toBeLessThanOrEqual(0.08);
+      const base = solve(screen, TALL);
+      let minAz = Infinity;
+      let maxAz = -Infinity;
+      let minR = Infinity;
+      let maxR = -Infinity;
+      let prev = base;
+      const dt = 0.1;
+      for (let t = dt; t <= 240; t += dt) {
+        const pose = solve(screen, TALL, 16 / 9, t);
+        const az = angleDelta(base.azimuth, pose.azimuth) / DEG;
+        minAz = Math.min(minAz, az);
+        maxAz = Math.max(maxAz, az);
+        minR = Math.min(minR, pose.radius);
+        maxR = Math.max(maxR, pose.radius);
+        // 아주 느리게: 카메라가 초속 0.4m를 넘지 않는다.
+        expect(eyeDistance(prev, pose) / dt, `${screen} t=${t.toFixed(1)}`).toBeLessThan(0.4);
+        expect(inside(screenBox(pose, TALL, 16 / 9), shot.frame), `${screen} t=${t.toFixed(1)}`).toBe(true);
+        prev = pose;
+      }
+      expect(maxAz - minAz, screen).toBeGreaterThan(shot.sway * 1.9);
+      expect(maxAz - minAz, screen).toBeLessThan(shot.sway * 2 + 0.01);
+      // 살짝 달리 인: 거리가 실제로 변한다.
+      expect(maxR / minR, screen).toBeGreaterThan(1.01);
+    }
+  });
+
+  it('카메라는 늘 열린 쪽(트랙 가운데 쪽)에 있고, 반대쪽이 열려 있으면 거울상으로 간다', () => {
+    const right: StageRoom = openSide(3, 16.3, 16.3);
+    expect(ROOM.side).toBe(1);
+    expect(right.side).toBe(-1);
+    for (const screen of STAGE_SCREENS)
+      for (const aspect of ASPECTS) {
+        expect(stageEye(solve(screen, TALL, aspect)).left, screen).toBeGreaterThan(1.5);
+        const mirrored = solve(screen, TALL, aspect, 0, right);
+        expect(stageEye(mirrored).left, screen).toBeLessThan(-1.5);
+        // 거울상이어도 차는 같은 구도 영역에 들어온다.
+        expect(inside(screenBox(mirrored, TALL, aspect), MENU_SHOTS[screen].frame), screen).toBe(true);
+      }
+  });
+
+  it('열린 쪽 벽을 넘지 않는다: 여유가 모자라면 물러나는 대신 화각을 넓힌다', () => {
+    for (const screen of STAGE_SCREENS)
+      for (const aspect of ASPECTS) {
+        const pose = solve(screen, TALL, aspect);
+        expect(stageEye(pose).left, `${screen} ${aspect.toFixed(2)}`).toBeLessThanOrEqual(ROOM.reach + 0.05);
+      }
+    const tight: StageRoom = { side: 1, reach: 7 };
+    const free = solve('garage', TALL, 4 / 3);
+    const pose = solve('garage', TALL, 4 / 3, 0, tight);
+    expect(stageEye(free).left).toBeGreaterThan(7);
+    expect(stageEye(pose).left).toBeLessThanOrEqual(7.05);
+    expect(pose.fov).toBeGreaterThan(free.fov);
+    expect(inside(screenBox(pose, TALL, 4 / 3), MENU_SHOTS.garage.frame)).toBe(true);
+  });
+
+  it('세로로 긴 창처럼 극단적인 화면비에서도 차가 구도 영역에 들어오고 값이 깨지지 않는다', () => {
+    for (const screen of STAGE_SCREENS)
+      for (const aspect of [9 / 16, 1, 32 / 9]) {
+        const pose = solve(screen, TALL, aspect);
+        for (const v of [pose.azimuth, pose.radius, pose.height, pose.pan, pose.tilt, pose.fov]) expect(Number.isFinite(v), `${screen} ${aspect}`).toBe(true);
+        expect(pose.fov, `${screen} ${aspect}`).toBeLessThanOrEqual(STAGE.maxFov + 1e-6);
+        expect(stageEye(pose).left, `${screen} ${aspect}`).toBeLessThanOrEqual(ROOM.reach + 0.05);
+        expect(inside(screenBox(pose, TALL, aspect), MENU_SHOTS[screen].frame), `${screen} ${aspect}`).toBe(true);
+      }
+  });
+
+  it('열린 쪽이 아주 좁아도 카메라가 차에 파묻히지 않는다: 최소 거리를 지키고 화각은 상한을 넘지 않는다', () => {
+    const none: StageRoom = { side: 1, reach: 1 };
+    for (const screen of STAGE_SCREENS) {
+      const pose = solve(screen, TALL, 16 / 9, 0, none);
+      expect(pose.radius, screen).toBeGreaterThanOrEqual(STAGE.minRadius - 0.05);
+      expect(pose.fov, screen).toBeLessThanOrEqual(STAGE.maxFov + 1e-6);
+      expect(pose.fov, screen).toBeGreaterThan(MENU_SHOTS[screen].fov);
+      expect(distanceToBox(pose, TALL), screen).toBeGreaterThan(2);
+      expect(inside(screenBox(pose, TALL, 16 / 9), MENU_SHOTS[screen].frame), screen).toBe(true);
+    }
+  });
+});
+
+describe('메뉴 배경 화면 전환', () => {
+  it('감속 곡선: 0에서 1로 단조 증가하고 앞쪽에서 대부분 움직인다', () => {
+    expect(stageEase(0)).toBe(0);
+    expect(stageEase(1)).toBe(1);
+    expect(stageEase(-1)).toBe(0);
+    expect(stageEase(2)).toBe(1);
+    let prev = 0;
+    for (let u = 0.01; u <= 1; u += 0.01) {
+      const e = stageEase(u);
+      expect(e).toBeGreaterThanOrEqual(prev);
+      prev = e;
+    }
+    expect(stageEase(0.5)).toBeGreaterThan(0.75);
+    // 끝에서 천천히 멈춘다.
+    expect(1 - stageEase(0.9)).toBeLessThan(0.02);
+  });
+
+  it('화면이 바뀌면 약 0.9초 동안 옮겨 가 새 구도에 수렴한다', () => {
+    expect(STAGE.move).toBeCloseTo(0.9, 1);
+    for (const from of STAGE_SCREENS)
+      for (const to of STAGE_SCREENS) {
+        if (from === to) continue;
+        const s = stageOf(from);
+        s.setScreen(to);
+        expect(s.screen).toBe(to);
+        expect(s.moving).toBe(true);
+        const dt = 1 / 120;
+        let pose = s.update(0, 16 / 9);
+        for (let t = 0; t < STAGE.move + 0.05; t += dt) pose = s.update(dt, 16 / 9);
+        expect(s.moving).toBe(false);
+        const want = stageOf(to);
+        // 숨쉬기 시계가 조금 흘렀으니 느슨하게 비교한다.
+        expect(eyeDistance(pose, want.update(0, 16 / 9)), `${from}→${to}`).toBeLessThan(0.5);
+        expect(inside(screenBox(pose, TALL, 16 / 9), MENU_SHOTS[to].frame), `${from}→${to}`).toBe(true);
+      }
+  });
+
+  it('전환 내내 연속이고(튀지 않음) 차 상자 밖·지면 위·열린 쪽에 머문다', () => {
+    const dt = 1 / 120;
+    for (const from of STAGE_SCREENS)
+      for (const to of STAGE_SCREENS) {
+        if (from === to) continue;
+        for (const car of [SMALL, TALL]) {
+          const s = stageOf(from, car);
+          const start = { ...s.update(0, 16 / 9) };
+          s.setScreen(to);
+          let prev = { ...s.update(0, 16 / 9) };
+          // 전환을 시작한 프레임에 튀지 않는다.
+          expect(eyeDistance(start, prev), `${from}→${to}`).toBeLessThan(1e-6);
+          let first = true;
+          for (let t = 0; t < STAGE.move + 0.1; t += dt) {
+            const pose = s.update(dt, 16 / 9);
+            const step = eyeDistance(prev, pose);
+            // 가장 긴 이동(약 130° 호)도 프레임 사이 1m 미만, 첫 프레임은 살며시 출발.
+            expect(step, `${from}→${to} t=${t.toFixed(3)}`).toBeLessThan(1);
+            if (first) expect(step, `${from}→${to} 첫 프레임`).toBeLessThan(0.05);
+            first = false;
+            expect(Math.abs(pose.pan - prev.pan), `${from}→${to}`).toBeLessThan(2 * DEG);
+            expect(Math.abs(pose.fov - prev.fov), `${from}→${to}`).toBeLessThan(1);
+            expect(distanceToBox(pose, car), `${from}→${to} t=${t.toFixed(3)}`).toBeGreaterThan(4);
+            const eye = stageEye(pose);
+            expect(eye.up, `${from}→${to}`).toBeGreaterThanOrEqual(STAGE.minHeight);
+            expect(eye.left, `${from}→${to} t=${t.toFixed(3)}`).toBeGreaterThan(1.5);
+            expect(eye.left, `${from}→${to}`).toBeLessThanOrEqual(ROOM.reach + 0.05);
+            prev = { ...pose };
+          }
+        }
+      }
+  });
+
+  it('전환 도중 다른 화면으로 바뀌면 그 자리에서 이어 간다', () => {
+    const s = stageOf('title');
+    s.setScreen('setup');
+    const dt = 1 / 120;
+    let pose = s.update(0, 16 / 9);
+    for (let t = 0; t < 0.3; t += dt) pose = s.update(dt, 16 / 9);
+    const mid = { ...pose };
+    s.setScreen('garage');
+    const next = s.update(0, 16 / 9);
+    expect(eyeDistance(mid, next)).toBeLessThan(1e-6);
+    expect(Math.abs(next.pan - mid.pan)).toBeLessThan(1e-9);
+    for (let t = 0; t < STAGE.move + 0.05; t += dt) pose = s.update(dt, 16 / 9);
+    expect(inside(screenBox(pose, TALL, 16 / 9), MENU_SHOTS.garage.frame)).toBe(true);
+    expect(s.moving).toBe(false);
+  });
+
+  it('같은 화면을 다시 지정하면 전환을 새로 시작하지 않는다', () => {
+    const s = stageOf('garage');
+    s.setScreen('garage');
+    expect(s.moving).toBe(false);
+  });
+
+  it('snap이면 곧바로 그 구도다(레이스에서 메뉴로 돌아온 첫 프레임)', () => {
+    const s = stageOf('setup');
+    s.setScreen('main', true);
+    expect(s.moving).toBe(false);
+    expect(close(s.update(0, 16 / 9), stageOf('main').update(0, 16 / 9))).toBe(true);
+  });
+
+  it('한 번도 그리지 않은 상태에서 화면을 지정하면 전환 없이 그 구도에서 시작한다', () => {
+    const s = new MenuStage('title');
+    s.setRoom(ROOM);
+    s.setCar(TALL, true);
+    s.setScreen('garage');
+    expect(s.moving).toBe(false);
+    expect(inside(screenBox(s.update(1 / 60, 16 / 9), TALL, 16 / 9), MENU_SHOTS.garage.frame)).toBe(true);
+  });
+
+  it('차를 바꾸면 구도는 유지한 채 카메라가 부드럽게 다시 맞춘다', () => {
+    const s = stageOf('garage', SMALL);
+    const before = { ...s.update(0, 16 / 9) };
+    s.setCar(TALL);
+    const dt = 1 / 120;
+    let prev = { ...s.update(0, 16 / 9) };
+    expect(eyeDistance(before, prev)).toBeLessThan(1e-6);
+    let pose = prev;
+    for (let t = 0; t < 1.2; t += dt) {
+      pose = s.update(dt, 16 / 9);
+      // 한 번에 건너뛰지 않는다(거리 차 약 1.4m를 0.5초쯤에 걸쳐).
+      expect(eyeDistance(prev, pose)).toBeLessThan(0.12);
+      prev = { ...pose };
+    }
+    expect(s.moving).toBe(false);
+    expect(pose.radius).toBeGreaterThan(before.radius + 0.5);
+    const box = screenBox(pose, TALL, 16 / 9);
+    const f = MENU_SHOTS.garage.frame;
+    expect(inside(box, f, 5e-3)).toBe(true);
+    expect((box.x1 - box.x0) / (f.x1 - f.x0)).toBeGreaterThan(0.97);
+  });
+
+  it('화면비가 바뀌면(창 크기) 그 프레임부터 새 화면비에 맞춘다', () => {
+    const s = stageOf('garage');
+    const pose = s.update(1 / 60, 4 / 3);
+    expect(inside(screenBox(pose, TALL, 4 / 3), MENU_SHOTS.garage.frame)).toBe(true);
+  });
+});
+
+describe('메뉴 배경 좌표·보조', () => {
+  it('차 상자 가운데는 무게중심(차 원점)에서 축거 가운데 쪽으로 치우친다', () => {
+    const rear = stageCar({ dims: { length: 4.5, width: 1.9, height: 1.3, wheelbase: 2.5 }, weightFront: 0.4 });
+    expect(rear).toMatchObject({ length: 4.5, width: 1.9, height: 1.3 });
+    expect(rear.centerAhead).toBeCloseTo(0.25, 6);
+    const front = stageCar({ dims: { length: 4.8, width: 1.9, height: 1.4, wheelbase: 2.7 }, weightFront: 0.57 });
+    expect(front.centerAhead).toBeCloseTo(-0.189, 3);
+  });
+
+  it('월드 변환: 차 위치·방향을 따라가고, 카메라는 차 상자 가운데 기준 방위각·거리·높이에 놓인다', () => {
+    const pose = solve('title', TALL);
+    for (const yaw of [0, 0.7, Math.PI / 2, -2.4]) {
+      const at: CarPose = { x: 120, y: 3.5, z: -40, yaw };
+      const cam = stageToWorld(pose, TALL, at, newPose());
+      const fx = Math.sin(yaw);
+      const fz = Math.cos(yaw);
+      const dx = cam.position.x - (at.x + fx * TALL.centerAhead);
+      const dz = cam.position.z - (at.z + fz * TALL.centerAhead);
+      const ahead = dx * fx + dz * fz;
+      // 왼쪽 = (fz, −fx)
+      const left = dx * fz - dz * fx;
+      const eye = stageEye(pose);
+      expect(ahead).toBeCloseTo(eye.ahead, 6);
+      expect(left).toBeCloseTo(eye.left, 6);
+      expect(cam.position.y - at.y).toBeCloseTo(pose.height, 6);
+      expect(Math.hypot(ahead, left)).toBeCloseTo(pose.radius, 6);
+      expect(Math.atan2(left, ahead)).toBeCloseTo(pose.azimuth, 6);
+      expect(cam.fov).toBe(pose.fov);
+      expect(cam.roll).toBe(0);
+      // 바라보는 점은 카메라 앞쪽에 충분히 떨어져 있다.
+      expect(Math.hypot(cam.look.x - cam.position.x, cam.look.y - cam.position.y, cam.look.z - cam.position.z)).toBeGreaterThan(3);
+    }
+  });
+
+  it('월드 변환한 카메라로 직접 투영해도 차 상자가 구도 영역에 들어온다(좌우가 뒤집히지 않았다)', () => {
+    const at: CarPose = { x: -3, y: 0.94, z: -86, yaw: 0.4 };
+    for (const screen of STAGE_SCREENS) {
+      const aspect = 16 / 9;
+      const pose = solve(screen, TALL, aspect);
+      const cam = stageToWorld(pose, TALL, at, newPose());
+      // three.js lookAt과 같은 기준: 앞 = look − position, 오른쪽 = 앞 × 위(0,1,0), 위 = 오른쪽 × 앞.
+      const f = norm({ x: cam.look.x - cam.position.x, y: cam.look.y - cam.position.y, z: cam.look.z - cam.position.z });
+      const r = norm({ x: -f.z, y: 0, z: f.x });
+      const u = { x: r.y * f.z - r.z * f.y, y: r.z * f.x - r.x * f.z, z: r.x * f.y - r.y * f.x };
+      const tan = Math.tan((cam.fov * DEG) / 2);
+      const fx = Math.sin(at.yaw);
+      const fz = Math.cos(at.yaw);
+      const box: ScreenRect = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+      for (const a of [-1, 1])
+        for (const l of [-1, 1])
+          for (const h of [0, 1]) {
+            const ahead = TALL.centerAhead + a * (TALL.length / 2 + STAGE.pad.ahead);
+            const left = l * (TALL.width / 2 + STAGE.pad.side);
+            const p = { x: at.x + fx * ahead + fz * left - cam.position.x, y: at.y + h * (TALL.height + STAGE.pad.up) - cam.position.y, z: at.z + fz * ahead - fx * left - cam.position.z };
+            const depth = p.x * f.x + p.y * f.y + p.z * f.z;
+            const sx = 0.5 + (0.5 * (p.x * r.x + p.y * r.y + p.z * r.z)) / depth / (tan * aspect);
+            const sy = 0.5 - (0.5 * (p.x * u.x + p.y * u.y + p.z * u.z)) / depth / tan;
+            box.x0 = Math.min(box.x0, sx);
+            box.x1 = Math.max(box.x1, sx);
+            box.y0 = Math.min(box.y0, sy);
+            box.y1 = Math.max(box.y1, sy);
+          }
+      expect(inside(box, MENU_SHOTS[screen].frame), `${screen} ${JSON.stringify(box)}`).toBe(true);
+    }
+  });
+
+  it('구도가 있는 화면만 가려낸다(일시정지·결과는 레이스 장면 위라 해당 없음)', () => {
+    for (const s of STAGE_SCREENS) expect(isStageScreen(s)).toBe(true);
+    expect(STAGE_SCREENS).toHaveLength(6);
+    expect(isStageScreen('pause')).toBe(false);
+    expect(isStageScreen('results')).toBe(false);
+  });
+
+  it('열린 쪽: 벽까지 더 먼 쪽을 고르고, 벽 앞 여유를 뺀 거리까지만 나간다', () => {
+    const left = openSide(-3, 16.3, 16.3);
+    expect(left.side).toBe(1);
+    expect(left.reach).toBeCloseTo(19.3 - STAGE.wallGap, 6);
+    const right = openSide(-3, 6, 16.3);
+    expect(right.side).toBe(-1);
+    expect(right.reach).toBeCloseTo(13.3 - STAGE.wallGap, 6);
+  });
+
+  it('카메라 자리나 구도에 걸리는 AI 차만 숨긴다: 열린 쪽 옆줄의 바로 앞뒤 차와 같은 줄 바로 뒤차', () => {
+    // 도심 그리드: 같은 줄은 16m 간격, 옆줄(왼쪽 6m)은 8m 앞뒤.
+    expect(inCameraZone(ROOM, 8, 6)).toBe(true);
+    expect(inCameraZone(ROOM, -8, 6)).toBe(true);
+    // 같은 줄 바로 뒤차는 앞 3/4 숏의 화면 오른쪽 가장자리에 코만 걸린다.
+    expect(inCameraZone(ROOM, -16, 0)).toBe(true);
+    // 앞쪽 그리드와 멀리 뒤는 분위기로 남긴다(뒤에서 보는 숏에 보인다).
+    expect(inCameraZone(ROOM, 16, 0)).toBe(false);
+    expect(inCameraZone(ROOM, 24, 6)).toBe(false);
+    expect(inCameraZone(ROOM, 32, 0)).toBe(false);
+    expect(inCameraZone(ROOM, -24, 6)).toBe(false);
+    expect(inCameraZone(ROOM, -32, 0)).toBe(false);
+    // 반대쪽이 열려 있으면 그쪽 옆줄.
+    const right: StageRoom = { side: -1, reach: 15 };
+    expect(inCameraZone(right, 8, -6)).toBe(true);
+    expect(inCameraZone(right, 8, 6)).toBe(false);
+    expect(inCameraZone(right, -16, 0)).toBe(true);
+  });
+});
+
+describe('미리보기 값 모아 적용하기', () => {
+  it('값을 빠르게 넘기면 마지막 값만, 멈춘 뒤 잠깐 지나 한 번 나온다', () => {
+    const s = new Settled<string>(0.15);
+    expect(s.update(1)).toBeUndefined();
+    s.push('day');
+    expect(s.pending).toBe(true);
+    expect(s.update(0.1)).toBeUndefined();
+    s.push('sunset');
+    expect(s.update(0.1)).toBeUndefined();
+    s.push('night');
+    expect(s.update(0.1)).toBeUndefined();
+    expect(s.update(0.06)).toBe('night');
+    expect(s.pending).toBe(false);
+    expect(s.update(1)).toBeUndefined();
+  });
+
+  it('기다리는 시간은 약 150ms다(한 프레임이 길어도 다음 프레임에는 나온다)', () => {
+    expect(STAGE.previewDelay).toBeCloseTo(0.15, 2);
+    const s = new Settled<number>(STAGE.previewDelay);
+    s.push(7);
+    expect(s.update(0.1)).toBeUndefined();
+    expect(s.update(0.1)).toBe(7);
+  });
+
+  it('취소하면 나오지 않는다', () => {
+    const s = new Settled<string>(0.15);
+    s.push('rain');
+    s.cancel();
+    expect(s.pending).toBe(false);
+    expect(s.update(1)).toBeUndefined();
+  });
+});
+
+function norm(v: { x: number; y: number; z: number }): { x: number; y: number; z: number } {
+  const n = Math.hypot(v.x, v.y, v.z) || 1;
+  return { x: v.x / n, y: v.y / n, z: v.z / n };
+}

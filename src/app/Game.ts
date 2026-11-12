@@ -57,6 +57,7 @@ import { Hud, type HudState, type MinimapMarker, type ResultRow, type SectorColo
 import { DebugOverlay, type ResolutionInfo } from './DebugOverlay';
 import { FixedStepper } from './fixedStep';
 import type { LaunchParams } from './launchParams';
+import { MenuStage, STAGE, Settled, inCameraZone, isStageScreen, openSide, stageCar, stageToWorld, type StageRoom } from './menuStage';
 import { Rivals, rivalSpecs } from './Rivals';
 import { ShiftKick } from './shiftKick';
 import { Showtime, cooldownPedals, hintVisible, showOptionsFor, type ShowEvent } from './showtime';
@@ -91,6 +92,10 @@ export interface RaceSetup {
 /** AI 상대 수와 플레이어 출발 칸(0부터, 5번째). */
 const RIVAL_COUNT = 7;
 const PLAYER_GRID = 4;
+/** 메뉴 배경의 AI 상대 수: 레이스 설정과 무관하게 늘 가득 찬 그리드(플레이어가 같은 칸에 서야 구도·배경이 같다). */
+const MENU_RIVALS = RIVAL_COUNT;
+/** 메뉴 배경에서 전조등이 노면에 떨구는 빛(레이스는 320): 낮은 카메라 바로 앞이라 세면 빛 웅덩이가 하얗게 뜬다. */
+const MENU_HEADLIGHT = 130;
 
 const ASSIST_LEVELS: { label: string; assists: Assists }[] = [
   { label: '주행 보조: 전체', assists: FULL_ASSISTS },
@@ -192,12 +197,21 @@ export class Game {
   private readonly raceSeed: number;
   private laps: number;
   private rivalCount: number;
-  /** menu: 메뉴 뒤 배경(차 주위를 도는 카메라, 레이스 정지), race: 주행. */
+  /** menu: 메뉴 뒤 배경(화면별로 연출된 구도의 카메라, 레이스 정지), race: 주행. */
   private mode: 'menu' | 'race' = 'race';
   private paused = false;
-  private orbit = 0;
   /** 메뉴가 지금 보여 주는 화면(배경 카메라 구도를 고르는 데 쓴다). */
   private menuStage: MenuScreen = 'title';
+  /** 메뉴 배경 카메라: 화면별 구도·전환·숨쉬기(menuStage.ts). */
+  private readonly stage = new MenuStage('title');
+  /** 그리드에서 카메라가 설 수 있는 쪽(벽까지 더 먼 쪽)과 거리. */
+  private stageRoom: StageRoom = { side: 1, reach: STAGE.maxRadius };
+  /** 메뉴 배경을 아직 한 프레임도 그리지 않았다: 이때 정해진 화면은 전환 없이 그 구도에서 시작한다. */
+  private stageFresh = true;
+  /** 메뉴 배경에서 반사에 비칠 AI 차(카메라 자리에 서 있어 숨긴 차는 뺀다). */
+  private readonly stageProbeCars: ProbeCar[] = [];
+  /** 레이스 설정의 시간대·날씨 미리보기: 빠르게 넘기면 마지막 값만 적용한다. */
+  private readonly preview = new Settled<{ time: TimeOfDay; weather: Weather }>(STAGE.previewDelay);
   private paint?: number;
   /** 플레이어가 완주했을 때(결과표가 뜬 뒤) 한 번 부른다. */
   onRaceFinished?: (r: RaceSummary) => void;
@@ -401,15 +415,15 @@ export class Game {
     this.flash(`${spec.brand} ${spec.model}`);
   }
 
-  /** 그리드에 줄 세우고 신호등부터 다시 시작한다. */
-  private startRace(): void {
-    const total = 1 + this.rivalCount;
+  /** 그리드에 줄 세우고 신호등부터 다시 시작한다. rivalCount = AI 상대 수(메뉴 배경은 늘 가득 찬 그리드). */
+  private startRace(rivalCount = this.rivalCount): void {
+    const total = 1 + rivalCount;
     const slots = gridSlots(total, this.def.startS, this.track.length);
     const mine = Math.min(PLAYER_GRID, total - 1);
     const v = this.vehicle;
     v.placeAt(this.track, slots[mine]!.s, slots[mine]!.lateral);
     v.nitro = 1;
-    this.rivals.spawn(rivalSpecs(CARS[this.carIndex]!, this.rivalCount, this.raceSeed), slots.filter((_, i) => i !== mine), this.raceSeed, this.conditions.grip, this.devModel);
+    this.rivals.spawn(rivalSpecs(CARS[this.carIndex]!, rivalCount, this.raceSeed), slots.filter((_, i) => i !== mine), this.raceSeed, this.conditions.grip, this.devModel);
     this.allVehicles.length = 0;
     this.allVehicles.push(v, ...this.rivals.list.map((r) => r.vehicle));
     this.probeCars = this.rivals.list.map((r) => ({
@@ -430,7 +444,7 @@ export class Game {
     this.markers.length = 0;
     this.markers.push({ x: 0, z: 0, yaw: 0, kind: 'player' });
     if (this.autopilot) this.autoDriver = new AiDriver(this.track, this.line, v, { pace: 0.97, seed: 99, gripScale: this.conditions.grip });
-    for (let i = 0; i < this.rivalCount; i++) this.markers.push({ x: 0, z: 0, yaw: 0, kind: 'rival' });
+    for (let i = 0; i < rivalCount; i++) this.markers.push({ x: 0, z: 0, yaw: 0, kind: 'rival' });
     this.drift.total = 0;
     this.resetJuice();
     this.sectorColors.fill(null);
@@ -746,7 +760,7 @@ export class Game {
     this.engineVoice = new EngineVoice(this.audio, CARS[this.carIndex]!);
   }
 
-  /** 메뉴 화면 뒤 배경으로: 레이스를 멈추고 HUD를 숨기고 카메라가 차 주위를 돈다. */
+  /** 메뉴 화면 뒤 배경으로: 레이스를 멈추고 HUD를 숨기고, 출발 그리드에 선 차를 화면별 구도로 비춘다. */
   showMenu(): void {
     this.mode = 'menu';
     this.paused = false;
@@ -755,9 +769,13 @@ export class Game {
     this.hud.setCinema(false);
     this.cinema.clear();
     this.hint.setVisible(false);
+    this.preview.cancel();
+    // 직전 레이스가 어디서 끝났든(상대가 몇 대였든) 가득 찬 출발 그리드로 되돌린다.
+    if (this.session.phase !== 'countdown' || this.rivals.list.length !== MENU_RIVALS) this.startRace(MENU_RIVALS);
+    this.setStage(true);
   }
 
-  /** 차고 미리보기: 고른 차·색으로 바꿔 보여 준다(메뉴 상태 유지). */
+  /** 차고 미리보기: 고른 차·색으로 바꿔 보여 준다(메뉴 상태 유지, 구도는 그대로). */
   previewCar(carId: string, paint?: number): void {
     const i = CARS.findIndex((c) => c.id === carId);
     if (i < 0) return;
@@ -765,12 +783,30 @@ export class Game {
     this.carIndex = i;
     this.paint = paint;
     this.spawnCar(CARS[i]!);
-    this.startRace();
+    this.startRace(MENU_RIVALS);
+    this.setStage(false);
   }
 
-  /** 메뉴 화면이 바뀌었다: 배경 카메라 구도를 그 화면에 맞춘다. */
+  /**
+   * 메뉴 배경 무대를 지금 그리드에 맞춘다: 카메라가 설 쪽(벽까지 더 먼 쪽)과 차 치수.
+   * snap이면 전환 없이 지금 화면의 구도에서 시작한다(메뉴에 막 들어왔을 때).
+   */
+  private setStage(snap: boolean): void {
+    const v = this.vehicle;
+    const t = this.track;
+    const i = ((Math.round(v.q.s / t.spacing) % t.count) + t.count) % t.count;
+    this.stageRoom = openSide(v.q.lateral, t.wallLeft[i]!, t.wallRight[i]!);
+    this.stage.setRoom(this.stageRoom);
+    this.stage.setCar(stageCar(CARS[this.carIndex]!), snap);
+    if (!snap) return;
+    this.stage.snap();
+    this.stageFresh = true;
+  }
+
+  /** 메뉴 화면이 바뀌었다: 배경 카메라 구도를 그 화면에 맞춘다(일시정지·결과는 레이스 장면 위라 해당 없음). */
   setMenuStage(screen: MenuScreen): void {
     this.menuStage = screen;
+    if (isStageScreen(screen)) this.stage.setScreen(screen, this.stageFresh);
   }
 
   /** 메뉴가 지금 보여 주는 화면. */
@@ -778,8 +814,19 @@ export class Game {
     return this.menuStage;
   }
 
-  /** 레이스 설정 화면의 실시간 미리보기: 시간대·날씨를 배경 장면에 바로 적용한다. */
+  /**
+   * 레이스 설정 화면의 실시간 미리보기: 시간대·날씨를 배경 장면에 적용한다.
+   * 반사맵 굽기·하늘 받기로 무거우므로, 값을 빠르게 넘기면 마지막 값만 잠깐(STAGE.previewDelay) 뒤 한 번 적용한다.
+   */
   previewConditions(timeOfDay: TimeOfDay, weather: Weather): void {
+    if (this.mode !== 'menu') this.setConditions(timeOfDay, weather);
+    else if (timeOfDay === this.time && weather === this.weather) this.preview.cancel();
+    else this.preview.push({ time: timeOfDay, weather });
+  }
+
+  /** 시간대·날씨를 지금 바로 바꾼다(기다리던 미리보기는 버린다). 같은 값이면 아무것도 하지 않는다. */
+  private setConditions(timeOfDay: TimeOfDay, weather: Weather): void {
+    this.preview.cancel();
     if (timeOfDay === this.time && weather === this.weather) return;
     this.time = timeOfDay;
     this.weather = weather;
@@ -791,11 +838,7 @@ export class Game {
     this.laps = setup.laps;
     this.rivalCount = setup.opponents;
     this.hudState.totalLaps = setup.laps;
-    if (setup.timeOfDay !== this.time || setup.weather !== this.weather) {
-      this.time = setup.timeOfDay;
-      this.weather = setup.weather;
-      this.applyConditions(false);
-    }
+    this.setConditions(setup.timeOfDay, setup.weather);
     const i = CARS.findIndex((c) => c.id === setup.carId);
     if (i >= 0 && (i !== this.carIndex || setup.paint !== this.paint)) {
       this.carIndex = i;
@@ -834,28 +877,72 @@ export class Game {
     if (p) this.hint.setVisible(false);
   }
 
-  /** 메뉴 배경: 물리는 멈추고 차 주위를 천천히 도는 카메라로 그린다. */
+  /** 메뉴 배경: 물리는 멈추고, 지금 메뉴 화면의 구도(menuStage.ts)로 출발 그리드의 차를 비춘다. */
   private menuFrame(dt: number): void {
-    this.orbit += dt * 0.18;
+    const next = this.preview.update(dt);
+    if (next) this.setConditions(next.time, next.weather);
     const root = this.carView.model.root;
     const cam = this.camera;
-    const r = 6.2;
-    cam.position.set(root.position.x + Math.sin(this.orbit) * r, root.position.y + 1.35, root.position.z + Math.cos(this.orbit) * r);
-    cam.lookAt(root.position.x, root.position.y + 0.55, root.position.z);
-    cam.fov = 42;
+    const car = this.showCar;
+    car.x = root.position.x;
+    car.y = root.position.y;
+    car.z = root.position.z;
+    car.yaw = this.vehicle.yaw;
+    const p = stageToWorld(this.stage.update(dt, cam.aspect), this.stage.stageCar, car, this.camPose);
+    this.stageFresh = false;
+    cam.position.set(p.position.x, p.position.y, p.position.z);
+    cam.lookAt(p.look.x, p.look.y, p.look.z);
+    cam.fov = p.fov;
     cam.updateProjectionMatrix();
     cam.updateMatrixWorld();
-    this.carView.headlights = this.conditions.headlights ? 1 : 0;
+    const lights = this.conditions.headlights ? 1 : 0;
+    this.carView.headlights = lights;
     this.carView.update(this.vehicle, this.prev, 1);
-    this.rivals.updateViews(1, this.conditions.headlights ? 1 : 0, cam.position);
+    this.rivals.updateViews(1, lights, cam.position);
+    this.hideStageRivals(car);
     this.env.update(dt, root.position, cam);
     this.lampLights.update(root.position.x, root.position.z, this.conditions.streetLights);
     this.precipitation.update(dt, cam, root.position.y, root.position.x, root.position.z);
+    // 전조등 불빛도 그리드의 차를 따라온다(직전 레이스가 끝난 자리에 남지 않게).
+    this.headRig.position.copy(root.position);
+    this.headRig.quaternion.copy(root.quaternion);
+    for (const l of this.headLights) l.intensity = lights ? MENU_HEADLIGHT : 0;
+    // 레이스에서 남은 효과를 걷는다: 공중에 멈춘 연기·물보라는 흘려보내고, 바람 줄무늬·슬립스트림 터널은 끈다.
+    this.fx.settle(dt);
+    this.air.update(dt, cam, 0);
+    this.updateSlipFx(dt);
+    // 속도 효과도 끈다(화면 전환 때 카메라가 빠르게 돌아도 번지지 않게).
     const fx = this.pipeline.speed;
     if (fx) fx.strength = fx.aberration = fx.lines = 0;
+    const blur = this.pipeline.motionBlur;
+    if (blur) blur.strength = 0;
+    this.pipeline.finish.speedVignette = 0;
+    this.pipeline.finish.speedDesaturate = 0;
+    this.pipeline.finish.setFlash(0, 0, 0);
     this.applyCarEnvironment();
     this.pipeline.render(dt);
-    this.updateProbe();
+    this.updateProbe(this.stageProbeCars);
+  }
+
+  /**
+   * 메뉴 배경: 카메라가 다니는 자리(열린 쪽 옆줄의 바로 앞뒤 칸)와 구도 가장자리에 걸리는 자리(같은 줄 바로 뒤)에 선 AI 차를 숨긴다.
+   * 앞쪽 그리드는 남아 뒤에서 보는 숏의 배경이 된다(규칙은 menuStage.ts inCameraZone).
+   * 실사 모델이 도착하면 차 뿌리가 바뀌므로 매 프레임 맞춘다. 레이스를 시작하면 AI 차를 새로 세우므로 되돌릴 것은 없다.
+   */
+  private hideStageRivals(car: CarPose): void {
+    const fx = Math.sin(car.yaw);
+    const fz = Math.cos(car.yaw);
+    const shown = this.stageProbeCars;
+    shown.length = 0;
+    const list = this.rivals.list;
+    for (let i = 0; i < list.length; i++) {
+      const at = list[i]!.view.model.root;
+      const dx = at.position.x - car.x;
+      const dz = at.position.z - car.z;
+      // 왼쪽 = (fz, −fx)
+      at.visible = !inCameraZone(this.stageRoom, dx * fx + dz * fz, dx * fz - dz * fx);
+      if (at.visible) shown.push(this.probeCars[i]!);
+    }
   }
 
   /** 새로 온 차 모델의 셰이더(가려 둔 가까운 버전 포함)를 미리 컴파일한다: 처음 보일 때 멈칫하지 않게. */
@@ -873,11 +960,11 @@ export class Game {
   }
 
   /** 본 렌더 뒤: 반사 프로브 면 갱신(다음 프레임 차 반사에 쓰인다). 그리기 수는 이번 프레임 통계에 잡힌다. */
-  private updateProbe(): void {
+  private updateProbe(cars: readonly ProbeCar[] = this.probeCars): void {
     this.probe.update(this.carView.model.root.position, {
       s: this.vehicle.q.s,
       sunDir: this.env.sunDir,
-      cars: this.probeCars,
+      cars,
       carLights: this.conditions.headlights ? 1 : 0,
     });
   }
