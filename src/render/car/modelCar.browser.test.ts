@@ -28,6 +28,15 @@ function materialsOf(model: CarModel): MeshPhysicalMaterial[] {
   return [...seen] as MeshPhysicalMaterial[];
 }
 
+/** 지금 그려지는 메시 수(= 한 패스의 그리기 횟수). */
+function drawn(root: Object3D): number {
+  let n = 0;
+  root.traverseVisible((o) => {
+    if ((o as Mesh).isMesh) n++;
+  });
+  return n;
+}
+
 /** 접지 그림자를 뺀 차 전체의 바닥 높이. */
 function bottom(model: CarModel): number {
   model.root.updateMatrixWorld(true);
@@ -110,6 +119,28 @@ describe('loadModelCar(실린 차 모델 12종)', () => {
       // 차체 겉판은 어느 차든 삼각형 1만 개가 넘는다.
       expect(triangles, '고른 색으로 칠해진 삼각형 수').toBeGreaterThan(10_000);
       model.dispose();
+    },
+    60_000,
+  );
+
+  // 차 한 대가 한 패스에 그리는 횟수 상한. 같은 재질끼리 합치지 않은 부품이 생기면(잘게 쪼개진 캘리퍼가 수백 조각) 여기서 걸린다.
+  // 화면 전체 예산은 e2e/conditions.spec.ts(출발선, 차 8대, 650회): 차 한 대가 그림자·깊이 패스까지 여러 번 그려진다.
+  const DRAWS = { player: 64, near: 44, lite: 32 };
+  it.each(ids)(
+    '%s: 부품을 같은 재질끼리 합쳐 그리기 횟수가 상한 안이다(플레이어·AI 가까운·AI 가벼운)',
+    async (id) => {
+      const car = specOf(id);
+      const fit = CAR_MODEL_FITS[id]!;
+      const player = await loadModelCar(car, fit);
+      expect(drawn(player.root), '플레이어 차').toBeLessThanOrEqual(DRAWS.player);
+      // 바퀴마다: 구르는 묶음·조향만 따라가는 묶음(캘리퍼) 모두 재질 수만큼만
+      for (const steer of pivots(player)) expect(drawn(steer), '바퀴 하나').toBeLessThanOrEqual(10);
+      const ai = createAiCar(await loadCarTemplate(car, fit), car, 0xffffff);
+      expect(drawn(ai.root), 'AI 가벼운 버전').toBeLessThanOrEqual(DRAWS.lite);
+      ai.setNear(true);
+      expect(drawn(ai.root), 'AI 가까운 버전').toBeLessThanOrEqual(DRAWS.near);
+      player.dispose();
+      ai.dispose();
     },
     60_000,
   );

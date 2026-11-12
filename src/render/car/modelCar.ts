@@ -382,6 +382,8 @@ interface Rig {
   holder: Group;
   pivots: Group[];
   spinners: Group[];
+  /** 조향 피벗 아래, 구르지 않는 부품(캘리퍼) 묶음. */
+  stills: Group[];
   placements: WheelPlacement[];
   baseY: number[];
   zFront: number;
@@ -425,9 +427,11 @@ async function loadRig(car: CarSpec, fit: ModelFit): Promise<Rig> {
   body.add(holder);
   body.updateMatrixWorld(true);
 
-  // 바퀴: 차체(롤·피치) 밖에 조향 피벗(y) → 그 안에 회전 피벗(x). 캘리퍼는 돌지 않게 조향 피벗에 바로 붙인다.
+  // 바퀴: 차체(롤·피치) 밖에 조향 피벗(y) → 그 안에 회전 피벗(x). 캘리퍼는 돌지 않게 조향 피벗 아래 따로 묶는다
+  // (모델에 따라 캘리퍼가 수백 조각이라, 구르는 부품처럼 묶음째 같은 재질끼리 합칠 수 있어야 한다).
   const pivots: Group[] = [];
   const spinners: Group[] = [];
+  const stills: Group[] = [];
   const placements: WheelPlacement[] = [];
   root.updateMatrixWorld(true);
   ordered.forEach((w, i) => {
@@ -436,16 +440,18 @@ async function loadRig(car: CarSpec, fit: ModelFit): Promise<Rig> {
     steer.position.copy(c);
     root.add(steer);
     const spin = new Group();
-    steer.add(spin);
+    const still = new Group();
+    steer.add(spin, still);
     root.updateMatrixWorld(true);
     for (const part of w.spin) spin.attach(part);
-    for (const part of w.fixed) steer.attach(part);
+    for (const part of w.fixed) still.attach(part);
     pivots.push(steer);
     spinners.push(spin);
+    stills.push(still);
     const size = groupSize(w.spin);
     placements.push({ x: c.x, y: c.y, z: c.z, radius: Math.max(size.y, size.z) / 2, width: size.x, front: i < 2 });
   });
-  return { root, body, holder, pivots, spinners, placements, baseY: pivots.map((p) => p.position.y), zFront: f.zFront, zRear: f.zRear, scale: t.scale };
+  return { root, body, holder, pivots, spinners, stills, placements, baseY: pivots.map((p) => p.position.y), zFront: f.zFront, zRear: f.zRear, scale: t.scale };
 }
 
 export function kindRules(fit: ModelFit): KindRules {
@@ -554,9 +560,9 @@ export async function loadModelCar(car: CarSpec, fit: ModelFit, paint?: number):
   const rig = await loadRig(car, fit);
   const { root, body, holder, pivots, spinners, placements, baseY } = rig;
   const { kinds, lamp } = tuneModel(root, fit, rig, paint !== undefined ? new Color(paint) : undefined);
-  // 차체(바퀴 뺀 나머지)와 바퀴마다 같은 재질끼리 합쳐 그리기 횟수를 줄인다.
+  // 차체(바퀴 뺀 나머지)와 바퀴마다(구르는 묶음·캘리퍼 묶음 따로) 같은 재질끼리 합쳐 그리기 횟수를 줄인다.
   mergeByMaterial(holder);
-  for (const p of spinners) mergeByMaterial(p);
+  for (const p of [...spinners, ...rig.stills]) mergeByMaterial(p);
   bakeLamps(root, kinds, (rig.zFront + rig.zRear) / 2);
   bakeWheels(spinners, placements, kinds);
   const materials = new Set<Material>();
