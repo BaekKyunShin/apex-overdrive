@@ -58,6 +58,7 @@ import { ControlsHint } from '../ui/hud/ControlsHint';
 import { formatLapTime } from '../ui/hud/format';
 import { Hud, type HudState, type MinimapMarker, type ResultRow, type SectorColor, type StandingRow } from '../ui/hud/Hud';
 import { DebugOverlay, type ResolutionInfo } from './DebugOverlay';
+import { devKeysActive } from './devKeys';
 import { DriveAssist } from './driveAssist';
 import { FixedStepper } from './fixedStep';
 import type { LaunchParams } from './launchParams';
@@ -736,6 +737,8 @@ export class Game {
     if (kb.wasPressed('camera')) {
       this.cameraMode = this.cameraMode === 'chase' ? 'far' : this.cameraMode === 'far' ? 'hood' : 'chase';
     }
+    // 개발 키([ ] 차 변경 · T 주행 보조): 개발 서버에서 달리는 중에만(devKeys.ts).
+    if (!this.devKeys) return;
     const delta = (kb.wasPressed('devCarNext') ? 1 : 0) - (kb.wasPressed('devCarPrev') ? 1 : 0);
     if (delta !== 0) {
       this.carIndex = (this.carIndex + delta + CARS.length) % CARS.length;
@@ -746,6 +749,12 @@ export class Game {
     }
   }
 
+  /** 개발 키를 지금 받는지: 개발 서버에서, 달리는 중(카운트다운·경주)에만. 일시정지·메뉴·결승 뒤에는 무시한다. */
+  private get devKeys(): boolean {
+    return devKeysActive({ dev: import.meta.env.DEV, mode: this.mode, paused: this.paused, phase: this.show.phase });
+  }
+
+  /** 개발 키 1~3 시간대 · 4~7 날씨. */
   private onConditionKey(code: string): void {
     const t = TIME_KEYS[code];
     const w = WEATHER_KEYS[code];
@@ -994,21 +1003,24 @@ export class Game {
   start(): void {
     // 개발 서버에서만: 확인 스크립트가 장면을 꾸밀 수 있게(배포 빌드에서는 빠진다).
     if (import.meta.env.DEV) (window as unknown as { __apexGame?: Game }).__apexGame = this;
+    // 개발 키(개발 서버에서만 듣는다): F4 튜닝 패널, 1~7 시간대·날씨. [ ]·T는 handleKeys에서.
     if (import.meta.env.DEV) {
       window.addEventListener('keydown', (e) => {
-        if (e.code !== 'F4') return;
+        if (e.repeat) return;
+        if (e.code !== 'F4') {
+          if (this.devKeys) this.onConditionKey(e.code);
+          return;
+        }
         e.preventDefault();
         if (this.closeTuning) {
+          // 열어 둔 패널은 언제든 닫을 수 있다.
           this.closeTuning();
           this.closeTuning = undefined;
-        } else {
+        } else if (this.devKeys) {
           void openTuningPanel({ params: () => this.vehicle.params, steering: DEFAULT_STEERING, chase: this.chaseConfig }).then((close) => (this.closeTuning = close));
         }
       });
     }
-    window.addEventListener('keydown', (e) => {
-      if (this.mode === 'race') this.onConditionKey(e.code);
-    });
     const unlock = (): void => this.enableAudio();
     window.addEventListener('keydown', unlock);
     window.addEventListener('pointerdown', unlock);
