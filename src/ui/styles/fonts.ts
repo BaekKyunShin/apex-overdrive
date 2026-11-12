@@ -2,3 +2,8 @@ import '@fontsource-variable/saira/standard.css';
 import '@fontsource-variable/saira/standard-italic.css';
 import '@fontsource-variable/archivo/wdth.css';
 import 'pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css';
+import 'wanted-sans/fonts/webfonts/variable/split/WantedSansVariable.css';
+import '@fontsource-variable/zalando-sans-semiexpanded/wght.css';
+import '@fontsource/barlow-semi-condensed/500.css';
+import '@fontsource/barlow-semi-condensed/600.css';
+import '@fontsource/barlow-semi-condensed/700.css';

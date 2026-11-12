@@ -20,12 +20,18 @@
   --gain: #2fe07a; /* 개인 향상(숫자에만) */
   --caution: #ffd23f; /* 주의·느려짐(숫자에만) */
 
-  /* 글자: 라틴·숫자는 Archivo, 한글은 Pretendard로 자동 대체. 기울임 금지. */
-  --font-ui: 'Archivo Variable', 'Pretendard Variable', system-ui, sans-serif;
-  --font-wide: var(--font-ui); /* + font-stretch 125%, 무게 700~800 → .k-wide */
-  --font-num: var(--font-ui); /* + font-stretch 88%, tabular-nums → .k-num */
-  --stretch-wide: 125%;
-  --stretch-num: 88%;
+  /*
+   * 글자 — 세 가지 역할. 기울임 금지.
+   * ui  : Wanted Sans(한글·라틴 본문·UI 전부. 기하학적이고 또렷한 고딕)
+   * wide: Zalando Sans SemiExpanded(라틴 로고·차 모델명·큰 순위. 넓고 낮은 자동차 브랜드 글자) → .k-wide
+   * num : Barlow Semi Condensed(랩 타임·속도·수치. 번호판·계기판 계열의 좁은 숫자, 폭 고정) → .k-num
+   */
+  --font-ui: 'Wanted Sans Variable', system-ui, sans-serif;
+  --font-wide: 'Zalando Sans SemiExpanded Variable', var(--font-ui);
+  --font-num: 'Barlow Semi Condensed', var(--font-ui);
+  /* 예전(Archivo 한 벌을 폭만 바꿔 쓰던 때)의 폭 값. 지금은 글꼴이 따로라 100%. */
+  --stretch-wide: 100%;
+  --stretch-num: 100%;
 
   /* 글자 크기 단계(작은 화면에서도 최소 12px, 단계 차이는 남긴다) */
   --fs-12: max(12px, calc(12 * var(--u)));

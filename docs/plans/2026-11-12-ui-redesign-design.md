@@ -40,13 +40,18 @@
 
 ### 글자
 
-- **Pretendard Variable** — 한글·본문·UI 전부. 곧게(기울임 금지). 무게 400/500/600/700/800.
-- **Archivo Variable**(`@fontsource-variable/archivo/wdth.css`, 폭 62~125) — 라틴 제목·숫자.
-  - `--font-wide`: Archivo, `font-stretch: 125%`, 무게 700~800, 자간 0~0.02em — 로고·차 모델명·큰 숫자 순위.
-  - `--font-num`: Archivo, `font-stretch: 88%`, 무게 500~600, `font-variant-numeric: tabular-nums` — 랩 타임·수치.
-- 스택: `--font-ui: 'Archivo Variable', 'Pretendard Variable', system-ui, sans-serif`(라틴은 Archivo, 한글은 Pretendard로 자동 대체).
+> 2026-11-12 변경: 사용자 피드백 "글꼴이 투박하다" → 12가지 조합을 실제 화면 문구로 비교해 아래 세 벌로 확정(Archivo Expanded 800 + Pretendard는 폐기).
+
+| 역할 | 글꼴 | 쓰임 |
+|---|---|---|
+| `--font-ui` | **Wanted Sans Variable**(`wanted-sans`) | 한글·라틴 본문·UI 전부. 무게 400/500/600/700 |
+| `--font-wide` (`.k-wide`) | **Zalando Sans SemiExpanded Variable** | 라틴 로고·차 모델명·큰 순위. 무게 600~700, 자간 0 |
+| `--font-num` (`.k-num`) | **Barlow Semi Condensed**(500/600/700) | 랩 타임·속도·수치. 번호판·계기판 계열의 좁은 숫자, `tabular-nums` |
+
+- 넓은 제목 글자 × 좁은 숫자의 대비가 이 게임의 글자 인상이다(모터스포츠 중계 그래픽의 문법).
+- 화면 제목·목록의 한글은 700까지만(800 이상은 투박해 보인다).
 - 크기 단계(`--u` 단위, 1920×1080에서 1u = 1px): 12 · 14 · 16 · 20 · 28 · 40 · 64 · 112. 본문 최소 실제 12px 보장(`max(12px, …)`).
-- 금지: `font-style: italic`, `skew`, 전부 대문자 라벨 남발(라틴 고유명·단위만 대문자 허용), 자간 0.2em 이상.
+- 금지: `font-style: italic`, `skew`, 전부 대문자 라벨 남발(라틴 고유명·단위만 대문자 허용), 자간 0.2em 이상. 키캡 글자는 `--font-ui`(좁은 숫자 글꼴의 Q는 0처럼 보인다).
 
 ### 간격·모양
 
