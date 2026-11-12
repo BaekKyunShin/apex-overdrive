@@ -63,6 +63,7 @@ import { DriveAssist } from './driveAssist';
 import { FixedStepper } from './fixedStep';
 import type { LaunchParams } from './launchParams';
 import { MenuStage, STAGE, Settled, inCameraZone, isStageScreen, openSide, stageCar, stageToWorld, type StageRoom } from './menuStage';
+import { raceInfo } from './raceInfo';
 import { Rivals, rivalSpecs } from './Rivals';
 import { ShiftKick } from './shiftKick';
 import { Showtime, cooldownPedals, hintVisible, showOptionsFor, type ShowEvent } from './showtime';
@@ -835,9 +836,9 @@ export class Game {
     if (isStageScreen(screen)) this.stage.setScreen(screen, this.stageFresh);
   }
 
-  /** 진행 중인 레이스 요약(일시정지 화면용). 레이스 중이 아니면 없음. */
+  /** 진행 중인 레이스 요약(일시정지 화면용): 순위·랩·이번 레이스 최고 랩. 레이스 중이 아니면 없음. */
   raceSnapshot(): RaceInfo | undefined {
-    return undefined;
+    return raceInfo({ mode: this.mode, session: this.session });
   }
 
   /** 메뉴가 지금 보여 주는 화면. */
