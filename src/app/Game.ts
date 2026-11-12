@@ -313,6 +313,7 @@ export class Game {
     this.slipFx = new SlipstreamFx(this.scene, 160);
     const found = CARS.findIndex((c) => c.id === params.car);
     this.carIndex = found >= 0 ? found : CARS.findIndex((c) => c.id === 'porsche-911-gt3-rs');
+    this.paint = params.paint;
     this.time = params.timeOfDay ?? 'sunset';
     this.weather = params.weather ?? 'clear';
 

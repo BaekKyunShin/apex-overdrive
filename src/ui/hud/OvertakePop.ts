@@ -17,7 +17,7 @@ export class OvertakePop {
     this.root = h('div', 'hud-ot', badge);
     this.root.hidden = true;
     this.root.setAttribute('aria-hidden', 'true');
-    this.tag = h('span', 'hud-ot__tag', this.root);
+    this.tag = h('span', 'hud-ot__tag hud-wide', this.root);
     this.name = h('span', 'hud-ot__name', this.root);
   }
 

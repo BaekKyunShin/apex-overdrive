@@ -1,3 +1,4 @@
+import '../kit/tokens.css';
 import './controls.css';
 import { h } from './dom';
 
@@ -31,7 +32,7 @@ export const EXTRA_HINTS: readonly KeyHint[] = [
 /** 일시정지 화면 전체 목록(주행 안내의 H 대신 EXTRA_HINTS의 H). */
 export const PAUSE_HINTS: readonly KeyHint[] = [...DRIVE_HINTS.filter((k) => k.keys[0] !== 'H'), ...EXTRA_HINTS];
 
-/** 반투명 키캡 + 짧은 설명 묶음을 parent에 붙인다(HUD·일시정지 화면 공용). */
+/** 키캡(메뉴 조작 안내 줄의 .k-key와 같은 모양) + 짧은 설명 묶음을 parent에 붙인다. */
 export function keycaps(parent: HTMLElement, hints: readonly KeyHint[], cls = ''): HTMLElement {
   const row = h('div', `keys ${cls}`.trim(), parent);
   for (const hint of hints) {
@@ -42,7 +43,7 @@ export function keycaps(parent: HTMLElement, hints: readonly KeyHint[], cls = ''
   return row;
 }
 
-/** 주행 조작 안내: 아래 가운데 반투명 키캡 한 줄. 보일지는 Game이 정한다(첫 레이스·H). */
+/** 주행 조작 안내: 아래 가운데 흑연 판 위 키캡 한 줄(좁은 화면에서는 두 줄). 보일지는 Game이 정한다(첫 레이스·H). */
 export class ControlsHint {
   private readonly root: HTMLElement;
   private shown = false;

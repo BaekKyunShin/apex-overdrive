@@ -1,8 +1,8 @@
 import { h } from './dom';
 
 /**
- * HUD 출발 신호등: 위 가운데 작은 알약(빨간 점 5개). 3D 갠트리 신호등이 화면에 잘 보이면 흐리게 숨겨
- * 진짜 신호등에 시선이 가게 한다. 모두 꺼지면(출발) "GO"를 잠깐 띄운다.
+ * HUD 출발 신호등: 위 가운데 작은 판(빨간 등 5개). 3D 갠트리 신호등이 화면에 잘 보이면 흐리게 숨겨
+ * 진짜 신호등에 시선이 가게 한다. 모두 꺼지면(출발) 초록 판 "GO"를 잠깐 띄운다.
  */
 export class StartLights {
   private readonly root: HTMLElement;
@@ -13,11 +13,11 @@ export class StartLights {
   private subtle = false;
 
   constructor(parent: HTMLElement) {
-    this.root = h('div', 'hud-lights hud-glass', parent);
+    this.root = h('div', 'hud-lights hud-panel', parent);
     this.root.setAttribute('role', 'img');
     for (let i = 0; i < 5; i++) this.lamps.push(h('span', 'hud-lights__lamp', this.root));
     this.root.hidden = true;
-    this.go = h('div', 'hud-lights__go hud-num', parent, 'GO');
+    this.go = h('div', 'hud-lights__go hud-wide', parent, 'GO');
     this.go.hidden = true;
   }
 

@@ -22,10 +22,14 @@ interface RowView {
 
 /** 줄이 미끄러지는 시간(ms). */
 const SLIDE_MS = 420;
+/** 내 줄 번쩍임: 오르면 초록(--gain), 내리면 빨강(--redline)에서 흰 판(--paper)으로. */
+const FLASH_UP = '#2fe07a';
+const FLASH_DOWN = '#ff3b30';
+const PLATE = '#f4f5f1';
 
 /**
- * 왼쪽 순위표(선두와의 시간 차) + 이번 랩 섹터 색(보라 = 전체 최고, 초록 = 내 최고, 노랑 = 느림).
- * 순위가 바뀌면 줄 요소를 그대로 옮기며 미끄러지게 하고(FLIP), 내 줄이 오르면 초록·내리면 빨강으로 번쩍인다.
+ * 타이밍 타워 아랫부분: 이번 랩 섹터 색(보라 = 전체 최고, 초록 = 내 최고, 노랑 = 느림) + 순위표(선두와의 시간 차). 내 줄은 흰 판.
+ * 순위가 바뀌면 줄 요소를 그대로 옮기며 미끄러지게 하고(FLIP), 내 줄이 오르면 초록·내리면 빨강으로 번쩍였다가 흰 판으로 돌아온다.
  */
 export class Standings {
   private readonly list: HTMLElement;
@@ -35,7 +39,7 @@ export class Standings {
   private shownSectors = '';
 
   constructor(parent: HTMLElement) {
-    const root = h('div', 'hud-stand hud-glass', parent);
+    const root = h('div', 'hud-stand', parent);
     const head = h('div', 'hud-stand__sectors', root);
     for (let i = 0; i < 3; i++) this.sectors.push(h('span', 'hud-stand__sector', head, `S${i + 1}`));
     this.list = h('div', 'hud-stand__list', root);
@@ -104,8 +108,7 @@ export class Standings {
         easing: 'cubic-bezier(.2,.9,.25,1)',
       });
       if (rows[i]!.isPlayer) {
-        const flash = trend === 'up' ? 'rgba(47, 224, 122, 0.6)' : 'rgba(255, 42, 60, 0.75)';
-        el.animate([{ backgroundColor: flash }, { backgroundColor: 'rgba(255, 42, 60, 0.28)' }], { duration: 900, easing: 'ease-out' });
+        el.animate([{ backgroundColor: trend === 'up' ? FLASH_UP : FLASH_DOWN }, { backgroundColor: PLATE }], { duration: 900, easing: 'ease-out' });
       }
     });
   }

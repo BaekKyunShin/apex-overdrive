@@ -57,7 +57,7 @@ export class DriftMeter {
     this.combo = new AttrSlot(root, 'data-combo');
 
     this.body = h('div', 'hud-dm__body', root);
-    const slab = h('div', 'hud-dm__slab hud-slab', this.body);
+    const slab = h('div', 'hud-dm__slab hud-panel', this.body);
     this.flash = h('i', 'hud-dm__flash', slab);
     const head = h('div', 'hud-dm__head', slab);
     this.tag = new TextSlot(h('span', 'hud-dm__tag', head));
@@ -69,7 +69,7 @@ export class DriftMeter {
     fill.setAttribute('style', 'transform:scaleX(1)');
     this.grace = new AttrSlot(fill, 'style');
 
-    this.badge = h('div', 'hud-dm__combo hud-glass', this.body);
+    this.badge = h('div', 'hud-dm__combo hud-panel', this.body);
     const s = svg('svg', { class: 'hud-dm__ring-svg', viewBox: '0 0 100 100' }, this.badge);
     svg('circle', { class: 'hud-dm__ring-track', cx: 50, cy: 50, r: 43 }, s);
     const ring = svg(
@@ -83,7 +83,7 @@ export class DriftMeter {
 
     this.pop = h('div', 'hud-dm__pop', root);
     this.pop.hidden = true;
-    this.popGrade = h('span', 'hud-dm__grade', this.pop);
+    this.popGrade = h('span', 'hud-dm__grade hud-wide', this.pop);
     this.popGain = h('span', 'hud-dm__gain hud-num', this.pop);
   }
 

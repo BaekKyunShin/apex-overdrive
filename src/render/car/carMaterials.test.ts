@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { classifyMaterial, isRubber, lampLevels, type MaterialInfo } from './carMaterials';
+import { classifyMaterial, glassColor, isInvisible, isRubber, lampLevels, type MaterialInfo } from './carMaterials';
 
 const fit = { paint: /paint_material/i, brake: /red_glass|light.*red|tail/i, head: /^$/i };
 const info = (name: string, extra: Partial<MaterialInfo> = {}): MaterialInfo => ({ name, opacity: 1, transmission: 0, hasMap: false, hasMetalnessMap: false, ...extra });
@@ -51,6 +51,34 @@ describe('classifyMaterial(차 재질 종류 고르기)', () => {
     const maxFit = { paint: /carpaint(?!.*trim)/i, brake: fit.brake, head: /light.*clear|headl/i };
     expect(classifyMaterial(info('rM_CarPaint_Max1'), maxFit)).toBe('paint');
     expect(classifyMaterial(info('rM_CarPaint_Trim_CarbonA_Max_002', { hasMap: true }), maxFit)).toBe('carbon');
+  });
+});
+
+describe('glassColor(유리 겉면 색)', () => {
+  const TINT = [0.012, 0.016, 0.02];
+  it('무채색 유리는 밝기와 상관없이 모두 같은 짙은 틴트(흰색·회색 유리를 그대로 두면 창이 뿌옇게 뜬다)', () => {
+    // 검정(대부분의 차) · AMG 흰색 · 812 밝은 회색 · 720S 회색
+    for (const c of [0, 1, 0.8, 0.308, 0.357]) expect(glassColor(c, c, c)).toEqual(TINT);
+    expect(glassColor(0.02, 0.0, 0.01)).toEqual(TINT);
+  });
+
+  it('색 있는 렌즈(주황 방향지시등 등)는 원래 색 그대로', () => {
+    expect(glassColor(1, 0.218, 0)).toEqual([1, 0.218, 0]);
+    expect(glassColor(0.657, 0.252, 0.038)).toEqual([0.657, 0.252, 0.038]);
+  });
+});
+
+describe('isInvisible(만든 사람이 숨겨 둔 재질)', () => {
+  it('알파 0인 재질은 보이지 않는다 → 유리로 치지 않고 메시째 뺀다(AMG 번호판 자리)', () => {
+    expect(isInvisible(info('Material.011', { opacity: 0 }))).toBe(true);
+  });
+
+  it('유리·불투명 재질은 보인다', () => {
+    expect(isInvisible(info('Window', { opacity: 0.25, transmission: 1 }))).toBe(false);
+    expect(isInvisible(info('Glass', { opacity: 0.328 }))).toBe(false);
+    expect(isInvisible(info('M_CarPaint_Max'))).toBe(false);
+    // 투과 유리는 알파가 0이어도 비친다.
+    expect(isInvisible(info('Clear', { opacity: 0, transmission: 1 }))).toBe(false);
   });
 });
 

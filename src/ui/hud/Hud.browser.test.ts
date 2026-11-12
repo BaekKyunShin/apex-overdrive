@@ -138,6 +138,20 @@ describe('Hud tachometer', () => {
     expect(fill()).toBe('1000 1000');
   });
 
+  it('lights the red zone only for the part of the arc past the redline', () => {
+    const red = (): string | null => q('.hud-tach__redfill').getAttribute('stroke-dasharray');
+    hud.update(state({ rpm: 7900 }), [], DT);
+    expect(red()).toBe('0 1000');
+    // 다이얼 끝은 9000rpm: 8500이면 레드존의 절반이 켜진다.
+    hud.update(state({ rpm: 8500 }), [], DT);
+    expect(red()).toBe('500 1000');
+    hud.update(state({ rpm: 12000 }), [], DT);
+    expect(red()).toBe('1000 1000');
+    // 전기차 출력 다이얼에는 레드존이 없다.
+    hud.update(state({ electric: true, idleRpm: 0, redlineRpm: 16000, rpm: 16000 }), [], DT);
+    expect(red()).toBe('0 1000');
+  });
+
   it('switches to a power dial with gear D and no shift lights for electric cars', () => {
     hud.update(state(), [], DT);
     const ice = [...host.querySelectorAll('.hud-tach__label')].map((t) => t.textContent);

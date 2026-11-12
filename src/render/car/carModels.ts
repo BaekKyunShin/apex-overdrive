@@ -32,7 +32,8 @@ export const CAR_MODEL_FITS: Partial<Record<string, ModelFit>> = {
   'porsche-911-gt3-rs': rewardFamily('porsche-911-gt3-rs'),
   'ferrari-812-competizione': rewardFamily('ferrari-812-competizione'),
   'mclaren-720s': rewardFamily('mclaren-720s'),
-  'lamborghini-aventador-svj': rewardFamily('lamborghini-aventador-svj'),
+  // 이 모델만 차체 도장 재질 이름이 RED_PAINT다(다른 차의 RED_PAINT는 색을 바꾸지 않는 강조색이라 계열 규칙에는 넣지 않는다).
+  'lamborghini-aventador-svj': rewardFamily('lamborghini-aventador-svj', { paint: '^red_paint$' }),
   'bugatti-chiron-super-sport': rewardFamily('bugatti-chiron-super-sport'),
 };
 

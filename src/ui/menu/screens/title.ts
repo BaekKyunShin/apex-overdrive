@@ -4,8 +4,8 @@ import { h, svg } from '../../kit/dom';
 import type { ScreenRender } from '../types';
 import { isSelectKey } from './common';
 
-/** Archivo 대문자 높이 ÷ 글자 크기. */
-const CAP = 0.686;
+/** 로고 글꼴(Zalando Sans SemiExpanded)의 대문자 높이 ÷ 글자 크기. */
+const CAP = 0.714;
 
 /**
  * 타이틀: 로고는 왼쪽 아래(차를 가리지 않는다). 에이펙스 라인이 "APEX" 옆 빈자리로 들어와

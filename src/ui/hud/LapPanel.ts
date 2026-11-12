@@ -2,7 +2,7 @@ import { ClassSlot, HiddenSlot, TextSlot, h } from './dom';
 import { deltaSign, formatDelta, formatLapTime } from './format';
 import type { HudState } from './types';
 
-/** 왼쪽 위: 랩 수, 현재 랩 시간, 베스트 대비 차이, BEST·LAST. */
+/** 타이밍 타워 윗부분: 랩 수, 현재 랩 시간, 베스트 대비 차이, BEST·LAST. */
 export class LapPanel {
   private readonly count: TextSlot;
   private readonly total: TextSlot;
@@ -17,7 +17,7 @@ export class LapPanel {
   private readonly behind: ClassSlot;
 
   constructor(parent: HTMLElement) {
-    const root = h('div', 'hud-lap hud-slab', parent);
+    const root = h('div', 'hud-lap', parent);
     const head = h('div', 'hud-lap__head', root);
     h('span', 'hud-k', head, 'LAP');
     this.count = new TextSlot(h('span', 'hud-lap__count hud-num', head));

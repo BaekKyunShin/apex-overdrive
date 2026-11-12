@@ -1,4 +1,6 @@
+import '../kit/tokens.css';
 import './cinema.css';
+import { apexCurve, apexPathD } from '../kit/apexLine';
 import { h } from './dom';
 
 export type TimeOfDayLabel = 'day' | 'sunset' | 'night';
@@ -46,6 +48,29 @@ function icon(name: string): string {
   return `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[name] ?? ''}</svg>`;
 }
 
+/**
+ * 타이틀 카드의 에이펙스 라인(viewBox 0 0 640 56): 이름 아래를 곧게 긋다가(제원 칸 폭 540) 오른쪽 끝에서 코너로 꺾여 내려간다.
+ * 꺾이는 모양은 메뉴 상표(main.ts)와 같은 비율이다.
+ */
+const APEX = { x: 602, y: 9.5 };
+const APEX_SVG = ((): string => {
+  const corner = apexCurve({ x: 520, y: 3 }, APEX, { x: 621.5, y: 52 }, { entry: { x: 1, y: 0.02 }, exit: { x: 0.3, y: 1 }, tension: 0.5, apexTension: 0.2 });
+  return (
+    `<svg class="cine-title__apex" viewBox="0 0 640 56" aria-hidden="true">` +
+    `<path class="cine-title__line" pathLength="1" d="M0 3L${apexPathD(corner).slice(1)}"/>` +
+    `<circle class="cine-title__dot" cx="${APEX.x}" cy="${APEX.y}" r="4.5"/></svg>`
+  );
+})();
+
+/** 제원 한 칸: 이름표 위, 값 아래(값 앞에 작은 그림을 둘 수 있다). */
+function cell(label: string, value: string, art = ''): string {
+  return `<span class="cine-title__cell"><i>${label}</i><b>${art}<span>${value}</span></b></span>`;
+}
+
+function num(v: string | number): string {
+  return `<span class="cine-num">${v}</span>`;
+}
+
 const PLACE_WORD = ['WINNER', '2ND PLACE', '3RD PLACE'];
 const PLACE_CLASS = ['is-gold', 'is-silver', 'is-bronze'];
 const CONFETTI: Record<number, string[]> = {
@@ -79,7 +104,7 @@ export class CinemaOverlay {
     this.bottom = h('div', 'cine__bar cine__bar--bottom', this.root);
     this.title = h('div', 'cine-title', this.root);
     this.skip = h('div', 'cine-skip', this.root);
-    this.skip.innerHTML = '<kbd>ANY KEY</kbd><span>건너뛰기</span>';
+    this.skip.innerHTML = '<kbd>아무 키</kbd><span>건너뛰기</span>';
     this.caption = h('div', 'cine-cap', this.root);
     this.confetti = h('div', 'cine-confetti', this.root);
     this.fade = h('div', 'cine__fade', this.root);
@@ -88,15 +113,17 @@ export class CinemaOverlay {
 
   setTitle(info: TitleInfo): void {
     const [tod, clock] = TIME_TEXT[info.timeOfDay];
+    // 이름(넓은 라틴 글자) → 한글 이름 → 에이펙스 라인 → 제원 칸
     this.title.innerHTML =
-      `<div class="cine-title__kicker"><i></i>STREET CIRCUIT</div>` +
       `<div class="cine-title__name"></div>` +
       `<div class="cine-title__ko"></div>` +
+      APEX_SVG +
       `<div class="cine-title__meta">` +
-      `<span><b>${info.lengthKm.toFixed(1)}</b> KM</span><span><b>${info.laps}</b> LAPS</span><span><b>${info.cars}</b> CARS</span>` +
-      `<span class="cine-title__sep"></span>` +
-      `<span class="cine-title__cond">${icon(info.timeOfDay)}${tod} <b>${clock}</b></span>` +
-      `<span class="cine-title__cond">${icon(info.weather)}${WEATHER_TEXT[info.weather]}</span>` +
+      cell('길이', `${num(info.lengthKm.toFixed(1))} km`) +
+      cell('랩', num(info.laps)) +
+      cell('출전', `${num(info.cars)}대`) +
+      cell('시간대', `${tod} ${num(clock)}`, icon(info.timeOfDay)) +
+      cell('날씨', WEATHER_TEXT[info.weather], icon(info.weather)) +
       `</div>`;
     this.title.querySelector('.cine-title__name')!.textContent = info.name;
     this.title.querySelector('.cine-title__ko')!.textContent = info.nameKo;
@@ -131,11 +158,11 @@ export class CinemaOverlay {
     const podium = position >= 1 && position <= 3;
     this.caption.className = `cine-cap ${podium ? PLACE_CLASS[position - 1] : ''}`;
     this.caption.innerHTML =
-      `<div class="cine-cap__kicker"><i></i>FINISH</div>` +
+      `<div class="cine-cap__kicker">FINISH</div>` +
       `<div class="cine-cap__place"><span class="cine-cap__p">P</span>${position}<span class="cine-cap__of">/${total}</span>` +
       (podium ? `<span class="cine-cap__word">${PLACE_WORD[position - 1]}</span>` : '') +
       `</div>` +
-      `<div class="cine-cap__time"><b>${timeText}</b>${bestText ? `<span>BEST LAP ${bestText}</span>` : ''}</div>`;
+      `<div class="cine-cap__time"><b>${timeText}</b>${bestText ? `<span>BEST LAP ${num(bestText)}</span>` : ''}</div>`;
     // 다음 프레임에 켜야 들어오는 전환이 보인다.
     requestAnimationFrame(() => this.caption.classList.add('is-on'));
   }
