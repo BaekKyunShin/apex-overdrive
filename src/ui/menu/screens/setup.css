@@ -1,29 +1,430 @@
-/* 레이스 설정(기본 모양 — 다음 단계에서 다시 디자인한다). */
-.mn-setup {
-  gap: var(--s-4);
+/*
+ * 레이스 설정 — 화면 왼쪽 38% 안의 한 단. 오른쪽은 장면에 내준다(시간대·날씨를 바꾸면 그 장면이 바로 바뀐다).
+ * 위에서 아래로: 트랙 카드 │ 설정 줄(이름표 · 네 칸 격자 · 거기서 나오는 값) │ 차 · 출발.
+ * 세 덩어리 사이의 간격은 화면 높이에 따라 늘고 줄어, 출발 줄은 언제나 조작 안내 줄 바로 위에 있다.
+ */
+
+/* 가림막: 낮 안개처럼 장면이 하얗게 뜨는 조건에서도 보조 글자가 4.5:1을 넘도록 왼쪽 단만 더 짙게 덮는다. */
+.mn-screen--setup::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    rgba(var(--ink-rgb), 0.7) 0%,
+    rgba(var(--ink-rgb), 0.7) 36%,
+    rgba(var(--ink-rgb), 0.58) 41%,
+    rgba(var(--ink-rgb), 0.2) 47%,
+    rgba(var(--ink-rgb), 0) 52%
+  );
+  animation: k-fade 320ms linear both;
 }
 
-.mn-setup__car {
-  font-size: var(--fs-20);
+.mn-body.mn-setup {
+  /* 상자 크기용 단위: --u와 같지만 작은 창에서도 화면에 그대로 비례한다(--u는 0.75px에서 멈춘다). 글자는 --fs-* 그대로. */
+  --pu: min(0.0521vw, 0.0926vh, 2px);
+  /* 단의 폭: 화면의 38% 안(정렬선부터). 지원 범위보다 좁은 창에서도 무너지지 않게 바닥을 둔다. */
+  --col-w: max(400px, min(calc(604 * var(--u)), calc(38vw - var(--safe-x))));
+  --k-w: max(58px, calc(88 * var(--u))); /* 이름표 단 */
+  --aside-w: max(78px, calc(104 * var(--u))); /* 줄 오른쪽 끝의 수치 */
+  --cell-gap: max(3px, calc(6 * var(--pu)));
+  /* 격자 한 칸: 네 칸 + 이름표 + 오른쪽 수치가 단 안에 들어가는 폭. */
+  --cell-w: min(calc(100 * var(--u)), calc((var(--col-w) - var(--k-w) - var(--aside-w) - 3 * var(--cell-gap)) / 4));
+  --cell-h: max(34px, calc(52 * var(--pu)));
+  --tile-h: max(52px, calc(80 * var(--pu)));
+  --map-h: max(104px, calc(184 * var(--pu)));
+  top: calc(140 * var(--u));
+  bottom: calc(120 * var(--u));
+  width: var(--col-w);
+  justify-content: space-between;
+  gap: max(8px, calc(12 * var(--pu)));
+}
+
+.mn-setup__rule {
+  flex: none;
+  height: 1px;
+  background: var(--hair);
+}
+
+/* 화면에는 숨기고 이름(읽어 주는 글자)에만 남기는 글자. */
+.mn-setup__sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ── 트랙 카드 ────────────────────────────────────────────────────────── */
+.mn-setup__track {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+/* 지도 칸: 이름표 단 + 격자 한 칸(옆으로 긴 트랙은 두 칸). 그래서 이름·수치가 격자의 칸 줄에서 시작한다. */
+.mn-setup__mapbox {
+  flex: none;
+  display: flex;
+  align-items: center;
+  width: calc(var(--k-w) + var(--cols, 1) * (var(--cell-w) + var(--cell-gap)));
+}
+.mn-setup__map {
+  flex: none;
+  height: var(--map-h);
+  width: auto;
+  aspect-ratio: var(--ar, 1);
+  /* 지도 안쪽 여백만큼 당겨 노면의 왼쪽 끝이 화면 정렬선에 닿게 한다. */
+  margin-left: calc(var(--map-h) * -0.05);
+  overflow: visible;
+}
+.mn-setup__bed {
+  fill: none;
+  stroke: rgba(var(--paper-rgb), 0.16);
+  stroke-width: 7;
+  stroke-linejoin: round;
+}
+/* 주행선: 들어올 때(그리고 트랙을 바꿀 때) 한 번 그려진다. */
+.mn-setup__road {
+  fill: none;
+  stroke: var(--paper);
+  stroke-width: 1.8;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: mn-setup-draw 900ms cubic-bezier(0.6, 0, 0.2, 1) 140ms forwards;
+}
+.mn-setup__apex {
+  fill: var(--ink);
+  stroke: var(--paper);
+  stroke-width: 1.2;
+  animation: k-fade 260ms linear 860ms both;
+}
+.mn-setup__startmark {
+  fill: none;
+  stroke: var(--paper);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  animation: k-fade 260ms linear 140ms both;
+}
+.mn-setup__startline {
+  stroke-width: 2.4;
+}
+.mn-setup__arrow {
+  stroke-width: 1.6;
+}
+@keyframes mn-setup-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.mn-setup__trackinfo {
+  display: grid;
+  min-width: 0;
+}
+.mn-setup__trackname {
+  font-size: var(--fs-28);
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+}
+.mn-setup__tracken {
+  margin-top: calc(2 * var(--u));
+  font-size: var(--fs-14);
   font-weight: 600;
+  color: var(--mute);
+}
+.mn-setup__facts {
+  margin-top: max(10px, calc(24 * var(--pu)));
+  flex-wrap: nowrap;
+}
+.mn-setup__facts .k-cell {
+  padding: 0 max(12px, calc(20 * var(--u)));
+}
+.mn-setup__facts .k-cell:first-child {
+  padding-left: 0;
+}
+.mn-setup__facts .k-cell__v {
+  font-family: var(--font-num);
+  font-size: var(--fs-28);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
 }
 
-.mn-setup__best {
-  font-size: var(--fs-20);
-  color: var(--best);
+/* ── 설정 줄: 이름표 │ 네 칸 격자(모든 줄의 칸이 세로로 맞는다) │ 거기서 나오는 값 ── */
+.mn-setup__rows {
+  display: grid;
+  gap: var(--cell-gap);
 }
-.mn-setup__best.is-empty {
-  font-stretch: normal;
+.mn-setup__row {
+  display: grid;
+  grid-template-columns: var(--k-w) auto minmax(0, 1fr);
+  align-items: center;
+}
+.mn-setup__k {
+  font-size: var(--fs-14);
   font-weight: 500;
+  color: var(--mute);
+}
+
+.mn-setup .k-seg {
+  grid-column: 2;
+  justify-self: start;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: var(--cell-w);
+  gap: var(--cell-gap);
+  padding: 0;
+  box-shadow: none;
+}
+.mn-setup .k-seg__opt {
+  min-width: 0;
+  min-height: var(--cell-h);
+  padding: 0;
+  background-color: rgba(var(--paper-rgb), 0.06);
+}
+.mn-setup .k-seg__opt.is-selected {
+  background-color: rgba(var(--paper-rgb), 0.2);
+}
+/* 고른 칸: 오른쪽 위 모서리의 작은 불빛(누름 버튼의 표시등). 판 위에서는 검게. */
+.mn-setup .k-seg__opt::after {
+  content: '';
+  position: absolute;
+  top: max(5px, calc(7 * var(--pu)));
+  right: max(5px, calc(7 * var(--pu)));
+  width: max(4px, calc(5 * var(--pu)));
+  height: max(4px, calc(5 * var(--pu)));
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0;
+  transition: opacity var(--t-plate) linear;
+}
+.mn-setup .k-seg__opt.is-selected::after {
+  opacity: 1;
+}
+/* 판이 받치는 동안에는 바탕을 비운다(판의 흰색이 그대로 보이게). */
+.mn-setup .k-seg__opt.is-focus {
+  background-color: transparent;
+}
+
+/* 시간대·날씨: 아이콘 위, 글자 아래. */
+.mn-setup__cond .k-seg__opt {
+  flex-direction: column;
+  gap: max(1px, calc(3 * var(--pu)));
+  min-height: var(--tile-h);
   font-size: var(--fs-16);
-  color: var(--faint);
+}
+/* 아이콘(선 그림): 굵기는 크기와 상관없이 일정하다. */
+.mn-ico {
+  flex: none;
+  width: max(22px, calc(34 * var(--pu)));
+  height: max(22px, calc(34 * var(--pu)));
+  fill: none;
+  stroke: currentColor;
+  stroke-width: max(1.3px, calc(1.7 * var(--pu)));
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  overflow: visible;
+}
+.mn-ico * {
+  vector-effect: non-scaling-stroke;
+}
+
+/* 랩·상대: 숫자만 크게(계기판 숫자). */
+.mn-setup__nums .k-seg__opt {
+  font-family: var(--font-num);
+  font-size: var(--fs-28);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+/* 트랙 고르기(트랙이 둘 이상일 때): 작은 지도 칸. 넷까지는 아래 줄들과 칸이 맞고, 더 많으면 줄 폭 안에서 고르게 좁아진다. */
+.mn-setup .mn-setup__tracks {
+  grid-column: 2 / -1;
+  justify-self: stretch;
+  grid-auto-columns: minmax(0, var(--cell-w));
+}
+.mn-setup__tilemap {
+  width: max(38px, calc(60 * var(--pu)));
+  height: max(26px, calc(42 * var(--pu)));
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linejoin: round;
+}
+
+/* 줄 오른쪽 끝: 그 값에서 나오는 수치(총 거리·그리드). */
+.mn-setup__aside {
+  grid-column: 3;
+  justify-self: end;
+  display: flex;
+  align-items: baseline;
+  gap: max(5px, var(--s-8));
+  white-space: nowrap;
+}
+.mn-setup__aside-k {
+  font-size: var(--fs-14);
+  color: var(--mute);
+}
+.mn-setup__aside-v {
+  font-size: var(--fs-20);
+}
+.mn-setup__aside-v:empty {
+  display: none;
+}
+
+/* 날씨가 주행에 주는 영향: 접지력 막대 + 한 줄. */
+.mn-setup__effect {
+  grid-column: 2 / -1;
+  display: flex;
+  align-items: center;
+  min-height: max(22px, calc(32 * var(--pu)));
+  font-size: var(--fs-14);
+  color: var(--mute);
+  white-space: nowrap;
+}
+.mn-setup__grip {
+  position: relative;
+  flex: none;
+  width: max(40px, calc(56 * var(--u)));
+  height: max(3px, calc(4 * var(--u)));
+  margin-right: var(--s-12);
+  border-radius: 99px;
+  background: var(--hair);
+  overflow: hidden;
+}
+.mn-setup__gripfill {
+  position: absolute;
+  inset: 0;
+  transform-origin: left center;
+  transform: scaleX(var(--v, 1));
+  background: var(--paper);
+  transition: transform var(--t-enter) var(--ease);
+}
+.mn-setup__effect-t {
+  white-space: pre;
+}
+.mn-setup__effect-v {
+  color: var(--paper);
+}
+.mn-setup__effect-v.is-reduced {
+  font-size: var(--fs-16);
+  color: var(--caution);
+}
+
+/* ── 차 · 출발 ────────────────────────────────────────────────────────── */
+.mn-setup__foot {
+  display: grid;
+  gap: max(10px, calc(16 * var(--pu)));
+}
+.mn-setup__car {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+/* 썸네일 칸: 이름표 단 + 격자 두 칸. 차 이름은 격자의 셋째 칸 줄에서 시작한다. */
+.mn-setup__thumbbox {
+  --thumb-w: calc(var(--k-w) + 2 * var(--cell-w) + var(--cell-gap) - max(8px, calc(14 * var(--pu))));
+  flex: none;
+  width: calc(var(--k-w) + 2 * (var(--cell-w) + var(--cell-gap)));
+}
+.mn-setup__thumb {
+  display: block;
+  width: var(--thumb-w);
+  height: auto;
+  aspect-ratio: 3 / 1;
+  /* 그림 안의 빈 여백만큼 당긴다: 차체 왼쪽 끝 = 정렬선, 지붕·바퀴 = 줄의 위아래 끝(아래는 접지 그림자를 조금 남긴다). */
+  margin-left: calc(var(--thumb-w) * var(--crop-x, 0) * -1);
+  margin-top: calc(var(--thumb-w) / 3 * var(--crop-top, 0) * -1);
+  margin-bottom: calc(var(--thumb-w) / 3 * var(--crop-bottom, 0) * -0.5);
+  object-fit: contain;
+}
+.mn-setup__who {
+  display: grid;
+  min-width: 0;
+}
+.mn-setup__brand {
+  font-size: var(--fs-14);
+  color: var(--mute);
+}
+.mn-setup__model {
+  font-size: var(--fs-20);
+  line-height: 1.2;
+}
+.mn-setup__paint {
+  display: inline-flex;
+  align-items: center;
+  gap: max(5px, var(--s-8));
+  margin-top: calc(2 * var(--u));
+  font-size: var(--fs-12);
+  color: var(--mute);
+}
+.mn-setup__paintdot {
+  width: max(9px, calc(10 * var(--u)));
+  height: max(9px, calc(10 * var(--u)));
+  border-radius: 50%;
+  background: var(--c);
+  box-shadow: inset 0 0 0 1px rgba(var(--paper-rgb), 0.3);
 }
 
 .mn-setup__actions {
   display: flex;
+  align-items: center;
   gap: var(--s-12);
-  margin-top: var(--s-24);
+}
+.mn-setup__actions .k-btn {
+  flex: none;
 }
 .mn-setup__actions .k-btn--go {
-  min-width: calc(220 * var(--u));
+  min-width: max(144px, calc(212 * var(--u)));
+  min-height: max(44px, calc(60 * var(--pu)));
+}
+
+/* 이 트랙의 최고 랩(출발 줄 오른쪽 끝): 남은 폭을 다 쓰고 오른쪽으로 붙인다. */
+.mn-setup__best {
+  flex: 1 1 0;
+  display: grid;
+  justify-items: end;
+  min-width: 0;
+  text-align: right;
+}
+.mn-setup__best-k,
+.mn-setup__best-m {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: var(--fs-12);
+  color: var(--mute);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.mn-setup__best-v {
+  font-size: var(--fs-28);
+  font-weight: 700;
+  line-height: 1.1;
+  color: var(--best);
+}
+.mn-setup__best-v.is-empty {
+  font-size: var(--fs-16);
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--paper);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mn-setup__road {
+    stroke-dashoffset: 0;
+    animation: k-fade 300ms linear both;
+  }
+  .mn-setup__apex,
+  .mn-setup__startmark {
+    animation: k-fade 300ms linear both;
+  }
+  .mn-setup__gripfill {
+    transition: none;
+  }
 }
