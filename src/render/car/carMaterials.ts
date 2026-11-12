@@ -64,6 +64,11 @@ export function materialInfo(m: Material): MaterialInfo {
   };
 }
 
+/** 알파 0인 재질: 만든 사람이 숨겨 둔 부품(번호판 자리 등)이다. 유리로 치면 뿌연 판으로 드러나므로 메시째 뺀다. */
+export function isInvisible(m: MaterialInfo): boolean {
+  return m.opacity <= 0.01 && m.transmission === 0;
+}
+
 /** 재질 종류(순서가 곧 우선순위). */
 export function classifyMaterial(m: MaterialInfo, rules: KindRules): MaterialKind {
   const n = m.name;
@@ -162,6 +167,19 @@ const GLASS_OUT = /* glsl */ `
 }
 `;
 
+/** 창유리 틴트(선형 RGB): 짙고 살짝 푸른 회색. */
+const GLASS_TINT = [0.012, 0.016, 0.02] as const;
+
+/**
+ * 유리 겉면 색: 무채색 유리(검정·회색·흰색)는 모두 같은 짙은 틴트, 색 있는 렌즈(주황 방향지시등 등)는 원래 색.
+ * 받은 모델의 유리 색은 '비치는 빛의 색'이라 맑은 유리가 흰색·회색으로 들어 있기도 한데(AMG·812·720S),
+ * 여기서는 그 색이 겉면이 빛을 받아 내는 색으로 쓰여, 그대로 두면 창이 뿌옇게 뜬다.
+ */
+export function glassColor(r: number, g: number, b: number): [number, number, number] {
+  const neutral = Math.max(r, g, b) - Math.min(r, g, b) < 0.08;
+  return neutral ? [GLASS_TINT[0], GLASS_TINT[1], GLASS_TINT[2]] : [r, g, b];
+}
+
 function premultipliedGlass(m: MeshPhysicalMaterial, key: string): void {
   m.transmission = 0;
   m.transparent = true;
@@ -211,8 +229,8 @@ export function tuneMaterial(m: Material, kind: MaterialKind, opts: { paint?: Co
     case 'paint':
       return createPaintMaterial(opts.paint ?? s.color?.clone() ?? new Color(0xffffff), s.normalMap ?? null, opts.metersPerUnit);
     case 'glass': {
-      // 짙은 틴트 + 아주 매끈한 면. 원래 색이 거의 검정이면 살짝 푸른 회색 틴트.
-      if (s.color && s.color.r + s.color.g + s.color.b < 0.05) s.color.setRGB(0.012, 0.016, 0.02);
+      // 짙은 틴트 + 아주 매끈한 면(색 있는 렌즈만 원래 색).
+      if (s.color) s.color.setRGB(...glassColor(s.color.r, s.color.g, s.color.b));
       s.opacity = Math.min(0.6, Math.max(s.opacity, 0.34));
       s.roughness = 0.02;
       s.metalness = 0;
