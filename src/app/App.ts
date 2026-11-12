@@ -2,6 +2,7 @@ import { SaveStore, browserStorage, type SaveData } from '../save/store';
 import { Menu } from '../ui/menu/Menu';
 import { Game } from './Game';
 import type { LaunchParams } from './launchParams';
+import { watchPage } from './pageGuard';
 import { linkSettings } from './settingsLink';
 
 /** URL에 레이스 옵션이 있으면(시험·개발) 메뉴를 건너뛰고 바로 달린다. */
@@ -61,6 +62,15 @@ export class App {
       this.game.showMenu();
       this.menu.show('title');
     }
+    // 탭을 떠나거나 창이 포커스를 잃으면 자동 일시정지, 달리는 중에 페이지를 떠나려 하면 확인(자동 주행·배속 시험은 제외).
+    const automated = params.autopilot || params.timeScale > 1;
+    watchPage(document, window, {
+      state: () => ({ racing: this.game.racing, underway: this.game.underway, menuOpen: this.menu.visible, automated }),
+      pause: () => {
+        this.game.setPaused(true);
+        this.menu.show('pause');
+      },
+    });
   }
 
   start(): void {

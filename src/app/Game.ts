@@ -907,6 +907,11 @@ export class Game {
     return this.mode === 'race' && this.session.phase !== 'finished';
   }
 
+  /** 출발 신호 뒤 달리는 중인지(멈춰 둔 것 포함): 지금 떠나면 잃을 진행이 있다. */
+  get underway(): boolean {
+    return this.mode === 'race' && this.session.phase === 'racing';
+  }
+
   setPaused(p: boolean): void {
     this.paused = p;
     if (p) this.audio?.suspend();
