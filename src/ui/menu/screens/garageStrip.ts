@@ -1,0 +1,156 @@
+import { CAR_THUMB, carThumbUrl } from '../../../data/carThumbs';
+import type { CarClass, CarSpec } from '../../../sim/vehicle/types';
+import { h } from '../../kit/dom';
+import { focusable } from '../../kit/parts';
+import { carGroups } from '../model';
+import { type StripView, clampStripOffset, stripEdges, stripOffset } from './garageModel';
+
+/**
+ * 차고 아래의 썸네일 띠: 차 옆모습이 등급(B → A → S) 순서로 한 줄에 선다.
+ * 모든 썸네일이 같은 크기·같은 접지선이라 차 크기 차이가 그대로 보인다. 띠가 화면보다 길면 보고 있는 차가 보이게 민다.
+ *
+ * 포커스 대상(`.k-f`)은 차 이름표다. 그림은 이름표 위로 솟아 있어(이름표의 자식) 그림에 올려도 포커스가 가고,
+ * 흰 판은 이름표 밑에만 깔린다(흰 차가 흰 판에 묻히지 않는다). 판은 띠와 함께 밀리도록 띠 안에 둔다.
+ *
+ * 표시: `.is-selected` 보고 있는 차(또렷하게) · `.is-owned` 지금 타는 차(점) · 묶음의 `.is-current` 보고 있는 차의 등급.
+ */
+export interface CarStripOptions {
+  cars: readonly CarSpec[];
+  /**
+   * 차 이름표가 눌렸을 때. pointer = 사람이 마우스로 직접 눌렀는가
+   * (방향키로 옮기거나 Enter로 고를 때도 킷이 click()을 부르는데, 그때는 false).
+   */
+  onPick(index: number, pointer: boolean): void;
+  /** 등급 이름표를 눌렀을 때. */
+  onClass(carClass: CarClass): void;
+}
+
+export interface CarStrip {
+  el: HTMLElement;
+  /** 차 번호 순서의 이름표 버튼. */
+  buttons: readonly HTMLButtonElement[];
+  /** 보고 있는 차·타는 차 표시를 고치고, 보고 있는 차가 보이게 띠를 민다. */
+  mark(viewing: number, owned: number): void;
+  dispose(): void;
+}
+
+/** 포커스한 칸 옆으로 더 보이는 폭(칸 폭 비율): 옆 차가 반쯤 걸쳐 보인다. */
+const PEEK = 0.5;
+
+export function carStrip(parent: Element, opts: CarStripOptions): CarStrip {
+  const el = h('div', 'mn-strip k-enter', parent);
+  el.setAttribute('role', 'group');
+  el.setAttribute('aria-label', '차 고르기');
+  el.style.setProperty('--thumb-ratio', String(CAR_THUMB.width / CAR_THUMB.height));
+  el.style.setProperty('--thumb-ground', String(CAR_THUMB.groundY / CAR_THUMB.height));
+
+  const track = h('div', 'mn-strip__track', el);
+  track.dataset.plateHost = '';
+  // 묶음: 밖(색상 줄)에서 들어오면 보고 있던 차로, 방향키로 옮기면 바로 그 차를 본다.
+  track.dataset.navGroup = '';
+  track.dataset.navAuto = '';
+
+  const buttons: HTMLButtonElement[] = [];
+  const groups = new Map<CarClass, HTMLElement>();
+  for (const g of carGroups(opts.cars)) {
+    if (g.cars.length === 0) continue;
+    const group = h('div', 'mn-strip__group', track);
+    group.dataset.class = g.carClass;
+    group.setAttribute('role', 'group');
+    group.setAttribute('aria-label', g.label);
+    groups.set(g.carClass, group);
+    // 등급 이름표: 각자 키(Q/E)가 있어 방향키 포커스 대상이 아니다.
+    const tag = h('button', 'mn-strip__tag', group);
+    tag.type = 'button';
+    tag.tabIndex = -1;
+    h('span', 'mn-strip__letter k-wide', tag, g.carClass);
+    h('span', 'mn-strip__sub', tag, g.label.slice(g.carClass.length));
+    tag.addEventListener('click', () => opts.onClass(g.carClass));
+    const row = h('div', 'mn-strip__cars', group);
+    for (const { index, car } of g.cars) {
+      const b = focusable(row, 'mn-strip__car', '', () => {});
+      b.addEventListener('click', (e) => opts.onPick(index, e.detail > 0));
+      b.dataset.car = car.id;
+      const img = h('img', 'mn-strip__img', b);
+      img.alt = '';
+      img.draggable = false;
+      img.decoding = 'async';
+      // 썸네일이 없으면 글자만 남긴다.
+      img.addEventListener('error', () => (img.hidden = true), { once: true });
+      img.src = carThumbUrl(car.id);
+      h('span', 'mn-strip__name', b, car.model);
+      buttons[index] = b;
+    }
+  }
+
+  let viewing = -1;
+  let offset = 0;
+
+  const view = (): StripView => {
+    const cell = buttons[0]?.offsetWidth ?? 0;
+    return { viewport: el.clientWidth, content: track.scrollWidth, peek: parseFloat(getComputedStyle(track).paddingLeft) + cell * PEEK };
+  };
+
+  const apply = (next: number, v: StripView, instant: boolean): void => {
+    offset = next;
+    if (instant) {
+      // 미끄러지지 않고 그 자리에: 전환을 끄고 놓은 뒤 다시 켠다.
+      track.style.transition = 'none';
+      track.style.setProperty('--x', `${-offset}px`);
+      void track.offsetWidth;
+      track.style.transition = '';
+    } else {
+      track.style.setProperty('--x', `${-offset}px`);
+    }
+    const more = stripEdges(offset, v);
+    el.dataset.more = more.left ? (more.right ? 'both' : 'left') : more.right ? 'right' : 'none';
+  };
+
+  /** 보고 있는 차가 보이게 민다. */
+  const reveal = (instant: boolean): void => {
+    const b = buttons[viewing];
+    const v = view();
+    if (!b || v.viewport === 0) return;
+    const start = b.getBoundingClientRect().left - track.getBoundingClientRect().left;
+    apply(stripOffset(offset, { start, end: start + b.offsetWidth }, v), v, instant);
+  };
+
+  // 휠·트랙패드로도 민다(마우스 사용자). 포커스는 건드리지 않는다.
+  const onWheel = (e: WheelEvent): void => {
+    const v = view();
+    const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+    const next = clampStripOffset(offset + delta, v);
+    if (next === offset) return;
+    e.preventDefault();
+    apply(next, v, true);
+  };
+  el.addEventListener('wheel', onWheel, { passive: false });
+
+  // 창 크기가 바뀌면(칸 크기도 바뀐다) 그 자리에서 다시 맞춘다.
+  const watch = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => reveal(true));
+  watch?.observe(el);
+
+  return {
+    el,
+    buttons,
+    mark(nextViewing, owned) {
+      const first = viewing < 0;
+      viewing = nextViewing;
+      buttons.forEach((b, i) => {
+        const car = opts.cars[i]!;
+        const on = i === viewing;
+        b.classList.toggle('is-selected', on);
+        b.classList.toggle('is-owned', i === owned);
+        b.setAttribute('aria-pressed', String(on));
+        b.setAttribute('aria-label', `${car.brand} ${car.model}${i === owned ? ', 지금 타는 차' : ''}`);
+      });
+      const current = opts.cars[viewing]?.carClass;
+      for (const [carClass, group] of groups) group.classList.toggle('is-current', carClass === current);
+      reveal(first);
+    },
+    dispose() {
+      watch?.disconnect();
+      el.removeEventListener('wheel', onWheel);
+    },
+  };
+}

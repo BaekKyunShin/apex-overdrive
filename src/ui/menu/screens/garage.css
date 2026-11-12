@@ -1,79 +1,408 @@
-/* 차고(기본 모양 — 다음 단계에서 다시 디자인한다). 왼쪽 단: 등급 탭 · 차 목록 · 색상, 오른쪽 아래: 제원·스탯. */
-.mn-garage {
-  width: calc(560 * var(--u));
-  gap: var(--s-16);
+/*
+ * 차고: 왼쪽 단(보고 있는 차의 이름 → 제원·스탯·색상) + 아래 옆모습 썸네일 띠.
+ * 차(3D)는 화면 x 40~97%, y 20~72%에 선다(src/app/menuStage.ts) → UI는 왼쪽 38%와 아래 22% 안에만 둔다.
+ * 흰 판은 포커스한 차 이름표(띠) 또는 색 견본 하나뿐. 빨강은 쓰지 않는다.
+ */
+@property --strip-fl {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+@property --strip-fr {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
 }
 
-.mn-garage__tabs {
-  display: flex;
-  align-items: center;
-  gap: var(--s-16);
-  /* 탭 글자의 왼쪽 끝을 정렬선에 맞춘다. */
-  margin-left: calc(-1 * var(--s-16));
-}
-.mn-garage__keys {
-  display: inline-flex;
-  gap: var(--s-4);
-  opacity: 0.7;
+.mn-screen--garage {
+  /* 띠의 한 칸(썸네일 폭)과 이름표 높이, 조작 안내 줄 높이. */
+  --strip-cell: calc(184 * var(--u));
+  --strip-label: max(24px, calc(28 * var(--u)));
+  --bar-h: max(22px, calc(28 * var(--u)));
 }
 
-.mn-garage__cars {
-  margin-left: calc(-1 * var(--s-16));
-  min-height: calc(276 * var(--u));
-}
-/* 지금 고른 차: 이름 앞의 작은 사각 표시. */
-.mn-garage__cars .k-item {
-  justify-content: flex-start;
-  gap: var(--s-12);
-}
-.mn-garage__cars .k-item.is-selected::after {
+/* 가림막 보강: 이름이 놓이는 왼쪽 단(뒤에 광고판·관중석)과 썸네일이 서는 아래 띠. */
+.mn-screen--garage::before {
   content: '';
-  order: 2;
-  width: calc(8 * var(--u));
-  height: calc(8 * var(--u));
-  background: currentColor;
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(90deg, rgba(var(--ink-rgb), 0.62) 0%, rgba(var(--ink-rgb), 0.58) 24%, rgba(var(--ink-rgb), 0.38) 36%, rgba(var(--ink-rgb), 0) 48%),
+    linear-gradient(0deg, rgba(var(--ink-rgb), 0.7) 0%, rgba(var(--ink-rgb), 0.56) 12%, rgba(var(--ink-rgb), 0.3) 22%, rgba(var(--ink-rgb), 0) 30%);
+  animation: k-fade var(--t-enter) linear both;
 }
 
-.mn-garage__paints {
+/* ── 왼쪽 단: 이름 → 제원·스탯·색상이 한 덩어리로 띠 바로 위에 붙는다(이름이 두 줄이 되면 위로 자라고 아래는 움직이지 않는다) ── */
+.mn-body.mn-garage {
+  top: calc(124 * var(--u));
+  bottom: calc(22% + var(--s-24));
+  width: min(calc(600 * var(--u)), calc(38% - var(--safe-x)));
+  gap: var(--s-24);
+  justify-content: flex-end;
+}
+
+.mn-garage__hero {
+  position: relative;
+}
+.mn-garage__lead {
   display: flex;
   align-items: center;
-  gap: var(--s-24);
-  margin-top: var(--s-8);
-}
-.mn-garage__swatches {
-  display: flex;
   gap: var(--s-12);
 }
-
-.mn-garage__actions {
-  margin-top: var(--s-16);
+.mn-garage__brand {
+  font-size: var(--fs-20);
+  font-weight: 600;
+  line-height: 1.2;
+}
+.mn-garage__class {
+  display: inline-flex;
+  align-items: center;
+  height: max(20px, calc(24 * var(--u)));
+  padding: 0 max(6px, calc(8 * var(--u)));
+  border-radius: var(--r-plate);
+  box-shadow: inset 0 0 0 1px var(--faint);
+  font-size: var(--fs-12);
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  color: var(--mute);
 }
 
-.mn-garage__card {
-  position: absolute;
-  right: var(--safe-x);
-  bottom: var(--safe-y);
-  width: calc(600 * var(--u));
-  min-width: 420px;
-  padding: var(--s-24) var(--s-32);
+/* 모델명: 이 화면의 주인공 글자. 한 줄 또는 두 줄, 넘치면 --fit만큼 줄인다(garageModel.fitName). */
+.mn-garage__model,
+.mn-garage__probe {
+  font-size: calc(64 * var(--u));
+  line-height: 1.04;
+  white-space: nowrap;
 }
 .mn-garage__model {
-  margin-top: var(--s-4);
-  font-size: var(--fs-40);
-  line-height: 1.1;
+  margin: var(--s-8) 0 0;
+  font-size: calc(64 * var(--u) * var(--fit, 1));
 }
+.mn-garage__line {
+  display: block;
+}
+.mn-garage__probe {
+  position: absolute;
+  left: 0;
+  top: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* 상태(지금 타는 차 ● / 둘러보는 중 ○)와 Enter가 하는 일 */
+.mn-garage__status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-8) var(--s-24);
+  min-height: var(--bar-h);
+  margin-top: var(--s-16);
+}
+.mn-garage__state {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-8);
+  font-size: var(--fs-16);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.mn-garage__state::before {
+  content: '';
+  flex: none;
+  width: max(7px, calc(8 * var(--u)));
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: currentColor;
+}
+.is-browsing .mn-garage__state {
+  font-weight: 500;
+  color: var(--mute);
+}
+.is-browsing .mn-garage__state::before {
+  background: none;
+  box-shadow: inset 0 0 0 max(1.5px, calc(1.5 * var(--u))) currentColor;
+}
+/* 지금 타는 차면 상태가, 둘러보는 중이면 "이 차로 바꾸기"가 또렷하다. */
+.is-browsing .mn-garage__action.k-prompt {
+  font-weight: 600;
+  color: var(--paper);
+}
+
+.mn-garage__data {
+  display: flex;
+  flex-direction: column;
+}
+
+/* 제원: 구동 · 엔진 · 출력 · 무게 */
 .mn-garage__spec {
-  margin: var(--s-16) 0;
+  flex-wrap: nowrap;
   padding: var(--s-16) 0;
   border-top: 1px solid var(--hair);
   border-bottom: 1px solid var(--hair);
 }
 .mn-garage__spec .k-cell {
+  flex: none;
   padding: 0 var(--s-16);
 }
 .mn-garage__spec .k-cell:first-child {
   padding-left: 0;
 }
+.mn-garage__spec .k-cell:nth-child(2) {
+  flex: 1 1 auto;
+  min-width: 0;
+}
 .mn-garage__spec .k-cell__v {
   font-size: var(--fs-16);
+}
+
+/* 스탯: 둘러보는 동안 비교 기준이 오른쪽 위에 뜬다(자리는 늘 비워 둔다). */
+.mn-garage__compare {
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+  height: max(22px, calc(26 * var(--u)));
+  font-size: var(--fs-12);
+  white-space: nowrap;
+  color: var(--mute);
+}
+/* 수치는 오른쪽 끝에 한 줄로 서고(단위 칸 폭 고정), 차이(▲▼)는 막대와 수치 사이에 뜬다 → 비교가 없을 때도 오른쪽 끝이 비지 않는다. */
+.mn-garage__stats .k-stat__n {
+  min-width: 2.3em;
+  text-align: right;
+}
+.mn-garage__stats .k-stat__u {
+  min-width: 2.7em;
+  text-align: left;
+  color: var(--mute);
+}
+.mn-garage__stats .k-stat__d {
+  order: -1;
+  margin: 0 var(--s-8) 0 0;
+}
+.mn-garage__stats .k-stat__fill {
+  transition-duration: 480ms;
+}
+/* 진입: 막대가 0에서 자란다. */
+.mn-garage__stats.is-arming .k-stat__fill {
+  transform: scaleX(0);
+}
+
+/* 색상: 이름표 + 포커스한 색 이름, 그 아래 원형 견본 9개 */
+.mn-garage__paints {
+  display: grid;
+  gap: var(--s-12);
+  margin-top: var(--s-12);
+  padding-top: var(--s-16);
+  border-top: 1px solid var(--hair);
+}
+.mn-garage__paint-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s-12);
+}
+.mn-garage__paint {
+  font-size: var(--fs-14);
+  font-weight: 600;
+}
+.mn-garage__swatches {
+  display: flex;
+  gap: var(--s-12);
+  transition: opacity 200ms linear;
+}
+/* 둘러보는 동안: 색은 지금 타는 차에만 칠한다 → 견본을 가라앉히고 이름 자리에 방법을 적는다. */
+.mn-garage__paints.is-locked .mn-garage__swatches {
+  opacity: 0.32;
+}
+.mn-garage__paints.is-locked .mn-garage__paint {
+  font-weight: 500;
+  color: var(--mute);
+}
+
+/* ── 썸네일 띠: 화면 폭 전체(양끝은 화면 밖으로 흘러 나간다), 조작 안내 줄 바로 위 ── */
+.mn-strip {
+  position: absolute;
+  left: 0;
+  right: 0;
+  /* 조작 안내 줄과의 간격: 낮은 화면(720)에서는 12px, 높을수록 넓게. 띠 윗선은 화면 아래 22% 안에 머문다. */
+  bottom: calc(var(--safe-y) + var(--bar-h) + clamp(12px, 3vh - 10px, 32px));
+  overflow: clip;
+  /* 가려진 차가 있는 쪽 가장자리만 흐린다. */
+  --strip-fl: 0px;
+  --strip-fr: 0px;
+  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 var(--strip-fl), #000 calc(100% - var(--strip-fr)), transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0, #000 var(--strip-fl), #000 calc(100% - var(--strip-fr)), transparent 100%);
+  transition:
+    --strip-fl 240ms linear,
+    --strip-fr 240ms linear;
+}
+.mn-strip[data-more='left'],
+.mn-strip[data-more='both'] {
+  --strip-fl: var(--safe-x);
+}
+.mn-strip[data-more='right'],
+.mn-strip[data-more='both'] {
+  --strip-fr: var(--safe-x);
+}
+
+/* 띠: --x만큼 밀린다(garageStrip.ts). 첫 칸의 왼쪽 끝이 화면 정렬선에 온다. */
+.mn-strip__track {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  gap: var(--s-24);
+  width: max-content;
+  padding: 0 var(--safe-x);
+  translate: var(--x, 0px) 0;
+  transition: translate 360ms var(--ease);
+}
+/* 판은 띠와 함께 떠오른다(따로 한 번 더 움직이지 않는다). */
+.mn-strip .k-plate.k-enter {
+  animation: none;
+}
+
+.mn-strip__group {
+  display: flex;
+  align-items: stretch;
+  gap: var(--s-12);
+}
+.mn-strip__group + .mn-strip__group {
+  padding-left: var(--s-24);
+  border-left: 1px solid var(--hair);
+}
+
+/* 등급 이름표(B·A·S): 묶음 맨 앞, 이름표 줄에 발을 맞춘다. */
+.mn-strip__tag {
+  appearance: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-end;
+  gap: var(--s-4);
+  min-width: calc(48 * var(--u));
+  margin: 0;
+  padding: 0 0 max(5px, calc(6 * var(--u)));
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  white-space: nowrap;
+  color: var(--mute);
+  cursor: pointer;
+  transition: color var(--t-plate) linear;
+}
+.mn-strip__letter {
+  font-size: var(--fs-28);
+  line-height: 1;
+}
+.mn-strip__sub {
+  font-size: var(--fs-12);
+  font-weight: 500;
+  line-height: 1;
+}
+.mn-strip__tag:hover,
+.mn-strip__group.is-current .mn-strip__tag {
+  color: var(--paper);
+}
+
+.mn-strip__cars {
+  position: relative;
+  display: flex;
+  gap: var(--s-8);
+  /* 그림이 설 자리(그림은 이름표 위로 솟는다). */
+  padding-top: calc(var(--strip-cell) / var(--thumb-ratio) + var(--s-4));
+}
+/* 접지선: 모든 차의 바퀴가 이 줄에 선다. */
+.mn-strip__cars::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(var(--strip-cell) / var(--thumb-ratio) * var(--thumb-ground));
+  height: 1px;
+  background: var(--hair);
+}
+
+/* 차 이름표(포커스 대상). 좁은 숫자 글꼴이라 긴 모델명도 한 칸에 들어간다. */
+.mn-strip__car {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--strip-cell);
+  height: var(--strip-label);
+  padding: 0 var(--s-8);
+  border-radius: var(--r-plate);
+  font-family: var(--font-num);
+  font-size: var(--fs-14);
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  color: var(--mute);
+}
+.mn-strip__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mn-strip__car.is-selected {
+  color: var(--paper);
+}
+/* 보고 있는 차인데 판이 다른 줄(색상)에 가 있을 때: 이름 밑 줄로 자리를 남긴다. */
+.mn-strip__car.is-selected:not(.is-focus)::after {
+  content: '';
+  position: absolute;
+  left: var(--s-8);
+  right: var(--s-8);
+  bottom: 0;
+  height: max(2px, calc(2 * var(--u)));
+  background: var(--paper);
+}
+/* 지금 타는 차: 이름 앞의 점(왼쪽 단의 "● 지금 타는 차"와 같은 표시). */
+.mn-strip__car.is-owned .mn-strip__name::before {
+  content: '';
+  display: inline-block;
+  width: 0.5em;
+  height: 0.5em;
+  margin-right: 0.5em;
+  border-radius: 50%;
+  background: currentColor;
+  vertical-align: 0.06em;
+}
+
+/* 옆모습: 같은 크기·같은 접지선. 보고 있는 차만 또렷하고 나머지는 가라앉힌다. */
+.mn-strip__img {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + var(--s-4));
+  width: 100%;
+  max-width: none;
+  aspect-ratio: var(--thumb-ratio);
+  opacity: 0.5;
+  filter: saturate(0.35) brightness(0.92);
+  transition:
+    opacity 200ms linear,
+    filter 200ms linear;
+  user-select: none;
+}
+/* 지금 타는 차는 둘러보는 동안에도 줄에서 조금 더 보인다(보고 있는 차보다는 가라앉힌다). */
+.mn-strip__car.is-owned .mn-strip__img {
+  opacity: 0.68;
+  filter: saturate(0.6);
+}
+.mn-strip__car.is-focus .mn-strip__img {
+  opacity: 0.82;
+  filter: saturate(0.75);
+}
+.mn-strip__car.is-selected .mn-strip__img {
+  opacity: 1;
+  filter: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mn-strip,
+  .mn-strip__track,
+  .mn-strip__img,
+  .mn-garage__swatches {
+    transition: none;
+  }
 }

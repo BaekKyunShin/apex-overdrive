@@ -309,36 +309,39 @@ describe('레이스 설정', () => {
 });
 
 describe('차고', () => {
-  it('첫 포커스는 지금 고른 차, 위아래로 옮기면 바로 그 차를 보여 주고 저장한다', async () => {
+  it('첫 포커스는 지금 타는 차, 좌우로 옮기면 바로 그 차를 보여 주고(둘러보기) Enter로 바꿔 저장한다', async () => {
     const { menu, save, calls } = make();
     menu.show('garage');
-    expect(focusedText()).toBe('Porsche 911 GT3 RS');
-    await press('{ArrowUp}');
-    expect(focusedText()).toBe('Audi R8 V10 performance');
-    expect(save.data.last.carId).toBe('audi-r8-v10');
-    expect(menu.car.id).toBe('audi-r8-v10');
+    expect(focusedText()).toBe('911 GT3 RS');
+    await press('{ArrowLeft}');
+    expect(focusedText()).toBe('R8 V10 performance');
     expect(calls.preview.at(-1)).toEqual(['audi-r8-v10', undefined]);
     expect(root().querySelector('.mn-garage__model')?.textContent).toBe('R8 V10 performance');
+    expect(save.data.last.carId).toBe('porsche-911-gt3-rs');
+    await press('{Enter}');
+    expect(save.data.last.carId).toBe('audi-r8-v10');
+    expect(menu.car.id).toBe('audi-r8-v10');
+    expect(screen()).toBe('garage');
   });
 
-  it('차를 바꾸면 들어올 때 타던 차와의 차이(▲▼)가 스탯에 붙는다', async () => {
+  it('둘러보는 차에는 지금 타는 차와의 차이(▲▼)가 스탯에 붙는다', async () => {
     const { menu } = make();
     menu.show('garage');
     expect(root().querySelector('.k-stat__d')?.textContent).toBe('');
-    await press('{ArrowUp}');
+    await press('{ArrowLeft}');
     const deltas = [...root().querySelectorAll('.k-stat__d')].map((d) => d.textContent ?? '');
     expect(deltas.some((d) => /^[▲▼] [+−]/.test(d))).toBe(true);
   });
 
-  it('Q/E로 등급을 바꾸면 목록만 갈아 끼우고 그 등급의 차에 포커스를 둔다', async () => {
+  it('Q/E로 등급을 건너뛰어 그 등급의 첫 차에 포커스를 둔다(화면은 다시 그리지 않는다)', async () => {
     const { menu } = make();
     menu.show('garage');
     const view = root().querySelector('.mn-screen');
     await press('e');
-    expect(root().querySelector('.k-tab.is-selected')?.textContent).toBe('S');
-    expect(focusedText()).toBe('Mercedes-AMG GT Black Series');
+    expect(root().querySelector('.mn-strip__group.is-current')?.getAttribute('data-class')).toBe('S');
+    expect(focusedText()).toBe('GT Black Series');
     await press('q');
-    expect(focusedText()).toBe('Porsche 911 GT3 RS');
+    expect(focusedText()).toBe('Taycan Turbo GT');
     expect(root().querySelector('.mn-screen')).toBe(view);
   });
 
@@ -354,7 +357,7 @@ describe('차고', () => {
     expect(calls.preview.at(-1)).toEqual(['porsche-911-gt3-rs', 0xb5121b]);
   });
 
-  it('이미 고른 차에서 Enter를 누르면 레이스 설정으로 간다', async () => {
+  it('지금 타는 차에서 Enter를 누르면 레이스 설정으로 간다', async () => {
     const { menu } = make();
     menu.show('garage');
     await press('{Enter}');
