@@ -1,0 +1,78 @@
+import { userEvent } from 'vitest/browser';
+import { SaveStore } from '../../../save/store';
+import '../../hud/hud.css';
+import { Menu, type MenuHandlers, type MenuScreen } from '../Menu';
+
+/**
+ * 화면 모듈 브라우저 시험용 도우미(시험 파일만 가져다 쓴다): 메뉴를 화면에 띄우고, 게임 쪽 동작이 몇 번 불렸는지 센다.
+ */
+
+export interface Calls {
+  stage: MenuScreen[];
+  start: number;
+  restart: number;
+  backToMenu: number;
+  resume: number;
+}
+
+export interface Mounted {
+  menu: Menu;
+  save: SaveStore;
+  calls: Calls;
+  host: HTMLDivElement;
+  root(): HTMLElement;
+  screen(): string | undefined;
+  focused(): HTMLElement | null;
+  /** 조작 안내 줄의 글자(키캡 + 설명). */
+  prompts(): string;
+  $<T extends Element = HTMLElement>(selector: string): T | null;
+  $$<T extends Element = HTMLElement>(selector: string): T[];
+  texts(selector: string): string[];
+  /** 메뉴를 숨기고 화면에서 뗀다(메뉴는 창의 키 입력을 계속 듣는다). */
+  dispose(): void;
+}
+
+/** 메뉴를 만들어 화면에 붙인다. 저장소는 메모리에만 둔다. */
+export function mount(): Mounted {
+  const host = document.createElement('div');
+  host.style.cssText = 'position:fixed;inset:0';
+  document.body.append(host);
+  const calls: Calls = { stage: [], start: 0, restart: 0, backToMenu: 0, resume: 0 };
+  const handlers: MenuHandlers = {
+    preview: () => {},
+    start: () => calls.start++,
+    restart: () => calls.restart++,
+    backToMenu: () => calls.backToMenu++,
+    resume: () => calls.resume++,
+    canPause: () => false,
+    pause: () => {},
+    stage: (s) => calls.stage.push(s),
+    previewConditions: () => {},
+  };
+  const save = new SaveStore(null);
+  const menu = new Menu(host, save, handlers);
+  const root = (): HTMLElement => host.querySelector<HTMLElement>('.mn')!;
+  const $$ = <T extends Element = HTMLElement>(selector: string): T[] => [...root().querySelectorAll<T>(selector)];
+  return {
+    menu,
+    save,
+    calls,
+    host,
+    root,
+    screen: () => root().dataset.screen,
+    focused: () => root().querySelector<HTMLElement>('.is-focus'),
+    prompts: () => root().querySelector('.mn-bar')?.textContent ?? '',
+    $: <T extends Element = HTMLElement>(selector: string) => root().querySelector<T>(selector),
+    $$,
+    texts: (selector) => $$(selector).map((el) => el.textContent ?? ''),
+    dispose() {
+      menu.hide();
+      host.remove();
+    },
+  };
+}
+
+export const press = (keys: string): Promise<void> => userEvent.keyboard(keys);
+
+/** 꾹 누른 키의 반복 입력(실제 키보드로는 만들기 어려워 직접 보낸다). */
+export const repeatKey = (code: string): boolean => window.dispatchEvent(new KeyboardEvent('keydown', { code, repeat: true, bubbles: true, cancelable: true }));

@@ -416,7 +416,7 @@ describe('레이스 중(메뉴 숨김) · 일시정지 · 결과', () => {
     await press('{Escape}');
     expect(calls.pause).toBe(1);
     expect(screen()).toBe('pause');
-    expect(focusedText()).toBe('계속하기');
+    expect(focusedText()).toContain('계속하기');
     await press('{Escape}');
     expect(calls.resume).toBe(1);
     expect(menu.visible).toBe(false);
@@ -429,16 +429,20 @@ describe('레이스 중(메뉴 숨김) · 일시정지 · 결과', () => {
     expect(menu.visible).toBe(false);
   });
 
-  it('일시정지: 다시 시작 · 메뉴로', async () => {
+  it('일시정지: 다시 시작 · 메뉴로(레이스를 버리는 행동이라 한 번 더 눌러야 한다)', async () => {
     const { menu, calls } = make();
     menu.show('pause');
     await press('{ArrowDown}');
+    await press('{Enter}');
+    expect(calls.restart).toBe(0);
     await press('{Enter}');
     expect(calls.restart).toBe(1);
     expect(menu.visible).toBe(false);
     menu.show('pause');
     await press('{ArrowUp}');
-    expect(focusedText()).toBe('메뉴로');
+    expect(focusedText()).toContain('메뉴로');
+    await press('{Enter}');
+    expect(calls.backToMenu).toBe(0);
     await press('{Enter}');
     expect(calls.backToMenu).toBe(1);
     expect(screen()).toBe('main');

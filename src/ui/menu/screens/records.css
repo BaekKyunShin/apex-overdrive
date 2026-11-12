@@ -1,42 +1,224 @@
-/* 기록(기본 모양 — 다음 단계에서 다시 디자인한다). */
+/*
+ * 기록: 왼쪽 단의 기록지 한 장(패널) — 위는 트랙별 최고 랩, 맨 아래 줄은 통산 통계.
+ * 배경(출발 게이트 전광판·그리드 차)이 복잡한 자리라 글자는 모두 패널 안에 둔다.
+ * 패널을 안쪽 여백만큼 왼쪽으로 빼서, 패널 안 글자의 왼쪽 끝이 화면 제목과 같은 정렬선(96u)에 온다.
+ */
 .mn-records {
-  width: calc(760 * var(--u));
-  gap: var(--s-24);
+  --pad-x: var(--s-32);
+  left: calc(var(--safe-x) - var(--pad-x));
+  width: calc(684 * var(--u));
+  gap: 0;
 }
 
-.mn-records__table {
+.mn-rec__sheet {
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 auto;
+  min-height: 0;
+  padding: 0;
+  /* 전광판 조명이 뒤에 와도 보라 숫자의 대비가 남도록 패널 바탕을 한 겹 더 짙게. */
+  background: linear-gradient(rgba(var(--ink-rgb), 0.34), rgba(var(--ink-rgb), 0.34)), var(--graphite);
+}
+
+/* 트랙이 늘어 넘치면 이 안에서만 스크롤한다(방향키·휠). 막대는 감춘다 — 조작 안내 줄이 알려 준다. */
+.mn-rec__list {
+  flex: 0 1 auto;
+  min-height: 0;
+  scrollbar-width: none;
+}
+.mn-rec__list.is-more {
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 64 * var(--u)), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 64 * var(--u)), transparent);
+}
+
+/* ── 트랙 한 칸 ─────────────────────────────────────────────────────── */
+.mn-record {
+  padding: calc(28 * var(--u)) var(--pad-x) var(--s-24);
+}
+.mn-record + .mn-record {
   border-top: 1px solid var(--hair);
 }
-.mn-record {
-  display: grid;
-  grid-template-columns: calc(220 * var(--u)) calc(150 * var(--u)) minmax(0, 1fr);
-  align-items: baseline;
-  column-gap: var(--s-16);
-  padding: var(--s-16) 0;
-  border-bottom: 1px solid var(--hair);
+
+.mn-record__head {
+  display: flex;
+  align-items: center;
+  gap: var(--s-16);
+}
+.mn-record__map {
+  flex: none;
+  width: max(63px, calc(84 * var(--u)));
+  height: max(45px, calc(60 * var(--u)));
+  overflow: visible;
+}
+.mn-record__road {
+  fill: none;
+  stroke: var(--paper);
+  stroke-width: 2.6;
+  stroke-linejoin: round;
+  /* 진입 때 한 번 그려진다(출발선에서 한 바퀴). */
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: mn-rec-draw 900ms cubic-bezier(0.6, 0, 0.2, 1) 260ms forwards;
+}
+.mn-record__start {
+  fill: var(--ink);
+  stroke: var(--paper);
+  stroke-width: 2.2;
+  animation: k-fade 240ms linear 1000ms both;
+}
+.mn-record__names {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 .mn-record__k {
-  font-size: var(--fs-20);
-  font-weight: 600;
-}
-.mn-record__v {
   font-size: var(--fs-28);
-  line-height: 1;
-  color: var(--best);
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
 }
-.mn-record__v.is-empty {
-  color: var(--faint);
-}
-.mn-record__m {
+.mn-record__sub {
+  margin-top: var(--s-4);
   font-size: var(--fs-14);
   color: var(--mute);
+}
+
+/* 최고 랩(이 화면에서 가장 큰 숫자) + 그 기록을 낸 차. 숫자의 밑선과 바퀴의 접지선이 한 줄에 선다. */
+.mn-record__hero {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--s-24);
+  margin-top: calc(28 * var(--u));
+}
+.mn-record__lap {
+  display: grid;
+  gap: var(--s-12);
+}
+.mn-record__v {
+  font-size: var(--fs-64);
+  font-weight: 600;
+  line-height: 0.74;
   white-space: nowrap;
+  color: var(--best);
+}
+/* 빈 시간: 줄표가 서로 붙어 한 줄로 보이지 않게 띄운다. */
+.mn-record__v.is-empty {
+  font-weight: 500;
+  letter-spacing: 0.07em;
+  color: rgba(var(--paper-rgb), 0.5);
+}
+
+/* 머리줄 오른쪽: 그 기록을 낸 차(브랜드 위, 모델명 아래 — 바로 밑의 차 그림과 오른쪽 끝을 맞춘다). */
+.mn-record__carname {
+  display: grid;
+  flex: 0 1 auto;
+  justify-items: end;
+  gap: var(--s-4);
+  min-width: 0;
+  text-align: right;
+  white-space: nowrap;
+}
+.mn-record__model {
+  max-width: 100%;
+  font-size: var(--fs-20);
+  font-weight: 600;
+  line-height: 1.2;
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.mn-record__thumb {
+  display: block;
+  flex: none;
+  width: calc(288 * var(--u));
+  aspect-ratio: 3 / 1;
+  /* 그림 아래쪽 7.5%는 접지 그림자뿐이다: 그만큼 내려 바퀴가 숫자 밑선에 닿게 한다. */
+  margin-bottom: calc(-7 * var(--u));
+  user-select: none;
+}
 
-.mn-records__career .k-cell__v {
+.mn-record__cells {
+  margin-top: calc(28 * var(--u));
+  padding-top: var(--s-16);
+  border-top: 1px solid var(--hair);
+}
+.mn-record__cells .k-cell {
+  flex: 1 1 0;
+}
+.mn-rec__unit {
+  margin-left: 0.28em;
+  font-family: var(--font-ui);
+  font-size: var(--fs-12);
+  font-weight: 500;
+  color: var(--mute);
+}
+
+/* 기록이 없는 트랙: 빈 시간 + 무엇을 하면 채워지는지 + 그리로 가는 버튼. */
+.mn-record__invite {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-24);
+  margin-top: calc(28 * var(--u));
+  padding-top: var(--s-16);
+  border-top: 1px solid var(--hair);
+}
+.mn-record__copy {
+  display: grid;
+  gap: var(--s-4);
+  margin: 0;
+  font-size: var(--fs-14);
+  line-height: 1.5;
+  text-wrap: balance;
+  color: var(--mute);
+}
+.mn-record__lead {
+  font-size: var(--fs-16);
+  font-weight: 600;
+  color: var(--paper);
+}
+.mn-record__invite .k-btn {
+  flex: none;
+}
+
+/* ── 통산 통계(기록지의 맨 아래 줄) ─────────────────────────────────── */
+.mn-rec__career {
+  flex: none;
+  padding: var(--s-16) var(--pad-x) calc(20 * var(--u));
+  border-top: 1px solid var(--hair);
+  background: rgba(var(--ink-rgb), 0.3);
+  border-radius: 0 0 var(--r-panel) var(--r-panel);
+}
+.mn-rec__careerhead {
+  margin-bottom: var(--s-12);
+  font-weight: 600;
+  color: var(--paper);
+}
+.mn-rec__career .k-cell {
+  flex: 1 1 0;
+}
+.mn-rec__career .k-cell__v {
   font-size: var(--fs-28);
-  font-stretch: var(--stretch-num);
-  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+
+.mn-rec__warn {
+  flex: none;
+  margin: var(--s-16) 0 0;
+  padding: 0 var(--pad-x);
+}
+
+@keyframes mn-rec-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mn-record__road {
+    stroke-dashoffset: 0;
+    animation: k-fade 400ms linear both;
+  }
+  .mn-record__start {
+    animation: k-fade 400ms linear both;
+  }
 }
