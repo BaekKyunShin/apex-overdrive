@@ -1,4 +1,5 @@
 import { CanvasTexture, SRGBColorSpace } from 'three';
+import { SIGN_FONT, SPONSORS, boardTiles, drawLockup, whenSignFontsReady } from '../signage';
 
 /** 아틀라스 uv 사각형 [u0, v0, u1, v1](v0 = 아래). */
 export type UvRect = readonly [number, number, number, number];
@@ -25,17 +26,14 @@ const REGIONS = {
 
 export type SignName = keyof typeof REGIONS;
 
-/** 방호벽 광고(trackMaterials)와 같은 가상 후원사. */
-const SPONSORS: { text: string; bg: string; fg: string; accent?: string }[] = [
-  { text: 'APEX', bg: '#e10b1f', fg: '#ffffff' },
-  { text: 'NEON CORE', bg: '#0b0d12', fg: '#34e0ff' },
-  { text: 'VOLTA', bg: '#f5f5f2', fg: '#101318', accent: '#ffc542' },
-  { text: 'HELIX TYRES', bg: '#ffc800', fg: '#111111' },
-  { text: 'KAIROS', bg: '#1a2a6c', fg: '#ffffff' },
-  { text: 'ORBITAL', bg: '#111418', fg: '#ff2a3c' },
-  { text: 'TURBO-X', bg: '#2fe07a', fg: '#0b0d12' },
-  { text: 'SKYWAY', bg: '#ffffff', fg: '#1d4ed8' },
-];
+/**
+ * 판이 실제로 붙는 크기(가로 ÷ 세로, venue.ts): 칸과 비율이 다른 만큼 글자를 눌러 그려야 제 비율로 보인다.
+ * banner = 출발 게이트 전광판 18 × 1.75m, ribbon = 관중석 처마 LED 띠 4.2 × 0.44m.
+ */
+const BOARD_ASPECT = { banner: 18 / 1.75, ribbon: 4.2 / 0.44 } as const;
+
+/** 자사 후원사 칸을 그리는 기준 판 비율. 실제 판은 저마다 달라서 sponsorTiles가 이 비율의 조각으로 나눠 붙인다. */
+export const HOUSE_BOARD_ASPECT = 4.8;
 
 /** 가상 팀(피트 차고 간판). */
 export const TEAMS: { name: string; code: string; color: string; fg: string }[] = [
@@ -68,16 +66,41 @@ export function signUv(name: SignName): UvRect {
   return toUv(REGIONS[name]);
 }
 
-export function sponsorUv(i: number): UvRect {
-  return toUv(sponsorRect(((i % SPONSORS.length) + SPONSORS.length) % SPONSORS.length));
+/** 판 위 구간(0~1, y는 아래가 0)과 거기 붙일 아틀라스 uv. */
+export interface SignTile {
+  x0: number;
+  x1: number;
+  y0: number;
+  y1: number;
+  uv: UvRect;
+}
+
+/**
+ * 후원사 판 i를 가로세로 비 aspect인 판에 붙일 조각들.
+ * 남의 상표는 한 조각으로 판에 맞춰 늘이고, 자사 판은 워드마크 비율이 변하지 않게 가운데 조각 + 먹색 민판으로 나눈다.
+ */
+export function sponsorTiles(i: number, aspect: number): SignTile[] {
+  const k = ((i % SPONSORS.length) + SPONSORS.length) % SPONSORS.length;
+  const r = sponsorRect(k);
+  const uv = toUv(r);
+  if (!SPONSORS[k]!.house) return [{ x0: 0, x1: 1, y0: 0, y1: 1, uv }];
+  const [x, , w, h] = r;
+  const [, v0, , v1] = uv;
+  // 세로는 위아래 2px 안쪽만 쓰므로(toUv) 판에서 그만큼 늘어난다.
+  return boardTiles(aspect, (HOUSE_BOARD_ASPECT * h) / (h - 4)).map((t) => ({
+    x0: t.x0,
+    x1: t.x1,
+    y0: t.y0,
+    y1: t.y1,
+    uv: [(x + t.u0 * w) / W, v0 + (v1 - v0) * t.v0, (x + t.u1 * w) / W, v0 + (v1 - v0) * t.v1],
+  }));
 }
 
 export function teamUv(i: number): UvRect {
   return toUv(teamRect(((i % TEAMS.length) + TEAMS.length) % TEAMS.length));
 }
 
-
-const FONT = '"Saira Variable", "Arial Black", sans-serif';
+const FONT = SIGN_FONT;
 
 /** 칸 폭에 맞춰 글자 크기를 줄여 쓴다. */
 function fitText(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, maxW: number, size: number, weight = 800, italic = true): void {
@@ -90,20 +113,15 @@ function fitText(ctx: CanvasRenderingContext2D, text: string, x: number, y: numb
   ctx.fillText(text, x, y);
 }
 
-function drawBanner(ctx: CanvasRenderingContext2D): void {
-  const [x, y, w, h] = REGIONS.banner;
-  const g = ctx.createLinearGradient(x, 0, x + w, 0);
-  g.addColorStop(0, '#05070b');
-  g.addColorStop(0.5, '#10141c');
-  g.addColorStop(1, '#05070b');
-  ctx.fillStyle = g;
-  ctx.fillRect(x, y, w, h);
-  ctx.fillStyle = '#ff2a3c';
-  ctx.fillRect(x, y + 108, w, 6);
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillStyle = '#ffffff';
-  fitText(ctx, 'APEX OVERDRIVE', x + w / 2, y + 58, w - 60, 74);
+/** 칸은 가장자리 2px 안쪽만 판에 붙는다(toUv). 그 부분이 가로세로 비 board인 판을 덮을 때 칸 전체에 해당하는 비율. */
+function cellAspect([, , w, h]: readonly [number, number, number, number], board: number): number {
+  return (board * w * (h - 4)) / (h * (w - 4));
+}
+
+/** 출발 게이트 전광판·처마 LED 띠: UI 타이틀과 같은 상표(에이펙스 라인 + 곧은 워드마크). */
+function drawHouse(ctx: CanvasRenderingContext2D): void {
+  drawLockup(ctx, REGIONS.banner, 'APEX OVERDRIVE', { aspect: cellAspect(REGIONS.banner, BOARD_ASPECT.banner), cap: 0.46 });
+  drawLockup(ctx, REGIONS.ribbon, 'APEX OVERDRIVE', { aspect: cellAspect(REGIONS.ribbon, BOARD_ASPECT.ribbon), cap: 0.46 });
 }
 
 /** 대형 화면: 중계 화면(순위표 + 서킷 지도 + LIVE). */
@@ -334,26 +352,28 @@ function draw(ctx: CanvasRenderingContext2D, map: readonly (readonly [number, nu
   ctx.clearRect(0, 0, W, H);
   ctx.fillStyle = '#202227';
   ctx.fillRect(0, 0, W, H);
-  drawBanner(ctx);
+  drawHouse(ctx);
   drawScreen(ctx, map);
   drawLights(ctx);
   drawTiming(ctx);
   drawPlate(ctx, REGIONS.raceControl, 'RACE CONTROL', '#0d1b3d', '#ffffff', '#e10b1f');
   drawPlate(ctx, REGIONS.standName, 'MAIN GRANDSTAND', '#111418', '#ffffff', '#ffc542');
-  drawPlate(ctx, REGIONS.ribbon, 'NEO CITY GRAND PRIX  •  APEX OVERDRIVE', '#05070b', '#34e0ff');
   drawPlate(ctx, REGIONS.paddock, 'PADDOCK CLUB', '#f2f2ef', '#0d1b3d', '#e10b1f');
   drawGarage(ctx, REGIONS.garage, false);
   drawGarage(ctx, REGIONS.garageLit, true);
   drawInterior(ctx, REGIONS.lounge, 0);
   drawInterior(ctx, REGIONS.loungeBlinds, 1);
   drawInterior(ctx, REGIONS.loungeBar, 2);
-  SPONSORS.forEach((sp, i) => drawPlate(ctx, sponsorRect(i), sp.text, sp.bg, sp.fg, sp.accent));
+  SPONSORS.forEach((sp, i) => {
+    if (sp.house) drawLockup(ctx, sponsorRect(i), sp.text, { aspect: HOUSE_BOARD_ASPECT, cap: 0.44 });
+    else drawPlate(ctx, sponsorRect(i), sp.text, sp.bg, sp.fg, sp.accent);
+  });
   TEAMS.forEach((t, i) => drawPlate(ctx, teamRect(i), t.name, t.color, t.fg));
 }
 
 /**
  * 구조물 간판·LED 아틀라스(2048×1280 캔버스). map = 대형 화면에 그릴 서킷 지도(xz 점들).
- * 글꼴(Saira)이 늦게 오면 다시 그린다.
+ * 글꼴(워드마크 Zalando, 후원사 Saira)이 늦게 오면 다시 그린다.
  */
 export function createSignAtlas(map: readonly (readonly [number, number])[]): CanvasTexture {
   const c = document.createElement('canvas');
@@ -364,14 +384,9 @@ export function createSignAtlas(map: readonly (readonly [number, number])[]): Ca
   const t = new CanvasTexture(c);
   t.colorSpace = SRGBColorSpace;
   t.anisotropy = 8;
-  if (document.fonts) {
-    void document.fonts
-      .load(`italic 800 48px ${FONT}`)
-      .then(() => {
-        draw(ctx, map);
-        t.needsUpdate = true;
-      })
-      .catch(() => undefined);
-  }
+  whenSignFontsReady(() => {
+    draw(ctx, map);
+    t.needsUpdate = true;
+  });
   return t;
 }
