@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { resolveConditions, TIMES_OF_DAY, WEATHERS, SKY_META } from './conditions';
+import { resolveConditions, TIMES_OF_DAY, WEATHERS, SKY_META, type Conditions, type TimeOfDay, type Weather } from './conditions';
 
 describe('resolveConditions', () => {
   it('12가지 조합 모두 유효한 범위의 값을 낸다', () => {
@@ -213,5 +213,139 @@ describe('실사 하늘(HDRI) 선택', () => {
     const sky = meta.horizon.map((v, i) => v * c.skyIntensity * c.skyTint[i]!);
     const ratio = (a: number[]) => a[2]! / Math.max(1e-6, a[0]!);
     expect(Math.abs(ratio(c.fogColor) - ratio(sky))).toBeLessThan(0.15);
+  });
+});
+
+describe('흐린 밤하늘: 낮은 구름에 비친 도시 불빛', () => {
+  const luma = (c: readonly number[]): number => c[0]! * 0.2126 + c[1]! * 0.7152 + c[2]! * 0.0722;
+  const GLOW = ['rain', 'fog', 'snow'] as const;
+  /** 하늘 사진의 지평선·천정 띠가 화면에서 갖는 색(선형, 노출 전). 하늘 셰이더(sky.ts photoSky)와 같은 계산. */
+  const skyBand = (c: Conditions, band: 'horizon' | 'zenith'): number[] => {
+    const meta = SKY_META[c.skyMap];
+    const tint = band === 'horizon' ? c.skyTint : c.skyZenithTint;
+    // 밝은 구름 누르기: 저장값(원래 밝기 ÷ scale)의 휘도 Y에 대해 1 / (1 + skyFlatten × Y)
+    const flat = 1 / (1 + (c.skyFlatten * luma(meta[band])) / meta.scale);
+    return meta[band].map((v, i) => v * flat * c.skyIntensity * tint[i]!);
+  };
+
+  it('밤 비·안개·눈: 지평선 하늘과 안개가 검지도, 회색으로 뜨지도 않는다', () => {
+    const clearNight = luma(skyBand(resolveConditions('night', 'clear'), 'horizon'));
+    const sunsetRain = luma(skyBand(resolveConditions('sunset', 'rain'), 'horizon'));
+    for (const w of GLOW) {
+      const c = resolveConditions('night', w);
+      for (const col of [skyBand(c, 'horizon'), c.fogColor]) {
+        // 예전 값(0.006~0.007)은 화면에서 검정이었다. 맑은 밤 지평선(0.022)보다 밝고, 노을 비(0.17)의 절반보다 어둡다.
+        expect(luma(col), w).toBeGreaterThan(clearNight);
+        expect(luma(col), w).toBeGreaterThan(0.025);
+        expect(luma(col), w).toBeLessThan(0.08);
+        expect(luma(col), w).toBeLessThan(sunsetRain * 0.5);
+      }
+    }
+  });
+
+  it('지평선은 나트륨등 주황~분홍으로 따뜻하고, 천정은 더 어두운 자줏빛 회색이다', () => {
+    for (const w of GLOW) {
+      const c = resolveConditions('night', w);
+      const h = skyBand(c, 'horizon');
+      const z = skyBand(c, 'zenith');
+      // 안개 낀 밤은 하늘 전체가 고르게 빛나 차이가 가장 작다(그래도 지평선이 25% 넘게 밝다).
+      expect(luma(h), w).toBeGreaterThan(luma(z) * 1.25);
+      // 천정도 검정은 아니다(구름 결이 보인다).
+      expect(luma(z), w).toBeGreaterThan(0.008);
+      // 지평선: 빨강이 가장 세고 파랑의 1.5배 이상(주황~분홍), 그래도 단색 주황은 아니다.
+      expect(h[0]!, w).toBeGreaterThan(h[1]!);
+      expect(h[0]! / h[2]!, w).toBeGreaterThan(1.5);
+      expect(h[0]! / h[2]!, w).toBeLessThan(6);
+      // 천정: 초록이 가장 약하고(자줏빛) 빨강·파랑이 크게 다르지 않다(회색에 가깝다).
+      expect(z[1]!, w).toBeLessThan(Math.min(z[0]!, z[2]!));
+      expect(z[0]! / z[2]!, w).toBeGreaterThan(0.55);
+      expect(z[0]! / z[2]!, w).toBeLessThan(1.5);
+      expect(Math.max(...z) / Math.min(...z), w).toBeLessThan(2);
+      // 지평선이 천정보다 따뜻하다.
+      expect(h[0]! / h[2]!, w).toBeGreaterThan(z[0]! / z[2]!);
+    }
+  });
+
+  it('안개 색은 지평선 불빛을 따른다(먼 건물이 검은 허공이 아니라 빛나는 안개 속 실루엣으로 읽힌다)', () => {
+    for (const w of GLOW) {
+      const c = resolveConditions('night', w);
+      const h = skyBand(c, 'horizon');
+      c.fogColor.forEach((v, i) => expect(v / h[i]!, `${w} ${i}`).toBeCloseTo(1, 1));
+      // 계산 하늘(사진이 오기 전)도 같은 색에서 출발한다: 사진이 도착할 때 검정 → 주황으로 튀지 않게.
+      expect(luma(c.skyHorizon) / luma(h), w).toBeGreaterThan(0.6);
+      expect(luma(c.skyHorizon) / luma(h), w).toBeLessThan(1.4);
+      expect(luma(c.skyZenith), w).toBeLessThan(luma(c.skyHorizon));
+    }
+  });
+
+  it('해(달) 쪽 안개 색: 흐린 밤에는 달이 구름에 가려 안개가 달 쪽으로 허옇게 뜨지 않는다', () => {
+    for (const w of GLOW) {
+      const c = resolveConditions('night', w);
+      c.fogSunColor.forEach((v, i) => expect(v, `${w} ${i}`).toBeCloseTo(c.fogColor[i]!, 6));
+    }
+    // 나머지는 그대로: 해(달) 색과 안개 색을 섞는다(밤 0.85, 낮·노을 0.45 + 흐림 × 0.5). 낮·노을은 1.15배.
+    for (const t of TIMES_OF_DAY) {
+      for (const w of WEATHERS) {
+        if (t === 'night' && w !== 'clear') continue;
+        const c = resolveConditions(t, w);
+        const k = t === 'night' ? 0.85 : 0.45 + c.overcast * 0.5;
+        const gain = t === 'night' ? 1 : 1.15;
+        c.fogSunColor.forEach((v, i) => expect(v, `${t}/${w} ${i}`).toBeCloseTo((c.sunColor[i]! + (c.fogColor[i]! - c.sunColor[i]!) * k) * gain, 6));
+      }
+    }
+    // 맑은 밤은 달 쪽 안개가 푸르스름하게 밝다.
+    const clear = resolveConditions('night', 'clear');
+    expect(luma(clear.fogSunColor)).toBeGreaterThan(luma(clear.fogColor) * 2);
+  });
+
+  it('눈 오는 밤이 가장 밝고(눈밭이 불빛을 되비춘다), 안개 낀 밤은 하늘이 가장 고르다', () => {
+    const [rain, fog, snow] = GLOW.map((w) => resolveConditions('night', w)) as [Conditions, Conditions, Conditions];
+    expect(luma(skyBand(snow, 'horizon'))).toBeGreaterThan(luma(skyBand(rain, 'horizon')));
+    expect(luma(skyBand(snow, 'horizon'))).toBeGreaterThan(luma(skyBand(fog, 'horizon')));
+    const spread = (c: Conditions): number => luma(skyBand(c, 'horizon')) / luma(skyBand(c, 'zenith'));
+    expect(spread(fog)).toBeLessThan(spread(rain));
+    expect(spread(fog)).toBeLessThan(spread(snow));
+  });
+
+  it('천정 쪽 색조·구름 누르기는 흐린 밤에만 쓴다(나머지는 색조가 하나, 누르기 0이라 화면이 그대로다)', () => {
+    for (const t of TIMES_OF_DAY) {
+      for (const w of WEATHERS) {
+        const c = resolveConditions(t, w);
+        const id = `${t}/${w}`;
+        if (t === 'night' && w !== 'clear') {
+          expect(c.skyZenithTint, id).not.toEqual(c.skyTint);
+          // 구름 전체가 아래에서 고르게 비치므로 해 쪽 밝은 구름(낮 사진에서 4배쯤 밝다)을 눌러 준다.
+          expect(c.skyFlatten, id).toBeGreaterThan(1);
+          expect(c.skyFlatten, id).toBeLessThanOrEqual(8);
+        } else {
+          expect(c.skyZenithTint, id).toEqual(c.skyTint);
+          expect(c.skyFlatten, id).toBe(0);
+        }
+      }
+    }
+  });
+
+  it('낮·노을·맑은 밤의 하늘·안개·하늘빛은 그대로다(회귀 방지)', () => {
+    // [시간대, 날씨, 하늘 사진, 밝기, 색조, 안개 색, 반구광 하늘색]
+    const expected: [TimeOfDay, Weather, string, number, number[], number[], number[]][] = [
+      ['day', 'clear', 'day', 0.55, [1, 1, 1], [0.24294, 0.2611, 0.31679], [0.4793, 0.6584, 0.9131]],
+      ['day', 'rain', 'overcast', 0.62, [1, 1, 1.02], [0.42161, 0.44889, 0.5125], [0.3685, 0.4127, 0.4749]],
+      ['day', 'fog', 'overcast', 0.8, [1, 1, 1], [0.54402, 0.57921, 0.64833], [0.4907, 0.5552, 0.6459]],
+      ['day', 'snow', 'snow', 0.95, [0.98, 1, 1.04], [0.57147, 0.57572, 0.57016], [0.538, 0.5957, 0.6766]],
+      ['sunset', 'clear', 'sunset', 0.38, [1, 1, 1], [1, 0.72504, 0.47511], [0.2623, 0.2747, 0.552]],
+      ['sunset', 'rain', 'overcast', 0.26, [1.2, 0.86, 0.68], [0.21217, 0.16189, 0.14328], [0.1771, 0.1834, 0.244]],
+      ['sunset', 'fog', 'overcast', 0.34, [1.2, 0.88, 0.7], [0.27745, 0.21662, 0.19288], [0.2373, 0.246, 0.3357]],
+      ['sunset', 'snow', 'snow', 0.4, [1.15, 0.9, 0.78], [0.28236, 0.21817, 0.18005], [0.2568, 0.2658, 0.343]],
+      ['night', 'clear', 'night', 0.012, [0.8, 0.9, 1.15], [0.01571, 0.02303, 0.02949], [0.0232, 0.0356, 0.0844]],
+    ];
+    for (const [t, w, sky, intensity, tint, fog, hemi] of expected) {
+      const c = resolveConditions(t, w);
+      const id = `${t}/${w}`;
+      expect(c.skyMap, id).toBe(sky);
+      expect(c.skyIntensity, id).toBe(intensity);
+      expect(c.skyTint, id).toEqual(tint);
+      c.fogColor.forEach((v, i) => expect(v, `${id} 안개 ${i}`).toBeCloseTo(fog[i]!, 4));
+      c.hemiSky.forEach((v, i) => expect(v, `${id} 하늘빛 ${i}`).toBeCloseTo(hemi[i]!, 3));
+    }
   });
 });

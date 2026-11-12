@@ -34,12 +34,16 @@ uniform sampler2D skyMap;
 uniform float skyMix;
 uniform float skyScale;
 uniform vec3 skyTint;
+uniform vec3 skyTintTop;
+uniform float skyFlatten;
 uniform float skyRot;
 uniform vec3 skyFog;
 uniform float skyFogBlend;
 varying vec3 vDir;
 
 // 실사 하늘 사진(위쪽 반구 정방형). 이음매(u=0/1)에서 밉맵이 튀지 않게 미분을 감싸서 쓴다.
+// 색조는 지평선(skyTint) → 천정(skyTintTop)으로 이어진다. 보통은 둘이 같고, 흐린 밤만 다르다(구름에 비친 도시 불빛):
+// 불빛은 지평선에 붙어 있고 고도 30°면 87%가 천정 색이다. skyFlatten은 밝은 구름을 눌러 하늘을 고르게 한다(0 = 그대로).
 vec3 photoSky(vec3 dir) {
   float u = atan(dir.z, dir.x) * 0.15915494 + 0.5 + skyRot * 0.15915494;
   float v = asin(clamp(dir.y, 0.0, 1.0)) * 0.63661977;
@@ -48,7 +52,11 @@ vec3 photoSky(vec3 dir) {
   vec2 dy = dFdy(uv);
   dx.x -= floor(dx.x + 0.5);
   dy.x -= floor(dy.x + 0.5);
-  return textureGrad(skyMap, vec2(fract(uv.x), uv.y), dx, dy).rgb * skyScale * skyTint;
+  vec3 photo = textureGrad(skyMap, vec2(fract(uv.x), uv.y), dx, dy).rgb;
+  photo /= 1.0 + skyFlatten * dot(photo, vec3(0.2126, 0.7152, 0.0722));
+  // mix() 대신 차이를 더한다: 두 색조가 같으면 정확히 skyTint(다른 시간대·날씨의 화면이 한 비트도 안 바뀐다).
+  vec3 tint = skyTint + (skyTintTop - skyTint) * (1.0 - exp(-4.0 * clamp(dir.y, 0.0, 1.0)));
+  return photo * skyScale * tint;
 }
 
 float hash12(vec2 p) {
@@ -183,6 +191,8 @@ export class Sky {
         skyMix: { value: 0 },
         skyScale: { value: 1 },
         skyTint: { value: new Color(1, 1, 1) },
+        skyTintTop: { value: new Color(1, 1, 1) },
+        skyFlatten: { value: 0 },
         skyRot: { value: 0 },
         skyFog: { value: new Color() },
         skyFogBlend: { value: 0 },
@@ -212,13 +222,18 @@ export class Sky {
     u['stars']!.value = p.stars;
   }
 
-  /** 실사 하늘 사진을 쓴다(null이면 계산 하늘). scale = 저장 배율 × 밝기, rotation = 방위 회전(rad). */
-  setPhoto(map: Texture | null, scale: number, tint: Color, rotation: number, fog: Color, fogBlend: number): void {
+  /**
+   * 실사 하늘 사진을 쓴다(null이면 계산 하늘). scale = 저장 배율 × 밝기, rotation = 방위 회전(rad).
+   * tint = 지평선 쪽 색조, tintTop = 천정 쪽 색조(같으면 하늘 전체가 한 색조), flatten = 밝은 구름 누르기(0 = 그대로).
+   */
+  setPhoto(map: Texture | null, scale: number, tint: Color, tintTop: Color, flatten: number, rotation: number, fog: Color, fogBlend: number): void {
     const u = this.u;
     u['skyMap']!.value = map;
     u['skyMix']!.value = map ? 1 : 0;
     u['skyScale']!.value = scale;
     (u['skyTint']!.value as Color).copy(tint);
+    (u['skyTintTop']!.value as Color).copy(tintTop);
+    u['skyFlatten']!.value = flatten;
     u['skyRot']!.value = rotation;
     (u['skyFog']!.value as Color).copy(fog);
     u['skyFogBlend']!.value = fogBlend;
