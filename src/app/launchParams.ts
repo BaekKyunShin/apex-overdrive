@@ -11,6 +11,8 @@ const WEATHERS: readonly Weather[] = ['clear', 'rain', 'fog', 'snow'];
 export interface LaunchParams {
   track?: string;
   car?: string;
+  /** 플레이어 차 도장색(0xRRGGBB). 없으면 모델 원래 색. */
+  paint?: number;
   timeOfDay?: TimeOfDay;
   weather?: Weather;
   seed?: number;
@@ -43,6 +45,12 @@ function intParam(value: string | null, min: number, max: number): number | unde
   return Number.isFinite(n) ? clamp(Math.round(n), min, max) : undefined;
 }
 
+/** 여섯 자리 16진수 색(#rrggbb, #은 없어도 된다) → 0xRRGGBB. */
+function colorParam(value: string | null): number | undefined {
+  const hex = value?.match(/^#?([0-9a-f]{6})$/i)?.[1];
+  return hex === undefined ? undefined : parseInt(hex, 16);
+}
+
 function flag(q: URLSearchParams, key: string): boolean {
   if (!q.has(key)) return false;
   const v = q.get(key);
@@ -54,6 +62,7 @@ export function parseLaunchParams(search: string): LaunchParams {
   return {
     track: q.get('track') ?? undefined,
     car: q.get('car') ?? undefined,
+    paint: colorParam(q.get('paint')),
     timeOfDay: pickOne(q.get('tod'), TIMES),
     weather: pickOne(q.get('weather'), WEATHERS),
     seed: intParam(q.get('seed'), 0, 2 ** 31 - 1),

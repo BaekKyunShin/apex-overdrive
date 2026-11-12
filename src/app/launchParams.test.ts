@@ -45,6 +45,19 @@ describe('parseLaunchParams', () => {
   });
 });
 
+describe('차 색', () => {
+  it('paint는 여섯 자리 16진수 색(#은 있어도 없어도 된다)', () => {
+    expect(parseLaunchParams('?paint=2366c4').paint).toBe(0x2366c4);
+    expect(parseLaunchParams('?paint=%23B5121B').paint).toBe(0xb5121b);
+    expect(parseLaunchParams('?paint=000000').paint).toBe(0);
+  });
+
+  it('없거나 색이 아니면 정하지 않는다(모델 원래 색)', () => {
+    expect(parseLaunchParams('').paint).toBeUndefined();
+    for (const bad of ['red', 'fff', '2366c4ff', '12345g', '']) expect(parseLaunchParams(`?paint=${bad}`).paint, bad).toBeUndefined();
+  });
+});
+
 describe('그래픽 품질·해상도 자동 조절', () => {
   it('quality는 low·medium·high만 받는다(없거나 모르는 값은 정하지 않음 → 저장된 설정)', () => {
     expect(parseLaunchParams('?quality=medium').quality).toBe('medium');
