@@ -29,6 +29,12 @@ export function powerFraction(rpm: number, redlineRpm: number): number {
   return redlineRpm > 0 ? clamp(rpm / redlineRpm, 0, 1) : 0;
 }
 
+/** 레드존(레드라인 눈금 → 다이얼 끝) 중 바늘이 지나온 비율 0~1. 레드존이 없는 다이얼(redlineFraction ≥ 1)은 늘 0. */
+export function redZoneFill(fraction: number, redlineFraction: number): number {
+  if (redlineFraction >= 1) return 0;
+  return clamp((fraction - redlineFraction) / (1 - redlineFraction), 0, 1);
+}
+
 export function shiftLightCount(rpm: number, idleRpm: number, redlineRpm: number, count: number): number {
   const span = redlineRpm - idleRpm;
   if (span <= 0) return 0;

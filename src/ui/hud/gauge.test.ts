@@ -6,6 +6,7 @@ import {
   polarPoint,
   powerFraction,
   powerTicks,
+  redZoneFill,
   rpmFraction,
   shiftLightCount,
   tachScale,
@@ -48,6 +49,23 @@ describe('powerFraction', () => {
 
   it('stays at zero for a missing redline', () => {
     expect(powerFraction(1000, 0)).toBe(0);
+  });
+});
+
+describe('redZoneFill', () => {
+  it('stays empty until the needle reaches the redline mark', () => {
+    expect(redZoneFill(0, 0.8)).toBe(0);
+    expect(redZoneFill(0.8, 0.8)).toBe(0);
+  });
+
+  it('fills the red zone in step with the needle and tops out at the dial end', () => {
+    expect(redZoneFill(0.9, 0.8)).toBeCloseTo(0.5, 10);
+    expect(redZoneFill(1, 0.8)).toBe(1);
+    expect(redZoneFill(1.4, 0.8)).toBe(1);
+  });
+
+  it('is always empty for a dial without a red zone', () => {
+    expect(redZoneFill(1, 1)).toBe(0);
   });
 });
 
