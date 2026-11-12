@@ -25,7 +25,7 @@ export interface SkillChainLinks {
 }
 
 /**
- * 오른쪽 위(순위 배지 아래) 스킬 체인 계기: 드리프트 계기와 같은 기울어진 유리 판·배수 색 단계로
+ * 오른쪽 위(순위 배지 아래) 스킬 체인 계기: 드리프트 계기와 같은 흑연 판·배수 색 단계로
  * 배수(×1~×5), 굴러 올라가는 총점, 다음 기술까지 남은 여유 막대, 아래로 최근 기술 3줄(NEAR MISS +620 …)을 보여 준다.
  * 확정되면 +총점이 니트로 게이지로 날아가고(×2 이상), 크게 부딪혀 끊기면 빨간 CHAIN BROKEN을 잠깐 띄운다.
  */
@@ -65,7 +65,7 @@ export class SkillChainMeter {
     this.mult = new AttrSlot(root, 'data-mult');
 
     this.body = h('div', 'hud-sc__body', root);
-    const slab = h('div', 'hud-sc__slab hud-slab', this.body);
+    const slab = h('div', 'hud-sc__slab hud-panel', this.body);
     this.flash = h('i', 'hud-sc__flash', slab);
     const head = h('div', 'hud-sc__head', slab);
     this.tag = new TextSlot(h('span', 'hud-sc__tag', head));
@@ -82,7 +82,7 @@ export class SkillChainMeter {
 
     this.pop = h('div', 'hud-sc__pop', root);
     this.pop.hidden = true;
-    this.popGrade = h('span', 'hud-sc__grade', this.pop);
+    this.popGrade = h('span', 'hud-sc__grade hud-wide', this.pop);
     this.popGain = h('span', 'hud-sc__gain hud-num', this.pop);
   }
 

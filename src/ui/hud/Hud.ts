@@ -1,3 +1,4 @@
+import '../kit/tokens.css';
 import './hud.css';
 import './race-feedback.css';
 import { Banner } from './Banner';
@@ -41,7 +42,9 @@ export class Hud {
     this.root = h('div', 'hud', parent);
     // 니어미스 가장자리 번쩍임은 다른 판보다 아래에 깔리도록 먼저 붙인다.
     this.edges = new EdgeFlash(this.root);
-    this.lap = new LapPanel(this.root);
+    // 왼쪽 위 타이밍 타워: 내 랩(위)과 섹터·순위표(아래)가 판 하나에 담긴다.
+    const tower = h('div', 'hud-tower hud-panel hud-frost', this.root);
+    this.lap = new LapPanel(tower);
     this.position = new PositionBadge(this.root);
     this.minimap = new Minimap(this.root);
     this.cluster = new SpeedCluster(this.root);
@@ -53,7 +56,7 @@ export class Hud {
     this.slipTag = new SlipstreamTag(this.root);
     this.lights = new StartLights(this.root);
     this.results = new Results(this.root);
-    this.standings = new Standings(this.root);
+    this.standings = new Standings(tower);
   }
 
   /** 순위표와 이번 랩 섹터 색. */
@@ -126,7 +129,7 @@ export class Hud {
     this.overtakePop.show(name, slipstream);
   }
 
-  /** 가운데 알림 띠(약 1.8초 뒤 사라짐). record = 금색, warning = 깜박이는 빨강. */
+  /** 가운데 알림 판(약 1.8초 뒤 사라짐). info = 흰 판, record = 보라, warning = 깜박이는 빨강. */
   notify(text: string, kind: NotifyKind = 'info'): void {
     this.banner.show(text, kind);
   }

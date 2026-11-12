@@ -16,13 +16,13 @@ export class PositionBadge {
   private last: number | undefined;
 
   constructor(parent: HTMLElement) {
-    const root = h('div', 'hud-pos hud-slab', parent);
+    const root = h('div', 'hud-pos hud-panel', parent);
     this.root = root;
     root.hidden = true;
     this.hidden = new HiddenSlot(root);
     this.flash = h('i', 'hud-pos__flash', root);
-    h('span', 'hud-pos__p', root, 'P');
-    this.valueEl = h('span', 'hud-pos__value hud-num', root);
+    h('span', 'hud-pos__p hud-wide', root, 'P');
+    this.valueEl = h('span', 'hud-pos__value hud-wide', root);
     this.value = new TextSlot(this.valueEl);
     this.total = new TextSlot(h('span', 'hud-pos__total hud-num', root));
   }

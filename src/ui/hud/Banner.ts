@@ -3,13 +3,11 @@ import type { NotifyKind } from './types';
 
 const DURATION = 1800;
 const MAX_QUEUE = 3;
-const SKEW = 'skewX(-14deg)';
 
-/** 화면 가운데 위 알림 띠. 겹치면 줄을 세우고, 기다리는 알림이 있으면 지금 것을 빨리 넘긴다. */
+/** 화면 가운데 위 알림 판(정보 = 흰 판, 기록 = 보라, 경고 = 깜박이는 빨강). 겹치면 줄을 세우고, 기다리는 알림이 있으면 지금 것을 빨리 넘긴다. */
 export class Banner {
   private readonly root: HTMLDivElement;
   private readonly bg: HTMLElement;
-  private readonly shine: HTMLElement;
   private readonly text: HTMLSpanElement;
   private readonly queue: { text: string; kind: NotifyKind }[] = [];
   private anims: Animation[] = [];
@@ -20,9 +18,7 @@ export class Banner {
     this.root.setAttribute('role', 'status');
     const bar = h('div', 'hud-banner__bar', this.root);
     this.bg = h('i', 'hud-banner__bg', bar);
-    // 금빛 띠를 가로지르는 반짝임. 기울어진 배경 안에 넣어 띠 모양대로 잘리게 한다.
-    this.shine = h('i', 'hud-banner__shine', this.bg);
-    this.text = h('span', 'hud-banner__text', bar);
+    this.text = h('span', 'hud-banner__text hud-wide', bar);
   }
 
   show(text: string, kind: NotifyKind): void {
@@ -52,13 +48,13 @@ export class Banner {
     );
     this.anims = [main];
     if (!still) {
-      // 띠가 왼쪽에서 펼쳐지고 글자가 뒤따라 미끄러져 들어온다.
+      // 판이 왼쪽에서 펼쳐지고 글자가 뒤따라 미끄러져 들어온다.
       this.anims.push(
         this.bg.animate(
           [
-            { transform: `${SKEW} scaleX(0)`, easing: 'cubic-bezier(.2,.9,.25,1)' },
-            { transform: `${SKEW} scaleX(1)`, offset: 0.14 },
-            { transform: `${SKEW} scaleX(1)`, offset: 1 },
+            { transform: 'scaleX(0)', easing: 'cubic-bezier(.2,.9,.25,1)' },
+            { transform: 'scaleX(1)', offset: 0.14 },
+            { transform: 'scaleX(1)', offset: 1 },
           ],
           timing,
         ),
@@ -72,19 +68,7 @@ export class Banner {
           timing,
         ),
       );
-      if (kind === 'record') {
-        this.anims.push(
-          this.shine.animate(
-            [
-              { transform: 'translateX(-160%)', offset: 0 },
-              { transform: 'translateX(-160%)', offset: 0.18 },
-              { transform: 'translateX(600%)', offset: 0.55 },
-              { transform: 'translateX(600%)', offset: 1 },
-            ],
-            timing,
-          ),
-        );
-      } else if (kind === 'warning') {
+      if (kind === 'warning') {
         this.anims.push(
           this.bg.animate([{ opacity: 1 }, { opacity: 0.45 }, { opacity: 1 }], { duration: 360, delay: 260, iterations: 3 }),
         );

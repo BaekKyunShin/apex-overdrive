@@ -10,6 +10,7 @@ import {
   polarPoint,
   powerFraction,
   powerTicks,
+  redZoneFill,
   rpmFraction,
   shiftLightCount,
   tachScale,
@@ -18,14 +19,15 @@ import {
 } from './gauge';
 import type { HudState } from './types';
 
-// 회전계 SVG(viewBox 0 0 240 240) 치수
+// 회전계 SVG(viewBox 0 0 240 240) 치수: 바깥부터 가는 테 → rpm 띠 → 눈금 → 숫자
 const C = 120;
+const RIM_R = 113;
 const ARC_R = 104;
-const TICK_OUT = 94;
-const MAJOR_IN = 86;
-const MINOR_IN = 90;
-const LABEL_R = 74;
-const TIP_IN = 96;
+const TICK_OUT = 96;
+const MAJOR_IN = 90;
+const MINOR_IN = 93;
+const LABEL_R = 80.5;
+const TIP_IN = 91;
 const TIP_OUT = 113;
 const DIAL_END_DEG = DIAL_START_DEG + DIAL_SWEEP_DEG;
 /** 니트로 아크: 회전계 아래쪽 틈을 왼쪽(228°)에서 오른쪽(132°)으로 채운다. */
@@ -38,8 +40,6 @@ const LIMITER_HOLD = 0.2;
 const G_RANGE = 1.5;
 const G_R = 44;
 
-let uid = 0;
-
 function tickPath(ticks: readonly DialTick[], inner: number): string {
   let d = '';
   for (const t of ticks) {
@@ -50,7 +50,10 @@ function tickPath(ticks: readonly DialTick[], inner: number): string {
   return d;
 }
 
-/** 오른쪽 아래 계기: 위쪽 240° rpm 아크 + 아래쪽 니트로 아크인 원형 계기, 속도·기어·시프트 램프, 옆에 G미터·드리프트 태그. */
+/**
+ * 오른쪽 아래 계기: 위쪽 240° rpm 띠(레드라인을 넘은 만큼만 빨강) + 아래 틈의 니트로 띠인 원형 계기.
+ * 가운데 속도·기어, 위 테두리를 따라 휜 시프트 램프, 옆에 G미터·드리프트 딱지.
+ */
 export class SpeedCluster {
   private readonly speedLead: TextSlot;
   private readonly speedValue: TextSlot;
@@ -58,13 +61,14 @@ export class SpeedCluster {
   private readonly gear: TextSlot;
   private readonly shiftCue: ClassSlot;
   private readonly fill: AttrSlot;
+  private readonly redFill: AttrSlot;
   private readonly tip: AttrSlot;
   private readonly fillPath: SVGPathElement;
   private readonly redzone: SVGPathElement;
+  private readonly redFillPath: SVGPathElement;
+  private readonly redline: SVGPathElement;
   private readonly ticks: { major: SVGPathElement; minor: SVGPathElement; redMajor: SVGPathElement; redMinor: SVGPathElement };
   private readonly labels: SVGGElement;
-  private readonly gradRpm: string;
-  private readonly gradEv: string;
   private readonly electric: ClassSlot;
   private readonly leds: HTMLElement[] = [];
   private readonly ledsHidden: HiddenSlot;
@@ -79,6 +83,8 @@ export class SpeedCluster {
   private readonly gDot: AttrSlot;
   private readonly gValue: TextSlot;
   private dialKey = '';
+  /** 레드라인 눈금의 다이얼 위치(0~1). 전기차는 레드존이 없어 1. */
+  private redFrac = 1;
   private ledLit = 0;
   private limiterHold = 0;
   private gLat = 0;
@@ -86,50 +92,23 @@ export class SpeedCluster {
   private lastGear = 0;
 
   constructor(parent: HTMLElement) {
-    const id = ++uid;
     const root = h('div', 'hud-cluster', parent);
     this.electric = new ClassSlot(root, 'is-electric');
 
-    const leds = h('div', 'hud-leds', root);
-    for (let i = 0; i < LED_COUNT; i++) this.leds.push(h('i', '', leds));
-    this.ledsHidden = new HiddenSlot(leds);
-    this.ledsLimiter = new ClassSlot(leds, 'is-limiter');
-
-    const disc = h('div', 'hud-tach hud-glass', root);
+    const disc = h('div', 'hud-tach hud-panel hud-frost', root);
     this.hot = new ClassSlot(disc, 'is-hot');
     const s = svg('svg', { class: 'hud-tach__svg', viewBox: '0 0 240 240' }, disc);
-    const defs = svg('defs', {}, s);
-    this.gradRpm = `hud-rpm-${id}`;
-    this.gradEv = `hud-ev-${id}`;
-    const nitroGrad = `hud-nitro-${id}`;
-    const grad = (gid: string, x1: number, x2: number, stops: [number, string][]): void => {
-      const lg = svg('linearGradient', { id: gid, gradientUnits: 'userSpaceOnUse', x1, y1: 0, x2, y2: 0 }, defs);
-      for (const [o, c] of stops) svg('stop', { offset: o, 'stop-color': c }, lg);
-    };
-    // 낮은 rpm은 은은한 흰색, 위로 갈수록 밝아지다 레드라인 근처에서 빨강으로
-    grad(this.gradRpm, 14, 226, [
-      [0, '#a9bbd2'],
-      [0.45, '#eef4fc'],
-      [0.75, '#ffffff'],
-      [0.9, '#ff8792'],
-      [1, '#ff2a3c'],
-    ]);
-    grad(this.gradEv, 14, 226, [
-      [0, '#a9bbd2'],
-      [0.6, '#e9f1fb'],
-      [1, '#ffffff'],
-    ]);
-    grad(nitroGrad, 46, 194, [
-      [0, '#1a8fff'],
-      [0.6, '#34e0ff'],
-      [1, '#c9f9ff'],
-    ]);
 
+    svg('path', { class: 'hud-tach__rim', d: arcPath(C, C, RIM_R, DIAL_START_DEG, DIAL_END_DEG) }, s);
+    this.redline = svg('path', { class: 'hud-tach__redline', d: '' }, s);
     const full = arcPath(C, C, ARC_R, DIAL_START_DEG, DIAL_END_DEG);
     svg('path', { class: 'hud-tach__track', d: full }, s);
     this.redzone = svg('path', { class: 'hud-tach__redzone', d: '' }, s);
     this.fillPath = svg('path', { class: 'hud-tach__fill', d: full, pathLength: 1000, 'stroke-dasharray': '0 1000' }, s);
     this.fill = new AttrSlot(this.fillPath, 'stroke-dasharray');
+    // 레드존 위에 겹쳐, 레드라인을 넘은 만큼만 빨갛게 채운다.
+    this.redFillPath = svg('path', { class: 'hud-tach__redfill', d: '', pathLength: 1000, 'stroke-dasharray': '0 1000' }, s);
+    this.redFill = new AttrSlot(this.redFillPath, 'stroke-dasharray');
     this.ticks = {
       minor: svg('path', { class: 'hud-tach__tick', d: '' }, s),
       major: svg('path', { class: 'hud-tach__tick is-major', d: '' }, s),
@@ -138,6 +117,7 @@ export class SpeedCluster {
     };
     this.labels = svg('g', { class: 'hud-tach__labels' }, s);
     const tip = svg('g', { class: 'hud-tach__tip', transform: `rotate(${DIAL_START_DEG} ${C} ${C})` }, s);
+    svg('line', { class: 'hud-tach__tip-edge', x1: C, y1: C - TIP_OUT, x2: C, y2: C - TIP_IN }, tip);
     svg('line', { x1: C, y1: C - TIP_OUT, x2: C, y2: C - TIP_IN }, tip);
     this.tip = new AttrSlot(tip, 'transform');
 
@@ -145,11 +125,7 @@ export class SpeedCluster {
     this.nitroGroup = nitro;
     const nitroArc = arcPath(C, C, ARC_R, NITRO_FROM_DEG, NITRO_TO_DEG);
     svg('path', { class: 'hud-nitro__track', d: nitroArc }, nitro);
-    const nitroFill = svg(
-      'path',
-      { class: 'hud-nitro__fill', d: nitroArc, pathLength: 1000, stroke: `url(#${nitroGrad})`, 'stroke-dasharray': '0 1000' },
-      nitro,
-    );
+    const nitroFill = svg('path', { class: 'hud-nitro__fill', d: nitroArc, pathLength: 1000, 'stroke-dasharray': '0 1000' }, nitro);
     // 10칸으로 나누는 홈
     svg('path', { class: 'hud-nitro__cells', d: nitroArc, pathLength: 100, 'stroke-dasharray': '0.8 9.2', 'stroke-dashoffset': 0.4 }, nitro);
     this.nitroFill = new AttrSlot(nitroFill, 'stroke-dasharray');
@@ -159,19 +135,29 @@ export class SpeedCluster {
     const speed = h('div', 'hud-speed hud-num', disc);
     this.speedLead = new TextSlot(h('span', 'hud-speed__lead', speed));
     this.speedValue = new TextSlot(h('span', 'hud-speed__value', speed));
-    h('div', 'hud-speed__unit hud-k', disc, 'KM/H');
+    h('div', 'hud-speed__unit hud-k', disc, 'km/h');
     const gear = h('div', 'hud-gear hud-num', disc);
     this.gearEl = gear;
     this.gear = new TextSlot(gear);
     this.shiftCue = new ClassSlot(gear, 'is-shift');
 
-    // ── 계기 왼쪽: 드리프트 태그와 G미터(작은 위성 다이얼) ──
+    // 시프트 램프: 다이얼 위쪽 테두리를 따라 휜 한 줄(위치는 CSS가 --n으로 잡는다).
+    const leds = h('div', 'hud-leds', root);
+    for (let i = 0; i < LED_COUNT; i++) {
+      const led = h('i', '', leds);
+      led.style.setProperty('--n', String(i));
+      this.leds.push(led);
+    }
+    this.ledsHidden = new HiddenSlot(leds);
+    this.ledsLimiter = new ClassSlot(leds, 'is-limiter');
+
+    // ── 계기 왼쪽: 드리프트 딱지와 G미터(작은 위성 다이얼) ──
     const drift = h('div', 'hud-drift', disc);
     h('span', 'hud-drift__label', drift, 'DRIFT');
     this.driftAngle = new TextSlot(h('span', 'hud-drift__angle hud-num', drift));
     this.drift = new ClassSlot(drift, 'is-on');
 
-    const g = h('div', 'hud-g hud-glass', disc);
+    const g = h('div', 'hud-g hud-panel', disc);
     const gs = svg('svg', { class: 'hud-g__svg', viewBox: '-50 -50 100 100' }, g);
     svg('path', { class: 'hud-g__cross', d: `M-${G_R} 0H${G_R}M0 -${G_R}V${G_R}` }, gs);
     svg('circle', { class: 'hud-g__ring is-inner', r: n1(G_R / G_RANGE) }, gs);
@@ -211,7 +197,7 @@ export class SpeedCluster {
       { duration: 320, easing: 'cubic-bezier(.2,.9,.25,1)' },
     );
     this.fillPath.animate(
-      [{ filter: 'drop-shadow(0 0 9px rgba(255, 255, 255, 1)) brightness(1.7)' }, { filter: 'drop-shadow(0 0 3px rgba(255, 255, 255, 0.3)) brightness(1)' }],
+      [{ filter: 'drop-shadow(0 0 9px rgba(255, 255, 255, 1)) brightness(1.7)' }, { filter: 'drop-shadow(0 0 0 rgba(255, 255, 255, 0)) brightness(1)' }],
       { duration: 340, easing: 'ease-out' },
     );
   }
@@ -231,9 +217,12 @@ export class SpeedCluster {
       const text = svg('text', { class: t.red ? 'hud-tach__label is-red' : 'hud-tach__label', x: n1(p.x), y: n1(p.y) }, this.labels);
       text.textContent = t.label;
     }
-    const red = s.electric ? '' : arcPath(C, C, ARC_R, dialAngle(rpmFraction(s.redlineRpm, scale)), DIAL_END_DEG);
+    this.redFrac = s.electric ? 1 : rpmFraction(s.redlineRpm, scale);
+    const redFrom = dialAngle(this.redFrac);
+    const red = s.electric ? '' : arcPath(C, C, ARC_R, redFrom, DIAL_END_DEG);
     this.redzone.setAttribute('d', red);
-    this.fillPath.setAttribute('stroke', `url(#${s.electric ? this.gradEv : this.gradRpm})`);
+    this.redFillPath.setAttribute('d', red);
+    this.redline.setAttribute('d', s.electric ? '' : arcPath(C, C, RIM_R, redFrom, DIAL_END_DEG));
     this.electric.set(s.electric);
     this.ledsHidden.set(s.electric);
   }
@@ -254,6 +243,7 @@ export class SpeedCluster {
 
     const f = s.electric ? powerFraction(s.rpm, s.redlineRpm) : rpmFraction(s.rpm, tachScale(s.idleRpm, s.redlineRpm));
     this.fill.set(`${n1(f * 1000)} 1000`);
+    this.redFill.set(`${n1(redZoneFill(f, this.redFrac) * 1000)} 1000`);
     this.tip.set(`rotate(${n1(dialAngle(f))} ${C} ${C})`);
 
     this.limiterHold = s.limiter ? LIMITER_HOLD : Math.max(0, this.limiterHold - dt);

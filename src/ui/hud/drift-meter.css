@@ -1,9 +1,7 @@
 /* ── 위 가운데: 드리프트 계기(점수·배수 고리·각도·확정 여유) ── */
 .hud-dm {
   /* 배수가 오를수록 흰색 → 하늘 → 초록 → 금 → 보라로 달아오른다. 실패는 빨강. */
-  --dm: #f2f4f8;
-  --dm-ink: var(--hud-ink);
-  --dm-glow: rgba(255, 255, 255, 0.32);
+  --dm: var(--paper);
   position: absolute;
   top: calc(104 * var(--u));
   left: 50%;
@@ -12,36 +10,29 @@
 }
 
 .hud-dm[data-combo='2'] {
-  --dm: var(--data);
-  --dm-glow: rgba(52, 224, 255, 0.55);
+  --dm: var(--hud-nitro);
 }
 
 .hud-dm[data-combo='3'] {
-  --dm: var(--sector-green);
-  --dm-glow: rgba(47, 224, 122, 0.55);
+  --dm: var(--gain);
 }
 
 .hud-dm[data-combo='4'] {
-  --dm: var(--gold);
-  --dm-glow: rgba(255, 197, 66, 0.6);
+  --dm: var(--hud-reward);
 }
 
 .hud-dm[data-combo='5'] {
-  --dm: var(--sector-purple);
-  --dm-ink: #fff;
-  --dm-glow: rgba(180, 80, 255, 0.75);
+  --dm: var(--best);
 }
 
 .hud-dm.is-failed {
-  --dm: var(--accent);
-  --dm-ink: #fff;
-  --dm-glow: rgba(255, 42, 60, 0.8);
+  --dm: var(--redline);
 }
 
 .hud-dm__body {
   display: flex;
   align-items: center;
-  gap: calc(16 * var(--u));
+  gap: calc(12 * var(--u));
   opacity: 0;
   transform: translateY(calc(-10 * var(--u))) scale(0.96);
   transition:
@@ -54,10 +45,13 @@
   transform: none;
 }
 
-/* 기울어진 유리 판 + 왼쪽 색 띠(배수 색) */
+/* 흑연 판 + 왼쪽 색 띠(배수 색) */
 .hud-dm__slab {
-  min-width: calc(250 * var(--u));
-  padding: calc(11 * var(--u)) calc(40 * var(--u)) calc(17 * var(--u)) calc(34 * var(--u));
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  min-width: calc(264 * var(--u));
+  padding: calc(14 * var(--u)) calc(22 * var(--u)) calc(20 * var(--u)) calc(26 * var(--u));
 }
 
 .hud-dm__slab::after {
@@ -68,11 +62,7 @@
   left: 0;
   width: calc(5 * var(--u));
   background: var(--dm);
-  box-shadow: 0 0 calc(16 * var(--u)) var(--dm-glow);
-  transform: skewX(var(--hud-slant));
-  transition:
-    background 0.25s,
-    box-shadow 0.25s;
+  transition: background-color 0.25s;
 }
 
 /* 실패 순간 판 전체가 빨갛게 번쩍인다. */
@@ -80,84 +70,51 @@
   position: absolute;
   inset: 0;
   z-index: -1;
-  background: var(--accent);
+  background: var(--redline);
   opacity: 0;
-  transform: skewX(var(--hud-slant));
 }
 
 .hud-dm__head {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   gap: calc(12 * var(--u));
-  padding-left: calc(10 * var(--u));
 }
 
 .hud-dm__tag {
-  position: relative;
-  isolation: isolate;
-  padding: calc(4 * var(--u)) calc(12 * var(--u)) calc(4 * var(--u)) calc(13 * var(--u));
-  font-size: max(9px, calc(13 * var(--u)));
-  font-style: italic;
-  font-weight: 800;
-  letter-spacing: 0.22em;
+  font-size: max(12px, calc(14 * var(--u)));
+  font-weight: 700;
+  letter-spacing: 0.06em;
   white-space: nowrap;
-  color: var(--dm-ink);
-  transition: color 0.2s;
-}
-
-.hud-dm__tag::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background: var(--dm);
-  box-shadow: 0 0 calc(18 * var(--u)) var(--dm-glow);
-  transform: skewX(var(--hud-slant));
-  transition:
-    background 0.25s,
-    box-shadow 0.25s;
+  color: var(--dm);
+  transition: color 0.25s;
 }
 
 .hud-dm__angle {
   margin-left: auto;
-  font-size: calc(22 * var(--u));
-  color: var(--text-dim);
+  font-size: max(15px, calc(24 * var(--u)));
+  color: var(--mute);
 }
 
 .hud-dm__score {
-  margin-top: calc(4 * var(--u));
-  font-size: calc(74 * var(--u));
-  font-weight: 800;
-  letter-spacing: -0.01em;
-  text-shadow:
-    0 0 calc(26 * var(--u)) var(--dm-glow),
-    0 2px 14px rgba(0, 0, 0, 0.45);
+  margin-top: calc(2 * var(--u));
+  font-size: calc(78 * var(--u));
+  line-height: 0.94;
   transition: color 0.2s;
-}
-
-/* 실패: 흰 바탕 빨간 글씨 태그 + 빨간 줄이 그어진 흰 숫자(빨간 번쩍임 위에서도 읽히게). */
-.hud-dm.is-failed .hud-dm__tag {
-  color: var(--accent);
-}
-
-.hud-dm.is-failed .hud-dm__tag::before {
-  background: #fff;
 }
 
 /* 실패로 바뀔 때는 배수 색에서 서서히 넘어가지 않고 바로 빨개진다. */
 .hud-dm.is-failed .hud-dm__tag,
-.hud-dm.is-failed .hud-dm__tag::before,
 .hud-dm.is-failed .hud-dm__slab::after,
 .hud-dm.is-failed .hud-dm__ring,
 .hud-dm.is-failed .hud-dm__x {
   transition: none;
 }
 
+/* 실패: 빨간 줄이 그어진 숫자 */
 .hud-dm.is-failed .hud-dm__score {
-  color: #fff;
   text-decoration: line-through;
   text-decoration-thickness: calc(5 * var(--u));
-  text-decoration-color: var(--accent);
+  text-decoration-color: var(--redline);
 }
 
 /* 확정까지 남은 여유: 미끄러지는 동안 가득, 멈추면 줄어든다. */
@@ -165,28 +122,27 @@
   position: absolute;
   left: calc(26 * var(--u));
   right: calc(22 * var(--u));
-  bottom: calc(8 * var(--u));
-  height: calc(4 * var(--u));
+  bottom: calc(10 * var(--u));
+  height: max(2px, calc(3 * var(--u)));
   overflow: hidden;
-  background: rgba(255, 255, 255, 0.1);
-  transform: skewX(var(--hud-slant));
+  border-radius: calc(2 * var(--u));
+  background: rgba(var(--paper-rgb), 0.12);
 }
 
 .hud-dm__grace-fill {
   position: absolute;
   inset: 0;
   background: var(--dm);
-  box-shadow: 0 0 calc(10 * var(--u)) var(--dm-glow);
   transform-origin: 0 50%;
 }
 
 .hud-dm.is-draining .hud-dm__grace-fill {
-  background: linear-gradient(90deg, var(--accent), var(--gold));
+  background: var(--caution);
   animation: hud-dm-hurry 0.22s steps(1) infinite;
 }
 
 .hud-dm.is-draining .hud-dm__score {
-  color: rgba(242, 244, 248, 0.78);
+  color: var(--mute);
 }
 
 @keyframes hud-dm-hurry {
@@ -195,13 +151,13 @@
   }
 }
 
-/* 배수 배지: 둥근 유리 + 다음 배수까지 차오르는 고리 */
+/* 배수 배지: 둥근 판 + 다음 배수까지 차오르는 고리 */
 .hud-dm__combo {
   position: relative;
   display: grid;
   place-items: center;
-  width: calc(80 * var(--u));
-  height: calc(80 * var(--u));
+  width: calc(78 * var(--u));
+  height: calc(78 * var(--u));
   border-radius: 50%;
 }
 
@@ -220,22 +176,19 @@
 }
 
 .hud-dm__ring-track {
-  stroke: rgba(255, 255, 255, 0.1);
+  stroke: rgba(var(--paper-rgb), 0.12);
 }
 
 .hud-dm__ring {
   stroke: var(--dm);
-  stroke-linecap: round;
-  filter: drop-shadow(0 0 4px var(--dm-glow));
   transition: stroke 0.25s;
 }
 
 .hud-dm__x {
   position: relative;
-  font-size: calc(32 * var(--u));
-  font-weight: 800;
+  font-size: calc(34 * var(--u));
+  font-weight: 700;
   color: var(--dm);
-  text-shadow: 0 0 calc(16 * var(--u)) var(--dm-glow);
   transition: color 0.25s;
 }
 
@@ -253,43 +206,25 @@
 }
 
 .hud-dm__grade {
-  position: relative;
-  isolation: isolate;
-  padding: calc(4 * var(--u)) calc(18 * var(--u));
-  font-size: max(10px, calc(17 * var(--u)));
-  font-style: italic;
-  font-weight: 800;
-  letter-spacing: 0.26em;
-  color: #1d1400;
-}
-
-.hud-dm__grade::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background: linear-gradient(100deg, #f5a623, var(--gold) 40%, #ffe39a 62%, var(--gold) 85%);
-  box-shadow: 0 0 calc(22 * var(--u)) rgba(255, 197, 66, 0.55);
-  transform: skewX(-14deg);
+  padding: calc(6 * var(--u)) calc(14 * var(--u)) calc(7 * var(--u));
+  border-radius: var(--r-plate);
+  background: var(--hud-reward);
+  font-size: max(12px, calc(17 * var(--u)));
+  color: var(--ink);
 }
 
 .hud-dm__gain {
-  margin-top: calc(2 * var(--u));
-  font-size: calc(96 * var(--u));
-  font-weight: 800;
-  letter-spacing: -0.01em;
-  color: #ffd76a;
-  background: linear-gradient(180deg, #fff6d6 8%, #ffd76a 46%, #f5a623 92%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
-  filter: drop-shadow(0 0 calc(18 * var(--u)) rgba(255, 197, 66, 0.6)) drop-shadow(0 3px 8px rgba(0, 0, 0, 0.5));
+  margin-top: calc(4 * var(--u));
+  font-size: calc(104 * var(--u));
+  font-weight: 700;
+  line-height: 0.94;
+  color: var(--hud-reward);
+  text-shadow: var(--hud-ts);
 }
 
 @media (prefers-reduced-motion: reduce) {
   .hud-dm__body,
-  .hud-dm__slab::after,
-  .hud-dm__tag::before {
+  .hud-dm__slab::after {
     transition: none;
   }
 

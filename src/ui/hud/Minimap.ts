@@ -38,9 +38,8 @@ export class Minimap {
   private yaw = 0;
 
   constructor(parent: HTMLElement) {
-    const root = h('div', 'hud-map hud-glass', parent);
+    const root = h('div', 'hud-map hud-panel hud-frost', parent);
     const s = svg('svg', { class: 'hud-map__svg', viewBox: '-100 -100 200 200' }, root);
-    svg('circle', { class: 'hud-map__bezel', r: 96 }, s);
     svg('path', { class: 'hud-map__notch', d: 'M0 -99L-4.5 -91.5H4.5Z' }, s);
     const rot = svg('g', { class: 'hud-map__rot', transform: 'rotate(0)' }, s);
     this.rot = new AttrSlot(rot, 'transform');
@@ -104,7 +103,7 @@ export class Minimap {
     if (existing) return existing;
     const layer = player ? this.playerLayer : this.rivalLayer;
     const g = svg('g', { class: `hud-map__marker ${player ? 'is-player' : 'is-rival'}` }, layer);
-    if (player) svg('path', { d: 'M0 -9L6.5 6.5L0 3L-6.5 6.5Z' }, g);
+    if (player) svg('path', { d: 'M0 -11L8 8L0 3.8L-8 8Z' }, g);
     else svg('circle', { r: 4.4 }, g);
     const el = { transform: new AttrSlot(g, 'transform'), hidden: new HiddenSlot(g) };
     pool.push(el);
