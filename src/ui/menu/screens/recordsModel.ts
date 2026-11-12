@@ -5,6 +5,7 @@ import type { SaveData } from '../../../save/store';
 import type { CarSpec } from '../../../sim/vehicle/types';
 import { formatLapTime } from '../../hud/format';
 import { TIME_LABEL, WEATHER_LABEL, formatRecordDate, trackLengthKm } from '../model';
+import { selectableTracks } from './setupModel';
 
 /**
  * 기록 화면의 순수 뷰모델: 저장 데이터 → 트랙별 기록 한 장 + 통산 통계. DOM을 모른다.
@@ -16,12 +17,6 @@ export interface Stat {
   v: string;
   unit?: string;
 }
-
-/**
- * 메뉴(레이스 설정)에서 고를 수 있는 트랙. 그 밖의 트랙(주소로만 여는 시험 트랙)은 기록이 있을 때만 보여 준다 —
- * 달릴 방법이 없는 트랙에 "달려 보세요"라고 하지 않기 위해서다. 레이스 설정의 트랙 선택지와 같아야 한다.
- */
-export const MENU_TRACK_IDS: readonly string[] = ['city'];
 
 export interface RecordEntry {
   trackId: string;
@@ -44,17 +39,16 @@ export function averageSpeedKmh(lengthKm: number, lapMs: number): number {
   return lapMs > 0 ? lengthKm / (lapMs / 3_600_000) : 0;
 }
 
-/** 트랙마다 한 장: 메뉴에서 고를 수 있는 트랙은 늘, 그 밖의 트랙은 기록이 있을 때만. */
-export function recordEntries(
-  save: SaveData,
-  tracks: readonly TrackDef[] = TRACKS,
-  cars: readonly CarSpec[] = CARS,
-  selectable: readonly string[] = MENU_TRACK_IDS,
-): RecordEntry[] {
+/**
+ * 트랙마다 한 장: 메뉴(레이스 설정)에서 고를 수 있는 트랙은 늘, 그 밖의 트랙(주소로만 여는 시험 트랙)은 기록이 있을 때만 —
+ * 달릴 방법이 없는 트랙에 "달려 보세요"라고 하지 않기 위해서다.
+ */
+export function recordEntries(save: SaveData, tracks: readonly TrackDef[] = TRACKS, cars: readonly CarSpec[] = CARS): RecordEntry[] {
+  const selectable = new Set(selectableTracks(tracks).map((t) => t.id));
   const out: RecordEntry[] = [];
   for (const t of tracks) {
     const r = save.records[t.id];
-    if (!r && !selectable.includes(t.id)) continue;
+    if (!r && !selectable.has(t.id)) continue;
     const lengthKm = trackLengthKm(t);
     const entry: RecordEntry = {
       trackId: t.id,
