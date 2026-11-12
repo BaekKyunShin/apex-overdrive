@@ -7,7 +7,8 @@ import { nextIndex, type Dir, type NavItem } from './focusNav';
  * 마크업 약속
  * - `.k-f`                   포커스 가능한 부품(버튼). 포커스되면 `.is-focus`가 붙는다.
  * - `.is-selected`           묶음에서 지금 고른 값. 밖에서 묶음으로 들어오면 이 칸이 포커스를 받는다.
- * - `[data-nav-group]`       묶음(세그먼트 한 줄·탭 줄·차 목록).
+ * - `[data-nav-entry]`       (부품에) 고른 값이 없는 묶음에서 밖에서 들어오는 포커스를 받는 칸(버튼 줄의 주 행동).
+ * - `[data-nav-group]`       묶음(세그먼트 한 줄·탭 줄·차 목록·버튼 줄).
  * - `[data-nav-auto]`        (묶음에) 방향키로 묶음 안에서 옮기면 바로 고른다(= click). 마우스 올림은 고르지 않는다.
  * - `[data-nav-wrap]`        (묶음에) 좌우 끝에서 반대쪽 끝으로 돈다. 위아래는 화면 전체에서 언제나 돈다.
  * - `[data-plate-host]`      판을 품는 요소(패널·스크롤 영역처럼 자기 바탕이 있는 곳, position 필요). 없으면 화면 뿌리.
@@ -15,6 +16,11 @@ import { nextIndex, type Dir, type NavItem } from './focusNav';
  */
 
 const FOCUSABLE = '.k-f';
+
+/** 묶음에 밖에서 들어올 때 받는 칸인가: 지금 고른 값이거나 받는 칸으로 표시한 것. */
+function isEntry(el: HTMLElement): boolean {
+  return el.classList.contains('is-selected') || el.hasAttribute('data-nav-entry');
+}
 
 export interface FocusOptions {
   /** 판을 미끄러뜨리지 않고 그 자리에 놓는다. */
@@ -160,11 +166,13 @@ export class FocusScope {
     this.place(true, false);
   }
 
-  /** 항목이 묶음 안에 있으면 그 묶음의 지금 값(.is-selected), 아니면 그 항목. */
+  /** 항목이 묶음 안에 있으면 그 묶음의 받는 칸(지금 값 또는 data-nav-entry), 아니면 그 항목. */
   private entry(el: HTMLElement | undefined): HTMLElement | null {
     if (!el) return null;
-    const selected = el.closest('[data-nav-group]')?.querySelector<HTMLElement>(`${FOCUSABLE}.is-selected`);
-    return selected && !disabled(selected) ? selected : el;
+    const group = el.closest('[data-nav-group]');
+    if (!group) return el;
+    const entry = [...group.querySelectorAll<HTMLElement>(FOCUSABLE)].find((e) => isEntry(e) && !disabled(e));
+    return entry ?? el;
   }
 
   private drop(): void {
@@ -186,7 +194,7 @@ export class FocusScope {
         this.groupIds.set(group, id);
       }
       item.group = id;
-      item.entry = el.classList.contains('is-selected');
+      item.entry = isEntry(el);
     }
     return item;
   }

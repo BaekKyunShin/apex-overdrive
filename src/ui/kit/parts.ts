@@ -2,7 +2,15 @@ import { h } from './dom';
 
 /**
  * 킷 부품 만들기 함수. 모양은 kit.css, 포커스 이동·흰 판은 focus.ts(FocusScope)가 맡는다.
- * 여기서 만든 포커스 가능한 부품은 모두 `button.k-f`다.
+ * 여기서 만든 포커스 가능한 부품은 모두 `button.k-f`라서 화면에 붙이기만 하면 방향키·마우스 올림·Enter가 된다.
+ *
+ * 예) 화면 모듈 안에서
+ *   const list = menuList(root, [{ label: '차고', hint: '차와 색상', onSelect: () => ctx.go('garage') }], { enter: true });
+ *   const row = field(body, '시간대', 'k-enter');
+ *   segmented(row, { label: '시간대', choices: TIME_CHOICES, value: last.timeOfDay, onChange: (v) => … });
+ *   const bar = statBar(card); bar.set({ label: '가속', value: 0.6, text: '3.6', unit: '초', delta: { better: true, text: '−0.6' }, base: 0.4 });
+ *   button(actions, '출발', () => ctx.startRace(), 'go');
+ * 직접 만든 요소를 포커스 대상으로 넣으려면 focusable(parent, '내-클래스', 이름, onClick).
  */
 
 /** 여러 값 중 하나를 고르는 부품(세그먼트·탭)에 넣는 선택지. */

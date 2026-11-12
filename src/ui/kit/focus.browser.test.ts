@@ -178,6 +178,25 @@ describe('FocusScope — 묶음(세그먼트)', () => {
     expect(scope.current).toBe(seg.options[1]);
   });
 
+  it('data-nav-entry: 고른 값이 없는 묶음(버튼 줄)은 이 칸이 밖에서 들어오는 포커스를 받는다', () => {
+    const top = button(screen, '위', noop);
+    top.style.marginLeft = '300px';
+    const row = document.createElement('div');
+    row.dataset.navGroup = '';
+    row.style.cssText = 'display:flex;gap:8px';
+    screen.append(row);
+    const go = button(row, '출발', noop, 'go');
+    go.dataset.navEntry = '';
+    const other = button(row, '차 바꾸기', noop);
+    scope.reset(screen, top);
+    // 가로로는 '차 바꾸기'가 더 가깝지만 묶음의 받는 칸(출발)으로 간다.
+    scope.move('down');
+    expect(scope.current).toBe(go);
+    // 묶음 안에서는 평소처럼 옆 칸으로(자동 선택 없음).
+    scope.move('right');
+    expect(scope.current).toBe(other);
+  });
+
   it('set()은 표시만 바꾸고 onChange를 부르지 않는다', () => {
     const picked: string[] = [];
     const seg = tod((v) => picked.push(v));

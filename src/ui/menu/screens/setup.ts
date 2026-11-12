@@ -51,8 +51,11 @@ export const setup: ScreenRender = (ctx, root) => {
   };
   drawBest();
 
+  // 버튼 줄: 위의 세그먼트 줄에서 내려오면 가까운 버튼이 아니라 출발이 포커스를 받는다.
   const actions = h('div', 'mn-setup__actions k-enter', body);
+  actions.dataset.navGroup = '';
   const go = button(actions, '출발', () => ctx.startRace(), 'go');
+  go.dataset.navEntry = '';
   button(actions, '차 바꾸기', () => ctx.go('garage'));
 
   return {

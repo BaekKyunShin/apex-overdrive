@@ -94,8 +94,15 @@
 }
 /* 타이틀: 안내가 "시작" 하나뿐이라 조금 크게. */
 .mn[data-screen='title'] .mn-bar .k-prompt {
-  font-size: var(--fs-16);
+  gap: var(--s-12);
+  font-size: var(--fs-20);
   color: var(--paper);
+}
+.mn[data-screen='title'] .mn-bar .k-key {
+  min-width: max(26px, calc(36 * var(--u)));
+  height: max(26px, calc(36 * var(--u)));
+  padding: 0 max(8px, calc(12 * var(--u)));
+  font-size: var(--fs-14);
 }
 /* 결과 화면: 조작 안내 줄이 곧 행동(다시 하기·메뉴로)이라 더 또렷하게. */
 .mn[data-screen='results'] .mn-bar .k-prompt {

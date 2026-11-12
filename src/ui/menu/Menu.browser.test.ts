@@ -244,6 +244,17 @@ describe('레이스 설정', () => {
     expect(save.data.last.opponents).toBe(7);
   });
 
+  it('세그먼트 줄에서 아래로 내려오면 가까운 버튼이 아니라 출발로 돌아온다', async () => {
+    const { menu } = make();
+    menu.show('setup');
+    await press('{ArrowUp}');
+    expect(focusedText()).toBe('7대');
+    await press('{ArrowDown}');
+    expect(focusedText()).toBe('출발');
+    await press('{ArrowRight}');
+    expect(focusedText()).toBe('차 바꾸기');
+  });
+
   it('값을 바꿔도 화면을 다시 그리지 않는다(진입 연출이 다시 돌지 않고 포커스가 남는다)', async () => {
     const { menu } = make();
     menu.show('setup');
