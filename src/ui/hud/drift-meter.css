@@ -151,8 +151,8 @@
   }
 }
 
-/* 배수 배지: 둥근 판 + 다음 배수까지 차오르는 고리 */
-.hud-dm__combo {
+/* 배수 배지: 둥근 판 + 다음 배수까지 차오르는 고리(.hud-panel의 모서리 값보다 우선하게 선택자를 한 단계 높인다) */
+.hud-dm .hud-dm__combo {
   position: relative;
   display: grid;
   place-items: center;
