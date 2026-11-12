@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Car Thumbs Lab</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <style>
+      /* 색은 docs/plans/2026-11-12-ui-redesign-design.md의 토큰. 바탕은 3D 장면 대신 깔아 둔 어두운 그라데이션. */
+      :root { --ink: #0b0d11; --graphite: rgba(13, 16, 21, 0.72); --paper: #f4f5f1; --mute: rgba(244, 245, 241, 0.62); --hair: rgba(244, 245, 241, 0.14); }
+      html, body { margin: 0; min-height: 100%; }
+      body { background: linear-gradient(160deg, #4a5462, #1c2028 60%, #2b2622); color: var(--paper); font: 13px/1.5 system-ui, sans-serif; padding: 32px; box-sizing: border-box; }
+      h1 { margin: 0 0 4px; font-size: 16px; font-weight: 600; }
+      p { margin: 0 0 20px; color: var(--mute); }
+      .panel { background: var(--graphite); backdrop-filter: blur(24px) saturate(1.2); border-radius: 8px; padding: 16px; }
+      .strip { display: flex; gap: 8px; overflow-x: auto; }
+      .cell { flex: none; padding: 8px 8px 6px; border: 0; border-radius: 4px; background: none; color: var(--mute); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
+      .cell.is-selected { background: var(--paper); color: var(--ink); }
+      .shot { position: relative; display: block; }
+      .shot img { display: block; }
+      /* 접지선: 모든 썸네일에서 바퀴 바닥이 이 선에 닿아야 한다. */
+      .shot .ground { position: absolute; left: 0; right: 0; height: 1px; background: currentColor; opacity: 0.25; }
+      .shot .box { position: absolute; outline: 1px dashed #ff3b30; display: none; }
+      body.show-box .shot .box { display: block; }
+      .detail { display: flex; flex-wrap: wrap; gap: 24px; margin-top: 24px; }
+      .plate { padding: 24px; border-radius: 8px; color: var(--paper); }
+      .plate.paper { background: var(--paper); color: var(--ink); }
+      .plate h2 { margin: 0 0 12px; font-size: 20px; font-weight: 700; }
+      .plate small { display: block; margin-top: 8px; opacity: 0.62; font-variant-numeric: tabular-nums; }
+    </style>
+  </head>
+  <body>
+    <h1>차 옆모습 썸네일</h1>
+    <p>← → 차 변경 · B 차체 경계(메타) 표시 · 다시 굽기: <code>node scripts/assets/car-thumbs.mjs</code></p>
+    <main id="app"></main>
+    <script type="module" src="./thumbs.ts"></script>
+  </body>
+</html>
