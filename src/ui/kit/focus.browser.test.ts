@@ -130,6 +130,70 @@ describe('FocusScope — 포커스와 흰 판', () => {
   });
 });
 
+describe('FocusScope — 포커스 자리(mark): 다시 그린 화면에서 같은 항목 찾기', () => {
+  /** 화면을 치우고 같은 구성으로 다시 그린다(뒤로 가기로 돌아온 화면). */
+  const redraw = (labels: readonly string[]): HTMLButtonElement[] => {
+    screen.replaceChildren();
+    return labels.map((l) => button(screen, l, noop));
+  };
+
+  it('mark는 지금 항목이 몇 번째인지 적고, reset에 넘기면 같은 자리의 항목에 포커스를 둔다', () => {
+    redraw(['하나', '둘', '셋']);
+    scope.reset(screen);
+    scope.move('down');
+    const mark = scope.mark();
+    expect(mark).toEqual({ index: 1, count: 3 });
+    const again = redraw(['하나', '둘', '셋']);
+    scope.reset(screen, again[0], mark);
+    expect(scope.current).toBe(again[1]);
+    expect(document.activeElement).toBe(again[1]);
+    expect(platesOn()).toHaveLength(1);
+    expect(platesOn()[0]!.style.getPropertyValue('--py')).toBe(`${again[1]!.offsetTop}px`);
+  });
+
+  it('포커스가 없으면 mark는 null', () => {
+    scope.reset(screen);
+    expect(scope.mark()).toBeNull();
+  });
+
+  it('쓸 수 없는 항목도 자리로 센다(꺼져 있던 항목이 켜져도 자리가 밀리지 않는다)', () => {
+    const first = redraw(['하나', '둘', '셋']);
+    first[0]!.disabled = true;
+    scope.reset(screen);
+    expect(scope.current).toBe(first[1]);
+    const mark = scope.mark();
+    expect(mark).toEqual({ index: 1, count: 3 });
+    const again = redraw(['하나', '둘', '셋']);
+    scope.reset(screen, null, mark);
+    expect(scope.current).toBe(again[1]);
+  });
+
+  it('화면 구성이 달라졌으면(부품 수가 다르다) mark를 버리고 initial로 간다', () => {
+    redraw(['하나', '둘', '셋']);
+    scope.reset(screen);
+    scope.move('down');
+    const mark = scope.mark();
+    const again = redraw(['하나', '둘', '셋', '넷']);
+    scope.reset(screen, again[3], mark);
+    expect(scope.current).toBe(again[3]);
+  });
+
+  it('mark가 가리키는 항목을 지금 쓸 수 없으면 initial, 그것도 없으면 첫 항목', () => {
+    redraw(['하나', '둘', '셋']);
+    scope.reset(screen);
+    scope.move('down');
+    const mark = scope.mark();
+    let again = redraw(['하나', '둘', '셋']);
+    again[1]!.disabled = true;
+    scope.reset(screen, again[2], mark);
+    expect(scope.current).toBe(again[2]);
+    again = redraw(['하나', '둘', '셋']);
+    again[1]!.hidden = true;
+    scope.reset(screen, null, mark);
+    expect(scope.current).toBe(again[0]);
+  });
+});
+
 describe('FocusScope — 묶음(세그먼트)', () => {
   const tod = (onChange: (v: string) => void) =>
     segmented(screen, {

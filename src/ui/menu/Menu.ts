@@ -5,10 +5,11 @@ import { CARS } from '../../data/cars';
 import type { SaveStore } from '../../save/store';
 import type { CarSpec } from '../../sim/vehicle/types';
 import { h } from '../kit/dom';
-import { FocusScope } from '../kit/focus';
+import { FocusScope, type FocusMark } from '../kit/focus';
 import { dirFromCode, isBackCode, isSelectCode } from '../kit/focusNav';
 import { stagger } from '../kit/parts';
 import { PromptBar } from '../kit/promptBar';
+import { ScreenHistory } from './history';
 import { PAINTS } from './model';
 import { garage } from './screens/garage';
 import { main } from './screens/main';
@@ -25,8 +26,14 @@ export type { MenuContext, MenuHandlers, MenuScreen, ScreenHandle, ScreenRender 
 
 const SCREENS: Readonly<Record<MenuScreen, ScreenRender>> = { title, main, garage, setup, records, settings, pause, results };
 
-/** 뒤로(Esc/Backspace) 가면 어디로 가는가. 일시정지는 레이스로 돌아가고, 타이틀·결과는 뒤가 없다. */
-const BACK: Readonly<Partial<Record<MenuScreen, MenuScreen>>> = { main: 'title', garage: 'main', setup: 'main', records: 'main', settings: 'main' };
+/**
+ * 이력이 비었을 때 뒤로(Esc/Backspace) 가는 곳: 그 화면의 윗단계. 평소에는 온 화면(이력)으로 돌아간다.
+ * 일시정지는 레이스로 돌아가고, 타이틀·결과는 뒤가 없다.
+ */
+const PARENT: Readonly<Partial<Record<MenuScreen, MenuScreen>>> = { main: 'title', garage: 'main', setup: 'main', records: 'main', settings: 'main' };
+
+/** 이 화면에 닿으면 이력을 비운다(메뉴의 출발점). */
+const HOME: ReadonlySet<MenuScreen> = new Set<MenuScreen>(['title', 'main']);
 
 /**
  * 메뉴(타이틀 → 메인 → 차고 → 레이스 설정 → 출발), 기록·설정, 일시정지, 결과 뒤 행동.
@@ -38,7 +45,7 @@ const BACK: Readonly<Partial<Record<MenuScreen, MenuScreen>>> = { main: 'title',
  *   export const <이름>: ScreenRender = (ctx, root) => ScreenHandle
  *
  * - root: 화면 전체를 덮는 빈 `section.mn-screen.mn-screen--<이름>`. 화면이 바뀌면 메뉴가 통째로 지운다.
- * - ctx(MenuContext): 저장 데이터(`save`), 고른 차(`car`·`selectCar`·`selectPaint`), 전환(`go`·`back`),
+ * - ctx(MenuContext): 저장 데이터(`save`), 고른 차(`car`·`selectCar`·`selectPaint`), 전환(`go`·`back` — 아래 "뒤로 가기"),
  *   게임 동작(`startRace`·`restart`·`toMenu`·`resume`·`on.previewConditions`), 포커스 범위(`focus`), `setPrompts`.
  * - 돌려주는 ScreenHandle: `prompts`(조작 안내 줄), `focus?`(처음 포커스할 항목), `onKey?`(공통 처리보다 먼저, true면 끝),
  *   `dispose?`(정리).
@@ -46,6 +53,12 @@ const BACK: Readonly<Partial<Record<MenuScreen, MenuScreen>>> = { main: 'title',
  *   그래야 진입 연출이 다시 돌지 않고 포커스가 남는다. 목록을 갈아 끼웠으면 `ctx.focus.refresh()`.
  * - 진입 연출: 차례로 떠오를 요소에 `.k-enter`(순서는 문서 순서, 메뉴가 `stagger`로 매긴다).
  * - 포커스 가능한 것은 킷 부품(`button.k-f`)으로 만든다. 그러면 방향키·마우스 올림·Enter가 저절로 된다(`kit/focus.ts`).
+ *
+ * ── 뒤로 가기 (`history.ts`) ─────────────────────────────────────────────
+ *   `ctx.go`로 옮길 때마다 떠나는 화면과 그때의 포커스 자리를 이력에 쌓고, 뒤로(Esc·Backspace·`ctx.back`)는 그것을 꺼내
+ *   온 화면으로 돌아가 떠날 때의 항목에 포커스를 둔다. 같은 화면은 이력에 한 번만 남는다(차고 ↔ 레이스 설정).
+ *   메인·타이틀에 닿거나 메뉴가 숨으면(레이스 시작) 이력을 비운다. 밖에서 `show()`로 바로 띄운 화면은 이력이 없어
+ *   그 화면의 윗단계(PARENT)로 간다.
  *
  * ── 키 (전 화면 공통, `KeyboardEvent.code`) ──────────────────────────────
  *   ↑↓←→ / WASD 포커스 이동 · Enter/Space 선택 · Esc/Backspace 뒤로 · 마우스 올림 = 포커스, 클릭 = 선택.
@@ -58,6 +71,7 @@ export class Menu {
   private readonly bar: PromptBar;
   private readonly focus: FocusScope;
   private readonly ctx: MenuContext;
+  private readonly history = new ScreenHistory<MenuScreen, FocusMark | null>();
   private screen: MenuScreen = 'title';
   private view: HTMLElement | null = null;
   private handle: ScreenHandle | null = null;
@@ -95,7 +109,22 @@ export class Menu {
     return PAINTS[this.paintIndex]!.color;
   }
 
+  /** 화면을 바로 띄운다(앱이 부른다: 타이틀·결과·일시정지). 지나온 이력은 버린다. */
   show(screen: MenuScreen): void {
+    this.history.clear();
+    this.open(screen);
+  }
+
+  hide(): void {
+    this.history.clear();
+    this.dropView();
+    this.focus.clear();
+    this.root.hidden = true;
+  }
+
+  /** 화면을 그린다. mark = 돌아온 화면에서 포커스를 둘 자리(떠날 때 적어 둔 것). */
+  private open(screen: MenuScreen, mark: FocusMark | null = null): void {
+    if (HOME.has(screen)) this.history.clear();
     this.dropView();
     this.screen = screen;
     this.root.hidden = false;
@@ -108,13 +137,13 @@ export class Menu {
     this.handle = handle;
     stagger(view);
     this.bar.set(handle.prompts);
-    this.focus.reset(view, handle.focus);
+    this.focus.reset(view, handle.focus, mark);
   }
 
-  hide(): void {
-    this.dropView();
-    this.focus.clear();
-    this.root.hidden = true;
+  /** 앞으로: 지금 화면과 포커스 자리를 이력에 남기고 옮긴다. */
+  private go(screen: MenuScreen): void {
+    this.history.leave({ screen: this.screen, memo: this.focus.mark() }, screen);
+    this.open(screen);
   }
 
   private dropView(): void {
@@ -140,7 +169,7 @@ export class Menu {
       get paintIndex() {
         return menu.paintIndex;
       },
-      go: (screen) => this.show(screen),
+      go: (screen) => this.go(screen),
       back: () => this.back(),
       selectCar: (index) => {
         this.carIndex = ((index % CARS.length) + CARS.length) % CARS.length;
@@ -177,8 +206,13 @@ export class Menu {
       this.ctx.resume();
       return;
     }
-    const to = BACK[this.screen];
-    if (to) this.show(to);
+    const prev = this.history.back();
+    if (prev) {
+      this.open(prev.screen, prev.memo);
+      return;
+    }
+    const to = PARENT[this.screen];
+    if (to) this.open(to);
   }
 
   private onKey(e: KeyboardEvent): void {

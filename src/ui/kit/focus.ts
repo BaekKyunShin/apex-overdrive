@@ -22,6 +22,15 @@ function isEntry(el: HTMLElement): boolean {
   return el.classList.contains('is-selected') || el.hasAttribute('data-nav-entry');
 }
 
+/**
+ * 포커스 자리: 범위 안의 포커스 가능한 부품 가운데 몇 번째였는가(+ 그때의 부품 수).
+ * 화면을 치웠다가 다시 그린 뒤에도 같은 자리의 항목을 찾을 수 있다(뒤로 가기로 돌아온 화면).
+ */
+export interface FocusMark {
+  index: number;
+  count: number;
+}
+
 export interface FocusOptions {
   /** 판을 미끄러뜨리지 않고 그 자리에 놓는다. */
   instant?: boolean;
@@ -97,14 +106,32 @@ export class FocusScope {
     return [...this.scope.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => !disabled(el) && el.getClientRects().length > 0);
   }
 
-  /** 새 화면: 범위를 scope로 바꾸고 initial(없으면 첫 항목)에 포커스를 둔다. */
-  reset(scope: HTMLElement, initial?: HTMLElement | null): void {
+  /**
+   * 새 화면: 범위를 scope로 바꾸고 포커스를 둔다. 자리는 mark(떠날 때 적어 둔 자리)가 가리키는 항목 →
+   * initial → 첫 항목 순서로 고른다.
+   */
+  reset(scope: HTMLElement, initial?: HTMLElement | null, mark?: FocusMark | null): void {
     this.drop();
     this.scope = scope;
     this.observer?.observe(scope);
-    const first = initial ?? this.entry(this.items()[0]);
+    const first = (mark ? this.at(mark) : null) ?? initial ?? this.entry(this.items()[0]);
     if (first) this.focus(first, { instant: true, enter: true });
     else if (this.root.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
+  }
+
+  /** 지금 포커스의 자리. 포커스가 없으면 null. */
+  mark(): FocusMark | null {
+    if (!this.cur || !this.cur.isConnected) return null;
+    const all = [...this.scope.querySelectorAll<HTMLElement>(FOCUSABLE)];
+    const index = all.indexOf(this.cur);
+    return index < 0 ? null : { index, count: all.length };
+  }
+
+  /** mark가 가리키는 항목. 화면 구성이 달라졌거나(부품 수가 다르다) 지금은 쓸 수 없는 항목이면 null. */
+  private at(mark: FocusMark): HTMLElement | null {
+    const all = [...this.scope.querySelectorAll<HTMLElement>(FOCUSABLE)];
+    const el = all.length === mark.count ? all[mark.index] : undefined;
+    return el && !disabled(el) && el.getClientRects().length > 0 ? el : null;
   }
 
   /** 범위를 비운다(메뉴를 숨길 때). */
