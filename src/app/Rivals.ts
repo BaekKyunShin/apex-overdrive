@@ -1,6 +1,6 @@
 import type { Scene, Vector3 } from 'three';
 import { createRng } from '../core/rng';
-import { CARS } from '../data/cars';
+import type { Driver } from '../data/drivers';
 import { buildCar, type CarModel } from '../render/car/buildCar';
 import { selectNear, type LodPolicy } from '../render/car/carLod';
 import type { AiCarModel } from '../render/car/modelCar';
@@ -13,34 +13,23 @@ import type { Track } from '../sim/track/track';
 import { calibrate } from '../sim/vehicle/calibrate';
 import { FULL_ASSISTS, emptyInput, type CarSpec, type DriverInput } from '../sim/vehicle/types';
 import { Vehicle } from '../sim/vehicle/vehicle';
+import type { RivalEntry, Team } from './lineup';
 
 export interface Rival {
   id: string;
   spec: CarSpec;
+  /** 이 차를 모는 가상 드라이버와 팀(순위표·결과표의 정체성). */
+  driver: Driver;
+  team: Team;
   vehicle: Vehicle;
   view: CarView;
-  /** 도색(반사 프로브의 차 대역 색). */
+  /** 도색 = 팀 색(반사 프로브의 차 대역 색으로도 쓴다). */
   paint: number;
+  /** 순위표·결과표의 팀 색 띠(CSS 색, 도색과 같은 색). */
+  color: string;
   prev: Pose;
   ai: AiDriver;
   input: DriverInput;
-}
-
-/** AI 차 도색(같은 차종이 여러 대여도 구별되게). */
-const PAINTS = [0xc8102e, 0x1f3a93, 0xf2f2ee, 0x111214, 0xffb000, 0x2e8b57, 0x8a8f98, 0xff5a1f];
-
-/** 플레이어와 같은 등급의 다른 차들(모자라면 반복). */
-export function rivalSpecs(player: CarSpec, count: number, seed: number): CarSpec[] {
-  const rng = createRng(seed);
-  const pool = CARS.filter((c) => c.carClass === player.carClass && c.id !== player.id);
-  const list = pool.length ? pool : CARS.filter((c) => c.id !== player.id);
-  const out: CarSpec[] = [];
-  const bag = [...list];
-  for (let i = 0; i < count; i++) {
-    if (bag.length === 0) bag.push(...list);
-    out.push(bag.splice(Math.floor(rng.next() * bag.length), 1)[0]!);
-  }
-  return out;
 }
 
 /** AI 상대차들: 물리·운전자·화면 모델을 한데 묶어 관리한다. */
@@ -67,14 +56,15 @@ export class Rivals {
     this.prewarm = prewarm;
   }
 
-  spawn(specs: readonly CarSpec[], slots: readonly { s: number; lateral: number }[], seed: number, gripScale: number, devModel = false): void {
+  /** entries = 상대 그리드(차종·드라이버·팀 색, lineup.ts rivalLineup). 그리드 칸 순서대로 세운다. */
+  spawn(entries: readonly RivalEntry[], slots: readonly { s: number; lateral: number }[], seed: number, gripScale: number, devModel = false): void {
     this.dispose();
     const rng = createRng(seed + 17);
-    specs.forEach((spec, i) => {
+    entries.forEach((entry, i) => {
+      const { spec, paint } = entry;
       const slot = slots[i]!;
       const vehicle = new Vehicle(calibrate(spec));
       vehicle.placeAt(this.track, slot.s, slot.lateral);
-      const paint = PAINTS[i % PAINTS.length]!;
       const model = buildCar(spec, paint);
       this.scene.add(model.root);
       // 실력은 조금씩 다르게(0.9 ~ 0.99): 매번 같은 순서로 끝나지 않게.
@@ -82,7 +72,7 @@ export class Rivals {
       const ai = new AiDriver(this.track, this.line, vehicle, { pace, seed: i, gripScale });
       const prev = { x: vehicle.x, y: vehicle.y, z: vehicle.z, yaw: vehicle.yaw };
       const view = new CarView(model);
-      this.list.push({ id: `ai${i}`, spec, vehicle, view, paint, prev, ai, input: emptyInput() });
+      this.list.push({ id: `ai${i}`, spec, driver: entry.driver, team: entry.team, vehicle, view, paint, color: entry.color, prev, ai, input: emptyInput() });
       // AI 차는 차종별 원본을 같이 쓰고, 멀면 가벼운 버전(재질을 정점에 구워 합침)·가까우면 원본 텍스처로 그린다.
       void upgradeCarView(view, this.scene, spec, modelFitFor(spec, devModel), paint, true).then((ok) => {
         if (ok) this.prewarm?.(view.model);

@@ -9,6 +9,7 @@ import { ScrapeVoice } from '../audio/scrapeVoice';
 import { REFERENCE_VOLUME } from '../audio/volume';
 import { clamp, damp, smoothstep } from '../core/math';
 import { CARS } from '../data/cars';
+import { shortName } from '../data/drivers';
 import type { MenuScreen } from '../ui/menu/Menu';
 import type { RaceInfo } from '../ui/menu/types';
 import { resolveConditions, type Conditions, type TimeOfDay, type Weather } from '../data/conditions';
@@ -62,9 +63,10 @@ import { devKeysActive } from './devKeys';
 import { DriveAssist } from './driveAssist';
 import { FixedStepper } from './fixedStep';
 import type { LaunchParams } from './launchParams';
+import { rivalLineup } from './lineup';
 import { MenuStage, STAGE, Settled, inCameraZone, isStageScreen, openSide, stageCar, stageToWorld, type StageRoom } from './menuStage';
 import { raceInfo } from './raceInfo';
-import { Rivals, rivalSpecs } from './Rivals';
+import { Rivals } from './Rivals';
 import { ShiftKick } from './shiftKick';
 import { Showtime, cooldownPedals, hintVisible, showOptionsFor, type ShowEvent } from './showtime';
 import { comfortFromQuery, SPEED_FEEL, SpeedFeel } from './speedFeel';
@@ -432,7 +434,7 @@ export class Game {
     v.nitro = 1;
     // 주행 보조는 설정값으로(직전 레이스에서 개발 키로 넘긴 단계는 버린다).
     this.assist.begin();
-    this.rivals.spawn(rivalSpecs(CARS[this.carIndex]!, rivalCount, this.raceSeed), slots.filter((_, i) => i !== mine), this.raceSeed, this.conditions.grip, this.devModel);
+    this.rivals.spawn(rivalLineup(CARS[this.carIndex]!, rivalCount, this.raceSeed), slots.filter((_, i) => i !== mine), this.raceSeed, this.conditions.grip, this.devModel);
     this.allVehicles.length = 0;
     this.allVehicles.push(v, ...this.rivals.list.map((r) => r.vehicle));
     this.probeCars = this.rivals.list.map((r) => ({
@@ -471,10 +473,14 @@ export class Game {
     const lapLen = this.track.length * this.laps;
     const rows: ResultRow[] = session.standings().map((r) => {
       const e = session.entrants.find((x) => x.id === r.id)!;
-      const spec = r.id === 'player' ? CARS[this.carIndex]! : this.rivals.list.find((x) => x.id === r.id)!.spec;
+      // 상대 차는 드라이버(짧은 이름·약칭)와 팀 색을 같이 싣는다. 내 줄은 차 이름만.
+      const rival = this.rivals.list.find((x) => x.id === r.id);
+      const spec = rival?.spec ?? CARS[this.carIndex]!;
       let timeMs = e.finishedAtMs;
       if (timeMs === undefined && e.progress.distance > 0) timeMs = t + ((lapLen - e.progress.distance) / Math.max(1, e.progress.distance / (t / 1000))) * 1000;
-      return { position: r.position, name: `${spec.brand} ${spec.model}`, timeMs, bestLapMs: e.progress.bestLapMs, isPlayer: e.isPlayer };
+      const row: ResultRow = { position: r.position, name: `${spec.brand} ${spec.model}`, timeMs, bestLapMs: e.progress.bestLapMs, isPlayer: e.isPlayer };
+      if (rival) Object.assign(row, { driver: shortName(rival.driver), tag: rival.driver.tag, color: rival.color });
+      return row;
     });
     rows.sort((a, b) => (a.timeMs ?? Infinity) - (b.timeMs ?? Infinity));
     rows.forEach((r, i) => (r.position = i + 1));
@@ -1224,8 +1230,11 @@ export class Game {
     if (this.standingsTimer <= 0) {
       this.standingsTimer = 0.25;
       const rows: StandingRow[] = session.standings().map((r) => {
-        const spec = r.id === 'player' ? CARS[this.carIndex]! : this.rivals.list.find((x) => x.id === r.id)?.spec;
-        return { position: r.position, name: spec ? spec.model : r.id, gapMs: session.gapToLeaderMs(r.id), isPlayer: r.id === 'player' };
+        // 상대 차: 드라이버 약칭 + 팀 색 띠(같은 차종이 여러 대여도 누가 누군지 보인다). 내 줄만 차 이름.
+        const rival = this.rivals.list.find((x) => x.id === r.id);
+        const row: StandingRow = { id: r.id, position: r.position, name: (rival?.spec ?? CARS[this.carIndex]!).model, gapMs: session.gapToLeaderMs(r.id), isPlayer: r.id === 'player' };
+        if (rival) Object.assign(row, { tag: rival.driver.tag, color: rival.color });
+        return row;
       });
       this.hud.setStandings(rows, this.sectorColors);
     }
@@ -1363,7 +1372,9 @@ export class Game {
         if (draft > 0) this.addSkill('slipstream', draft);
         v.nitro = Math.min(1, v.nitro + overtakeNitro(e.slipstream));
         this.addSkill(e.slipstream ? 'slipstreamPass' : 'overtake', overtakePoints(e.slipstream));
-        this.hud.overtake(this.rivals.list[e.index]?.spec.model ?? '', e.slipstream);
+        // 앞지른 상대: 순위표의 약칭과 차 이름을 같이(같은 차종이 여러 대여도 누구를 제쳤는지 보인다).
+        const passed = this.rivals.list[e.index];
+        this.hud.overtake(passed ? `${passed.driver.tag} · ${passed.spec.model}` : '', e.slipstream);
         this.juiceCount(e.slipstream ? 'slipstreamPass' : 'overtake');
       }
       this.overtakeEvents.length = 0;
