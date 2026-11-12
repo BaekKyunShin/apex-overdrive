@@ -4,7 +4,7 @@
 //  - 빛: 매끈한 빛 돔 반사맵(천장 빛 + 카메라 쪽 채움 빛) + 그림자 드리우는 주광 + 바퀴만 비추는 스포트라이트.
 //  - HDR 선형 버퍼(MSAA) → 알파를 푼 뒤 게임과 같은 AgX 톤매핑 → sRGB, 곧은 알파 RGBA8로 읽어 돌려준다.
 //  - 먼저 차만 그려 실루엣을 재고, 바퀴 바닥이 접지선에 오고 가로 가운데가 되게 틀을 옮겨 다시 그린다.
-//  - 썸네일용 손질 셋: 창유리 틴트 통일(tintWindows), 유리 너머 가림막(markGlass), 도장 플레이크 끄기(calmFlakes).
+//  - 썸네일용 손질 둘: 유리 너머 가림막(markGlass), 도장 플레이크 끄기(calmFlakes).
 // 차 좌표: +Z 앞, +X 왼쪽, 바닥 y = 0. 카메라는 −X 쪽(차의 오른쪽)에서 +X를 본다 → 화면 오른쪽 = 차 앞.
 import {
   AlwaysStencilFunc,
@@ -298,25 +298,6 @@ function markGlass(root, skip) {
   }
 }
 
-/** 게임이 창유리에 쓰는 짙은 틴트(carMaterials.ts의 glass, 선형 RGB). */
-const WINDOW_TINT = [0.012, 0.016, 0.02];
-
-/**
- * 창유리 색 맞추기: 게임은 원래 색이 거의 검정인 유리만 짙은 틴트로 바꾼다. 몇몇 모델은 유리 색이 흰색·회색이라
- * 빛을 받으면 창이 뿌옇게 뜬다 → 무채색 유리는 모두 같은 틴트로 맞춘다(붉은·주황 렌즈는 그대로).
- */
-function tintWindows(root, skip) {
-  const seen = new Set();
-  root.traverse((o) => {
-    const m = o.isMesh && o !== skip && !Array.isArray(o.material) ? o.material : null;
-    if (!m || seen.has(m) || !m.transparent || m.opacity >= 0.99 || !m.color) return;
-    seen.add(m);
-    const { r, g, b } = m.color;
-    const neutral = Math.max(r, g, b) - Math.min(r, g, b) < 0.08;
-    if (neutral && Math.max(r, g, b) > 0.03) m.color.setRGB(...WINDOW_TINT);
-  });
-}
-
 /**
  * 카메라 쪽(−X) 바퀴마다 스포트라이트를 맞춘다: 바퀴 정면에서 살짝 아래·바깥에서 비추고, 빛 원뿔은 타이어 바깥지름을 조금 넘는 크기.
  * power = 바퀴 면이 받는 조도(평행광 세기와 같은 단위).
@@ -410,7 +391,6 @@ window.bakeCarThumb = async (cfg) => {
   // 차 밑 접지 그림자(게임의 것): 실루엣을 잴 때는 숨기고, 마지막에 옅게만 남긴다.
   const shadow = model.root.children.find((o) => o.isMesh && o.material.isMeshBasicMaterial);
   if (shadow) shadow.visible = false;
-  tintWindows(model.root, shadow);
   markGlass(model.root, shadow);
   calmFlakes(model.root, cfg.ss);
   aimWheelSpots(s.spots, model.wheels, cfg.wheelSpot);

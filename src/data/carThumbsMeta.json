@@ -15,8 +15,8 @@
       "y0": 37
     },
     "bmw-m4-csl": {
-      "x0": 35,
-      "x1": 925,
+      "x0": 34,
+      "x1": 926,
       "y0": 35
     },
     "porsche-taycan-turbo-gt": {
@@ -35,18 +35,18 @@
       "y0": 61
     },
     "porsche-911-gt3-rs": {
-      "x0": 57,
-      "x1": 903,
-      "y0": 35
+      "x0": 56,
+      "x1": 904,
+      "y0": 34
     },
     "mercedes-amg-gt-black-series": {
-      "x0": 59,
-      "x1": 901,
+      "x0": 60,
+      "x1": 900,
       "y0": 52
     },
     "ferrari-812-competizione": {
-      "x0": 43,
-      "x1": 917,
+      "x0": 42,
+      "x1": 918,
       "y0": 57
     },
     "mclaren-720s": {
@@ -55,8 +55,8 @@
       "y0": 64
     },
     "lamborghini-aventador-svj": {
-      "x0": 25,
-      "x1": 935,
+      "x0": 24,
+      "x1": 936,
       "y0": 83
     },
     "bugatti-chiron-super-sport": {
