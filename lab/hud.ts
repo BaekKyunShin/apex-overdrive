@@ -3,13 +3,17 @@ import '../src/ui/styles/global.css';
 import { DEG, TAU, clamp, wrapAngle } from '../src/core/math';
 import { DriftScore } from '../src/sim/race/drift';
 import { SKILL_LABEL, SkillChain, type SkillKind } from '../src/sim/race/skillChain';
-import { Hud, type HudState, type MinimapMarker, type NotifyKind } from '../src/ui/hud/Hud';
+import { CinemaOverlay } from '../src/ui/hud/Cinema';
+import { ControlsHint } from '../src/ui/hud/ControlsHint';
+import { Hud, type HudState, type MinimapMarker, type NotifyKind, type ResultRow, type SectorColor, type StandingRow } from '../src/ui/hud/Hud';
 
-// HUD 확인용: 가짜 경기(속도·기어·랩·순위)를 돌려 HUD를 움직인다.
+// HUD 확인용: 가짜 경기(속도·기어·랩·순위)를 돌려 HUD·결과표·시네마틱 자막을 움직인다.
 // 주소 옵션: ?t=초(그 시점까지 빨리 감기) &pause(멈춤) &ev(전기차) &track=proving(실제 트랙) &juice(니어미스·추월·체인 자동 시연)
+//            &bg=snow(밝은 눈 장면 — 흰 바탕 위 가독성) &show=results|podium|title|finish|lights|hint(그 화면으로 바로 연다)
 // 키: Space 멈춤, 1 정보 알림, 2 신기록, 3 경고, 4 드리프트 중 벽 충돌, E 전기차 전환
 //     5 니어미스, 6 추월, 7 슬립스트림 추월, 8 체인 끊김(충돌), 9 슬립스트림 켜기/끄기
-// 콘솔: lab.override = { limiter: true, rpm: 8000 } 처럼 상태를 덮어쓸 수 있다.
+//     0 결과표(4위 → 우승 → 끔), L 출발 신호등, T 타이틀 카드, F 결승 자막, H 조작 안내
+// 콘솔: lab.override = { limiter: true, rpm: 8000 } 처럼 상태를 덮어쓸 수 있다. lab.rows·lab.sectors로 순위표·섹터 색도.
 
 const params = new URLSearchParams(location.search);
 const G = 9.81;
@@ -270,10 +274,40 @@ class FakeRace {
   curvature(): number {
     return this.prof.kappa[this.index(this.s + 60)]!;
   }
+
+  /** 순위표 줄: 진행 거리 순, 선두와의 차는 지금 속도로 어림한 시간. */
+  standings(): StandingRow[] {
+    const me = this.progress();
+    const cars = [{ id: 'player', name: PLAYER_CAR, dist: me }, ...this.rivals.map((r, i) => ({ id: `r${i}`, name: RIVAL_CARS[i]!, dist: r.dist }))];
+    cars.sort((a, b) => b.dist - a.dist);
+    const lead = cars[0]!.dist;
+    const pace = Math.max(20, this.v);
+    return cars.map((c, i) => ({ id: c.id, position: i + 1, name: c.name, gapMs: ((lead - c.dist) / pace) * 1000, isPlayer: c.id === 'player' }));
+  }
+}
+
+const PLAYER_CAR = '911 GT3 RS';
+const RIVAL_CARS = ['Taycan Turbo GT', 'R8 V10 performance', 'GT-R NISMO', 'AMG GT Black Series', 'Huracán STO', '296 GTB', '765LT'];
+
+/** 결과표 견본(4위 완주 / 우승). */
+function sampleResults(win: boolean): ResultRow[] {
+  const names = ['Porsche Taycan Turbo GT', 'Audi R8 V10 performance', 'Nissan GT-R NISMO', 'Porsche 911 GT3 RS', 'Mercedes-AMG GT Black Series', 'Lamborghini Huracán STO'];
+  if (win) names.unshift(names.splice(3, 1)[0]!);
+  const times = [262463, 265662, 266195, 266729, 329001, undefined];
+  const bests = [82447, 85619, 86068, 86708, 88120, undefined];
+  return names.map((name, i) => ({ position: i + 1, name, timeMs: times[i], bestLapMs: bests[i], isPlayer: name === 'Porsche 911 GT3 RS' }));
 }
 
 // ── 배경: 해 질 녘 도로를 대충 그린 가짜 게임 화면(유리 패널 흐림·대비 확인용) ──
-function drawScene(g: CanvasRenderingContext2D, W: number, H: number, travel: number, bend: number): void {
+function drawScene(g: CanvasRenderingContext2D, W: number, H: number, travel: number, bend: number, snow: boolean): void {
+  drawDusk(g, W, H, travel, bend);
+  if (!snow) return;
+  // 눈 오는 낮: 하늘·노면이 거의 흰색이 되게 덮는다(HUD가 가장 읽기 어려운 바탕).
+  g.fillStyle = 'rgba(232, 236, 240, 0.86)';
+  g.fillRect(0, 0, W, H);
+}
+
+function drawDusk(g: CanvasRenderingContext2D, W: number, H: number, travel: number, bend: number): void {
   const hy = H * 0.46;
   const sky = g.createLinearGradient(0, 0, 0, hy);
   sky.addColorStop(0, '#060a14');
@@ -341,6 +375,9 @@ function drawScene(g: CanvasRenderingContext2D, W: number, H: number, travel: nu
   g.fillRect(carX + cw * 0.08, carY + ch, cw * 0.84, ch * 0.18);
 }
 
+/** 섹터 색 견본(보라 = 전체 최고, 초록 = 내 최고, 아직 안 지난 섹터). */
+const SECTORS = ['purple', 'green', null] as const;
+
 async function main(): Promise<void> {
   const loop = await loadTrack();
   const canvas = document.querySelector<HTMLCanvasElement>('#game-canvas')!;
@@ -352,7 +389,12 @@ async function main(): Promise<void> {
   resize();
   addEventListener('resize', resize);
 
-  const hud = new Hud(document.querySelector<HTMLElement>('#ui-root')!);
+  const uiRoot = document.querySelector<HTMLElement>('#ui-root')!;
+  const hud = new Hud(uiRoot);
+  const cinema = new CinemaOverlay(uiRoot);
+  const hint = new ControlsHint(uiRoot);
+  cinema.setTitle({ name: 'Neo City Circuit', nameKo: '네오 시티 서킷', lengthKm: 3.36, laps: 3, cars: 8, timeOfDay: 'sunset', weather: 'clear' });
+  const snow = params.get('bg') === 'snow';
   hud.setTrack({ xs: loop.xs, zs: loop.zs }, loop.startIndex);
   const race = new FakeRace(loop);
   const ff = Number(params.get('t') ?? 0);
@@ -362,7 +404,21 @@ async function main(): Promise<void> {
   const drift = new DriftScore();
   // 스킬 체인: 실제 체인 규칙에 가짜 기술(니어미스·추월)을 넣는다.
   const chain = new SkillChain();
-  const lab = { hud, race, drift, chain, slip: 0, wallHit: false, paused: params.has('pause'), override: {} as Partial<HudState> };
+  const lab = {
+    hud,
+    cinema,
+    hint,
+    race,
+    drift,
+    chain,
+    slip: 0,
+    wallHit: false,
+    paused: params.has('pause'),
+    override: {} as Partial<HudState>,
+    /** 순위표·섹터 색을 덮어쓴다(없으면 가짜 경기의 순위). */
+    rows: null as StandingRow[] | null,
+    sectors: SECTORS as readonly SectorColor[],
+  };
   (window as unknown as { lab: typeof lab }).lab = lab;
   let side: 'left' | 'right' = 'left';
   const skill = (kind: SkillKind, points: number): void => {
@@ -378,8 +434,58 @@ async function main(): Promise<void> {
     skill(slipstream ? 'slipstreamPass' : 'overtake', slipstream ? 1500 : 800);
     hud.overtake(slipstream ? 'Taycan Turbo GT' : 'GT-R NISMO', slipstream);
   };
+  // 결과표: 4위 → 우승 → 끔
+  let resultStep = 0;
+  const results = (step: number): void => {
+    resultStep = step % 3;
+    hud.setCinema(resultStep > 0);
+    if (resultStep === 0) hud.hideResults();
+    else hud.showResults(sampleResults(resultStep === 2), 'RACE RESULT', { position: resultStep === 2 ? 1 : 4, total: 6, subtitle: '네오 시티 서킷 · 3랩 · 노을 · 맑음' });
+  };
+  // 출발 신호등: 1초에 하나씩 5개가 켜졌다 꺼지며 GO
+  let lightsT = -1;
+  // 타이틀 카드·결승 자막(레터박스와 함께)
+  let titleOn = false;
+  let finishOn = false;
+  const title = (on: boolean): void => {
+    titleOn = on;
+    hud.setVisible(!on);
+    cinema.update({ letterbox: on ? 1 : 0, title: on ? 1 : 0, fade: 0, skippable: on });
+  };
+  const finish = (on: boolean): void => {
+    finishOn = on;
+    hud.setCinema(on);
+    cinema.update({ letterbox: on ? 0.6 : 0, title: 0, fade: 0, skippable: false });
+    if (on) cinema.showFinish(1, 8, '4:22.463', '1:22.447');
+    else cinema.hideFinish();
+  };
+  switch (params.get('show')) {
+    case 'results':
+      results(1);
+      break;
+    case 'podium':
+      results(2);
+      break;
+    case 'title':
+      title(true);
+      break;
+    case 'finish':
+      finish(true);
+      break;
+    case 'lights':
+      lightsT = 0;
+      break;
+    case 'hint':
+      hint.setVisible(true);
+      break;
+  }
   addEventListener('keydown', (e) => {
     if (e.code === 'Space') lab.paused = !lab.paused;
+    else if (e.key === '0') results(resultStep + 1);
+    else if (e.code === 'KeyL') lightsT = 0;
+    else if (e.code === 'KeyT') title(!titleOn);
+    else if (e.code === 'KeyF') finish(!finishOn);
+    else if (e.code === 'KeyH') hint.setVisible(!hint.visible);
     else if (e.key === '1') hud.notify('FINAL LAP');
     else if (e.key === '2') hud.notify('NEW BEST LAP', 'record');
     else if (e.key === '3') hud.notify('WRONG WAY', 'warning');
@@ -404,12 +510,22 @@ async function main(): Promise<void> {
 
   let travel = 0;
   let last = performance.now();
+  let last0 = last;
   const frame = (now: number): void => {
     const dt = lab.paused ? 0 : Math.min(0.05, (now - last) / 1000);
     last = now;
     if (dt > 0) race.step(dt, (text, kind) => hud.notify(text, kind));
     travel += race.v * dt * 0.08;
-    drawScene(ctx, canvas.width, canvas.height, travel, clamp(race.curvature() * 60, -1, 1));
+    drawScene(ctx, canvas.width, canvas.height, travel, clamp(race.curvature() * 60, -1, 1), snow);
+    // 출발 신호등은 멈춰 있어도 실제 시간으로 흐른다.
+    const real = Math.min(0.05, (now - last0) / 1000);
+    last0 = now;
+    if (lightsT >= 0) {
+      lightsT += real;
+      const counting = lightsT < 5.6;
+      hud.setStart(Math.min(5, Math.floor(lightsT) + 1), counting, real);
+      if (lightsT > 7) lightsT = -1;
+    }
     // 멈춘 동안에도 HUD 보간(G미터 등)은 마저 진행되게 한 프레임 시간을 넘긴다.
     if (dt > 0) {
       drift.update(dt, race.driftAngle * DEG, race.v, lab.wallHit);
@@ -423,6 +539,7 @@ async function main(): Promise<void> {
       chain.update(dt, drift.active);
       if (chain.lastEvent) hud.chainEvent(chain.lastEvent);
     }
+    hud.setStandings(lab.rows ?? race.standings(), lab.sectors);
     hud.update({ ...race.state(), drift, chain, slipstream: lab.slip, ...lab.override }, race.markers(), dt || 1 / 60);
     requestAnimationFrame(frame);
   };
