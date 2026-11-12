@@ -1,6 +1,6 @@
 import { qualitySettings, renderLadder } from '../../../render/core/quality';
 import type { QualityChoice } from '../../../save/store';
-import { FULL_ASSISTS, NO_ASSISTS, type Assists } from '../../../sim/vehicle/types';
+import { ASSIST_SETS, type AssistLevel } from '../../../sim/vehicle/assistLevels';
 import type { Choice } from '../../kit/parts';
 import { VOLUME_CHOICES } from '../model';
 
@@ -9,18 +9,10 @@ import { VOLUME_CHOICES } from '../model';
  * DOM을 모른다.
  */
 
-type AssistLevel = 0 | 1 | 2;
 type AssistKey = 'abs' | 'traction' | 'stability' | 'drift';
 
-/**
- * 주행 보조 단계가 켜는 장치. 게임(`src/app/Game.ts`의 ASSIST_LEVELS)과 같아야 한다:
- * 0 전체 · 1 드리프트만(ABS + 드리프트 보조) · 2 끔. 자동 변속은 어느 단계에서나 켜져 있다.
- */
-export const ASSIST_SETS: Readonly<Record<AssistLevel, Assists>> = {
-  0: FULL_ASSISTS,
-  1: { ...NO_ASSISTS, abs: true, drift: true },
-  2: NO_ASSISTS,
-};
+/** 주행 보조 단계가 켜는 장치: 게임이 물리에 넘기는 바로 그 표(`src/sim/vehicle/assistLevels.ts`). */
+export { ASSIST_SETS };
 
 /** 장치마다 무엇을 돕는지(`src/sim/vehicle/vehicle.ts`의 보조 코드 그대로). */
 const ASSIST_SYSTEMS: readonly { key: AssistKey; name: string; what: string }[] = [

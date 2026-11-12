@@ -48,8 +48,9 @@ import { slipstreamFactor, slipstreamFrom } from '../sim/race/slipstream';
 import { SlipstreamScore } from '../sim/race/slipstreamScore';
 import { SURFACES } from '../sim/track/surfaces';
 import { buildTrack, type Track } from '../sim/track/track';
+import { assistsFor, nextAssistLevel, type AssistLevel } from '../sim/vehicle/assistLevels';
 import { calibrate } from '../sim/vehicle/calibrate';
-import { FULL_ASSISTS, NO_ASSISTS, emptyInput, type Assists, type CarSpec } from '../sim/vehicle/types';
+import { emptyInput, type CarSpec } from '../sim/vehicle/types';
 import { Vehicle } from '../sim/vehicle/vehicle';
 import { CinemaOverlay } from '../ui/hud/Cinema';
 import { ControlsHint } from '../ui/hud/ControlsHint';
@@ -98,11 +99,8 @@ const MENU_RIVALS = RIVAL_COUNT;
 /** 메뉴 배경에서 전조등이 노면에 떨구는 빛(레이스는 320): 낮은 카메라 바로 앞이라 세면 빛 웅덩이가 하얗게 뜬다. */
 const MENU_HEADLIGHT = 130;
 
-const ASSIST_LEVELS: { label: string; assists: Assists }[] = [
-  { label: '주행 보조: 전체', assists: FULL_ASSISTS },
-  { label: '주행 보조: 드리프트만', assists: { ...NO_ASSISTS, abs: true, drift: true } },
-  { label: '주행 보조: 없음', assists: NO_ASSISTS },
-];
+/** 주행 보조 단계를 바꿨을 때 알림 글(단계 구성은 src/sim/vehicle/assistLevels.ts, 이름은 설정 화면과 같게). */
+const ASSIST_LABEL: Record<AssistLevel, string> = { 0: '주행 보조: 전체', 1: '주행 보조: 드리프트만', 2: '주행 보조: 끔' };
 
 const TIME_KEYS: Record<string, TimeOfDay> = { Digit1: 'day', Digit2: 'sunset', Digit3: 'night' };
 const WEATHER_KEYS: Record<string, Weather> = { Digit4: 'clear', Digit5: 'rain', Digit6: 'fog', Digit7: 'snow' };
@@ -243,7 +241,7 @@ export class Game {
   private audio?: AudioEngine;
   private engineVoice?: EngineVoice;
   private roadVoice?: RoadVoice;
-  private assistLevel = 0;
+  private assistLevel: AssistLevel = 0;
   private cameraMode: CameraMode = 'chase';
   private shake = 0;
   /** 속도감 세기(표는 speedFeel.ts, ?comfort=0~1로 번짐·흔들림만 줄일 수 있음). */
@@ -737,8 +735,8 @@ export class Game {
       this.spawnCar(CARS[this.carIndex]!);
     }
     if (kb.wasPressed('devAssist')) {
-      this.assistLevel = (this.assistLevel + 1) % ASSIST_LEVELS.length;
-      this.flash(ASSIST_LEVELS[this.assistLevel]!.label);
+      this.assistLevel = nextAssistLevel(this.assistLevel);
+      this.flash(ASSIST_LABEL[this.assistLevel]);
     }
   }
 
@@ -1022,7 +1020,7 @@ export class Game {
     this.handleKeys();
 
     const v = this.vehicle;
-    const env = { track: this.track, gripScale: this.conditions.grip, assists: ASSIST_LEVELS[this.assistLevel]!.assists };
+    const env = { track: this.track, gripScale: this.conditions.grip, assists: assistsFor(this.assistLevel) };
     const { steps, alpha } = this.stepper.advance(dt);
     // 이번 프레임 가장 센 충돌(벽·차), 없으면 닿은 채 긁는 접점: 불꽃용.
     let hit: Contact | null = null;
