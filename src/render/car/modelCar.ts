@@ -448,7 +448,7 @@ async function loadRig(car: CarSpec, fit: ModelFit): Promise<Rig> {
   return { root, body, holder, pivots, spinners, placements, baseY: pivots.map((p) => p.position.y), zFront: f.zFront, zRear: f.zRear, scale: t.scale };
 }
 
-function kindRules(fit: ModelFit): KindRules {
+export function kindRules(fit: ModelFit): KindRules {
   return {
     paint: fit.paint ? new RegExp(fit.paint, 'i') : /paint|body/i,
     brake: fit.brake ? new RegExp(fit.brake, 'i') : /tail|brake|rear.?light/i,

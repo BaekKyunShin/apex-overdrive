@@ -95,6 +95,25 @@ describe('loadModelCar(실린 차 모델 12종)', () => {
     60_000,
   );
 
+  it.each(ids)(
+    '%s: 차고에서 고른 색이 차체 도장에 칠해진다',
+    async (id) => {
+      const paint = 0x2366c4;
+      const model = await loadModelCar(specOf(id), CAR_MODEL_FITS[id]!, paint);
+      let triangles = 0;
+      model.root.traverse((o) => {
+        const mesh = o as Mesh;
+        if (!mesh.isMesh || Array.isArray(mesh.material)) return;
+        const m = mesh.material as MeshPhysicalMaterial;
+        if (m.name === 'apex-paint' && m.color.getHex() === paint) triangles += (mesh.geometry.index?.count ?? mesh.geometry.getAttribute('position').count) / 3;
+      });
+      // 차체 겉판은 어느 차든 삼각형 1만 개가 넘는다.
+      expect(triangles, '고른 색으로 칠해진 삼각형 수').toBeGreaterThan(10_000);
+      model.dispose();
+    },
+    60_000,
+  );
+
   it.each(['mercedes-amg-gt-black-series', 'porsche-911-gt3-rs'])(
     '%s: AI 차(가벼운 버전·가까운 버전)도 같은 자리에 선다',
     async (id) => {
