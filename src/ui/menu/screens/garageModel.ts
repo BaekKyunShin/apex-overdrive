@@ -1,0 +1,163 @@
+import type { CarClass, CarSpec } from '../../../sim/vehicle/types';
+import { CLASS_ORDER, carSpecCells, type Cell } from '../model';
+
+/**
+ * 차고 화면의 순수 계산: 둘러보기/결정 상태, 등급 건너뛰기, 썸네일 띠 밀기, 긴 모델명 맞추기.
+ * DOM을 모른다(화면은 garage.ts, 띠는 garageStrip.ts).
+ */
+
+// ── 둘러보기와 결정 ────────────────────────────────────────────────────────
+// 띠에서 옮겨 다니는 것은 둘러보기(배경 차와 정보만 바뀐다)이고, Enter로 결정해야 타는 차가 바뀌어 저장된다.
+
+export interface GarageFlow {
+  /** 지금 타는 차(저장된 차)의 번호. */
+  owned: number;
+  /** 화면에 띄워 보고 있는 차의 번호. */
+  viewing: number;
+}
+
+/** Enter가 하는 일: 보던 차로 바꾸기, 또는(이미 타는 차면) 레이스 설정으로. */
+export type GarageAction = 'switch' | 'setup';
+
+export function isBrowsing(flow: GarageFlow): boolean {
+  return flow.viewing !== flow.owned;
+}
+
+export function primaryAction(flow: GarageFlow): GarageAction {
+  return isBrowsing(flow) ? 'switch' : 'setup';
+}
+
+/** 다른 차를 본다(타는 차는 그대로). 없는 번호면 그대로 돌려준다. */
+export function browse(flow: GarageFlow, index: number, count: number): GarageFlow {
+  if (!Number.isInteger(index) || index < 0 || index >= count) return flow;
+  return { owned: flow.owned, viewing: index };
+}
+
+/** 결정: 보던 차가 타는 차가 된다. */
+export function decide(flow: GarageFlow): GarageFlow {
+  return { owned: flow.viewing, viewing: flow.viewing };
+}
+
+export interface CarStatus {
+  browsing: boolean;
+  /** 보고 있는 차의 상태("지금 타는 차" / "둘러보는 중"). */
+  state: string;
+  /** Enter가 하는 일. */
+  action: string;
+  /** 스탯 차이(▲▼)의 기준. 둘러보는 중이 아니면 빈 글자. 모델명 뒤에 조사를 붙이지 않는다(라틴 글자라 와/과를 고를 수 없다). */
+  compare: string;
+}
+
+export function carStatus(flow: GarageFlow, cars: readonly CarSpec[]): CarStatus {
+  if (!isBrowsing(flow)) return { browsing: false, state: '지금 타는 차', action: '레이스 설정', compare: '' };
+  return { browsing: true, state: '둘러보는 중', action: '이 차로 바꾸기', compare: `지금 타는 ${cars[flow.owned]?.model ?? '차'} 대비` };
+}
+
+// ── 배경 차 미리보기 ───────────────────────────────────────────────────────
+
+/**
+ * 배경 차를 바꾸는 일은 무겁다(차를 새로 만든다). 잇달아 옮길 때 이만큼(ms) 멈춰야 바꾼다.
+ * 키 반복 간격(30~50ms)보다 길고, 한 번씩 누르는 간격보다 짧다.
+ */
+export const PREVIEW_REST = 90;
+
+/**
+ * 지금(now) 배경 차를 바꾸려 할 때 기다릴 시간(ms). last = 마지막으로 바꾼 시각.
+ * 쉬다가 옮기면 0(바로), 방금 바꿨는데 또 옮기면 rest(그 사이 또 옮기면 다시 기다린다 → 키를 누르고 있으면 뗀 뒤에 한 번만).
+ */
+export function previewDelay(now: number, last: number, rest = PREVIEW_REST): number {
+  return now - last >= rest ? 0 : rest;
+}
+
+// ── 등급 건너뛰기(Q/E) ─────────────────────────────────────────────────────
+
+/**
+ * index의 차에서 이전(-1)/다음(1) 등급의 첫 차 번호. 끝에서는 반대쪽 끝 등급으로 돌고, 차가 없는 등급은 건너뛴다.
+ * classes = 차 목록 순서대로의 등급.
+ */
+export function jumpClass(classes: readonly CarClass[], index: number, dir: 1 | -1, order: readonly CarClass[] = CLASS_ORDER): number {
+  if (index < 0 || index >= classes.length) return index;
+  const present = order.filter((c) => classes.includes(c));
+  const at = present.indexOf(classes[index]!);
+  if (at < 0) return index;
+  return classes.indexOf(present[(at + dir + present.length) % present.length]!);
+}
+
+// ── 썸네일 띠 밀기 ─────────────────────────────────────────────────────────
+
+export interface StripView {
+  /** 보이는 폭(px). */
+  viewport: number;
+  /** 띠 전체 폭(px). */
+  content: number;
+  /** 포커스한 칸 양옆으로 이만큼은 더 보이게 한다(옆 차가 걸쳐 보여 더 있다는 것을 안다). */
+  peek: number;
+}
+
+/** 띠를 밀 수 있는 범위(0 ~ 띠 폭 − 보이는 폭) 안으로 자른다. 정수 픽셀. */
+export function clampStripOffset(offset: number, view: StripView): number {
+  const max = Math.max(0, view.content - view.viewport);
+  return Math.round(Math.min(max, Math.max(0, offset)));
+}
+
+/**
+ * 포커스한 칸(start~end, 띠 좌표)이 여유(peek)를 두고 보이도록 민 위치. 이미 보이면 지금 위치 그대로다
+ * (칸을 옮길 때마다 띠가 출렁이지 않는다).
+ */
+export function stripOffset(offset: number, item: { start: number; end: number }, view: StripView): number {
+  let next = offset;
+  next = Math.max(next, item.end + view.peek - view.viewport);
+  // 왼쪽이 우선: 칸이 화면보다 넓으면 칸의 앞쪽을 보여 준다.
+  next = Math.min(next, item.start - view.peek);
+  return clampStripOffset(next, view);
+}
+
+/** 가려진 차가 있는 쪽(그쪽 가장자리를 흐린다). */
+export function stripEdges(offset: number, view: StripView): { left: boolean; right: boolean } {
+  const max = Math.max(0, view.content - view.viewport);
+  return { left: offset > 0.5, right: offset < max - 0.5 };
+}
+
+// ── 긴 모델명 ──────────────────────────────────────────────────────────────
+
+export interface NameFit {
+  /** 한 줄 또는 두 줄. */
+  lines: string[];
+  /** 글자 크기 배수(1 = 기본 크기). */
+  scale: number;
+}
+
+/** 한 줄을 지키려고 줄여도 되는 한계. 이보다 더 줄여야 하면 두 줄로 나눈다. */
+const KEEP_ONE_LINE = 0.86;
+/** 이 아래로는 줄이지 않는다. */
+const MIN_SCALE = 0.5;
+
+/**
+ * 모델명을 폭 avail(px) 안에 넣는다. measure = 기본 크기에서 글자 폭(px)을 재는 함수.
+ * 들어가면 그대로, 조금 넘치면 한 줄을 지키며 살짝 줄이고, 많이 넘치면 긴 쪽이 가장 짧아지는 낱말 경계에서 두 줄로 나눈다.
+ */
+export function fitName(name: string, avail: number, measure: (text: string) => number): NameFit {
+  const full = measure(name);
+  if (!(avail > 0) || !(full > 0) || full <= avail) return { lines: [name], scale: 1 };
+  const words = name.split(' ').filter((w) => w !== '');
+  if (full * KEEP_ONE_LINE <= avail || words.length < 2) return { lines: [name], scale: Math.max(MIN_SCALE, avail / full) };
+  let lines: string[] = [name];
+  let widest = Infinity;
+  for (let i = 1; i < words.length; i++) {
+    const a = words.slice(0, i).join(' ');
+    const b = words.slice(i).join(' ');
+    const w = Math.max(measure(a), measure(b));
+    if (w < widest) {
+      widest = w;
+      lines = [a, b];
+    }
+  }
+  return { lines, scale: Math.min(1, Math.max(MIN_SCALE, avail / widest)) };
+}
+
+// ── 제원 ───────────────────────────────────────────────────────────────────
+
+/** 제원 4칸: 구동·엔진·출력·무게(등급은 이름 옆에 따로 보여 준다). */
+export function specCells(car: CarSpec): Cell[] {
+  return carSpecCells(car).filter((c) => c.k !== '등급');
+}
