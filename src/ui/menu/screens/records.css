@@ -1,0 +1,42 @@
+/* 기록(기본 모양 — 다음 단계에서 다시 디자인한다). */
+.mn-records {
+  width: calc(760 * var(--u));
+  gap: var(--s-24);
+}
+
+.mn-records__table {
+  border-top: 1px solid var(--hair);
+}
+.mn-record {
+  display: grid;
+  grid-template-columns: calc(220 * var(--u)) calc(150 * var(--u)) minmax(0, 1fr);
+  align-items: baseline;
+  column-gap: var(--s-16);
+  padding: var(--s-16) 0;
+  border-bottom: 1px solid var(--hair);
+}
+.mn-record__k {
+  font-size: var(--fs-20);
+  font-weight: 600;
+}
+.mn-record__v {
+  font-size: var(--fs-28);
+  line-height: 1;
+  color: var(--best);
+}
+.mn-record__v.is-empty {
+  color: var(--faint);
+}
+.mn-record__m {
+  font-size: var(--fs-14);
+  color: var(--mute);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mn-records__career .k-cell__v {
+  font-size: var(--fs-28);
+  font-stretch: var(--stretch-num);
+  font-variant-numeric: tabular-nums;
+}

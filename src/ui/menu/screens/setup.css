@@ -1,0 +1,29 @@
+/* 레이스 설정(기본 모양 — 다음 단계에서 다시 디자인한다). */
+.mn-setup {
+  gap: var(--s-4);
+}
+
+.mn-setup__car {
+  font-size: var(--fs-20);
+  font-weight: 600;
+}
+
+.mn-setup__best {
+  font-size: var(--fs-20);
+  color: var(--best);
+}
+.mn-setup__best.is-empty {
+  font-stretch: normal;
+  font-weight: 500;
+  font-size: var(--fs-16);
+  color: var(--faint);
+}
+
+.mn-setup__actions {
+  display: flex;
+  gap: var(--s-12);
+  margin-top: var(--s-24);
+}
+.mn-setup__actions .k-btn--go {
+  min-width: calc(220 * var(--u));
+}

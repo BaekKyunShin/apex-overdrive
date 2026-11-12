@@ -1,307 +1,113 @@
-/* 메뉴: 3D 장면 위에 겹치는 유리 패널. 크기 단위 --u = HUD와 같은 규칙. */
+/*
+ * 메뉴 공통 배치. 부품 모양은 ../kit/kit.css, 화면별 배치는 screens/<이름>.css.
+ * 장면(3D)이 주인공: UI는 왼쪽 정렬선(96u) 기준 왼쪽 띠 + 아래 띠에만 두고, 가림막도 그 가장자리에만 깐다.
+ */
 .mn {
-  --u: clamp(0.75px, min(0.0521vw, 0.0926vh), 2px);
   position: absolute;
   inset: 0;
   z-index: 20;
-  font-family: var(--font-display);
-  color: var(--text);
-  background: linear-gradient(90deg, rgba(5, 7, 11, 0.82) 0%, rgba(5, 7, 11, 0.35) 46%, rgba(5, 7, 11, 0) 70%);
+  overflow: hidden;
   pointer-events: auto;
-}
-.mn[data-screen='title'],
-.mn[data-screen='pause'] {
-  background: radial-gradient(ellipse at center, rgba(5, 7, 11, 0.2) 0%, rgba(5, 7, 11, 0.75) 100%);
-}
-.mn[data-screen='results'] {
-  background: none;
-  pointer-events: none;
 }
 .mn[hidden] {
   display: none;
 }
 
-.mn-title {
+/* 가림막: 글자 대비를 위한 가장자리 그라데이션(왼쪽 + 아래). 화면 전체를 덮지 않는다. */
+.mn::before {
+  content: '';
   position: absolute;
-  left: 50%;
-  top: 46%;
-  transform: translate(-50%, -50%);
-  text-align: center;
+  inset: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(90deg, rgba(var(--ink-rgb), 0.86) 0%, rgba(var(--ink-rgb), 0.7) 16%, rgba(var(--ink-rgb), 0.4) 31%, rgba(var(--ink-rgb), 0.12) 44%, rgba(var(--ink-rgb), 0) 54%),
+    linear-gradient(0deg, rgba(var(--ink-rgb), 0.8) 0%, rgba(var(--ink-rgb), 0.48) 11%, rgba(var(--ink-rgb), 0.14) 22%, rgba(var(--ink-rgb), 0) 30%);
 }
-.mn-title__logo {
-  font-size: calc(150 * var(--u));
-  font-weight: 900;
-  font-style: italic;
-  line-height: 0.9;
-  letter-spacing: 0.02em;
-  transform: skewX(-8deg);
-  text-shadow: 0 calc(10 * var(--u)) calc(40 * var(--u)) rgba(0, 0, 0, 0.6);
+/* 차고·레이스 설정·기록·설정: 본문 단이 넓어 왼쪽 가림막을 조금 더 멀리까지 깐다. */
+.mn[data-screen='garage']::before,
+.mn[data-screen='setup']::before,
+.mn[data-screen='records']::before,
+.mn[data-screen='settings']::before {
+  background:
+    linear-gradient(90deg, rgba(var(--ink-rgb), 0.88) 0%, rgba(var(--ink-rgb), 0.8) 20%, rgba(var(--ink-rgb), 0.56) 36%, rgba(var(--ink-rgb), 0.2) 50%, rgba(var(--ink-rgb), 0) 62%),
+    linear-gradient(0deg, rgba(var(--ink-rgb), 0.8) 0%, rgba(var(--ink-rgb), 0.48) 11%, rgba(var(--ink-rgb), 0.14) 22%, rgba(var(--ink-rgb), 0) 30%);
 }
-.mn-title__logo--b {
-  color: var(--accent);
-  font-size: calc(96 * var(--u));
-  letter-spacing: 0.14em;
+/* 타이틀: 로고가 있는 왼쪽 아래 모서리만. */
+.mn[data-screen='title']::before {
+  background:
+    radial-gradient(ellipse 64% 74% at 0% 100%, rgba(var(--ink-rgb), 0.9) 0%, rgba(var(--ink-rgb), 0.62) 36%, rgba(var(--ink-rgb), 0.22) 70%, rgba(var(--ink-rgb), 0) 100%),
+    linear-gradient(0deg, rgba(var(--ink-rgb), 0.62) 0%, rgba(var(--ink-rgb), 0.2) 12%, rgba(var(--ink-rgb), 0) 22%);
 }
-.mn-title__hint {
-  margin-top: calc(40 * var(--u));
-  font-size: calc(20 * var(--u));
-  color: var(--text-dim);
-  letter-spacing: 0.2em;
-  animation: mn-blink 1.6s ease-in-out infinite;
+/* 일시정지: 멈춘 화면과 그 위의 HUD를 흐리게 덮는다(왼쪽이 가장 짙다). */
+.mn[data-screen='pause']::before {
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  background: linear-gradient(90deg, rgba(var(--ink-rgb), 0.92) 0%, rgba(var(--ink-rgb), 0.82) 30%, rgba(var(--ink-rgb), 0.56) 60%, rgba(var(--ink-rgb), 0.44) 100%);
 }
-@keyframes mn-blink {
-  50% {
-    opacity: 0.35;
-  }
+/* 결과: 결과표(HUD)가 주인공. 아래 조작 안내 줄 밑에만 깐다. */
+.mn[data-screen='results']::before {
+  background: linear-gradient(0deg, rgba(var(--ink-rgb), 0.78) 0%, rgba(var(--ink-rgb), 0.4) 10%, rgba(var(--ink-rgb), 0) 20%);
 }
 
-.mn-col {
+/* 화면 하나: 메뉴 전체를 덮는 틀. 화면 모듈이 이 안을 채운다. */
+.mn-screen {
   position: absolute;
-  left: calc(90 * var(--u));
-  top: 50%;
-  transform: translateY(-50%);
+  inset: 0;
+}
+
+/* 화면 제목: 모든 화면 같은 자리(왼쪽 정렬선, 위 안전 여백). */
+.mn-head {
+  position: absolute;
+  left: var(--safe-x);
+  top: var(--safe-y);
+}
+
+/* 본문: 제목 아래부터 조작 안내 줄 위까지의 왼쪽 단. */
+.mn-body {
+  position: absolute;
+  left: var(--safe-x);
+  top: calc(156 * var(--u));
+  bottom: calc(136 * var(--u));
+  width: calc(660 * var(--u));
   display: flex;
   flex-direction: column;
-  gap: calc(12 * var(--u));
-  width: calc(420 * var(--u));
+  gap: var(--s-8);
 }
-.mn-col--wide {
-  width: calc(640 * var(--u));
-}
-.mn-col--center {
-  left: 50%;
-  transform: translate(-50%, -50%);
-  align-items: stretch;
-}
-.mn-head {
-  font-size: calc(54 * var(--u));
-  font-weight: 900;
-  font-style: italic;
-  transform: skewX(-6deg);
-  margin-bottom: calc(10 * var(--u));
-  border-left: calc(6 * var(--u)) solid var(--accent);
-  padding-left: calc(18 * var(--u));
-}
-.mn-sub {
-  color: var(--text-dim);
-  font-size: calc(17 * var(--u));
-  margin: calc(4 * var(--u)) 0 calc(10 * var(--u));
+
+.mn-note {
+  font-size: var(--fs-14);
+  color: var(--mute);
 }
 .mn-warn {
-  color: var(--gold);
-  font-size: calc(15 * var(--u));
+  font-size: var(--fs-14);
+  color: var(--caution);
 }
-.mn-foot {
+
+/* 조작 안내 줄: 모든 화면 같은 자리(왼쪽 아래). */
+.mn-bar {
   position: absolute;
-  left: calc(90 * var(--u));
-  bottom: calc(44 * var(--u));
-  color: var(--text-dim);
-  font-size: calc(15 * var(--u));
-  letter-spacing: 0.06em;
+  left: var(--safe-x);
+  right: var(--safe-x);
+  bottom: var(--safe-y);
+  z-index: 2;
+  min-height: max(22px, calc(28 * var(--u)));
 }
-
-.mn-btn {
-  appearance: none;
-  border: 1px solid var(--line);
-  background: linear-gradient(165deg, rgba(30, 37, 52, 0.72), rgba(8, 11, 17, 0.82));
-  color: var(--text);
-  font: inherit;
-  font-size: calc(22 * var(--u));
-  font-weight: 700;
-  font-style: italic;
-  text-align: left;
-  padding: calc(14 * var(--u)) calc(24 * var(--u));
-  cursor: pointer;
-  clip-path: polygon(calc(10 * var(--u)) 0, 100% 0, calc(100% - calc(10 * var(--u))) 100%, 0 100%);
-  transition:
-    background 0.15s,
-    transform 0.15s,
-    color 0.15s;
+/* 타이틀: 안내가 "시작" 하나뿐이라 조금 크게. */
+.mn[data-screen='title'] .mn-bar .k-prompt {
+  gap: var(--s-12);
+  font-size: var(--fs-20);
+  color: var(--paper);
 }
-.mn-btn:hover,
-.mn-btn:focus-visible {
-  background: linear-gradient(165deg, rgba(255, 42, 60, 0.42), rgba(120, 10, 22, 0.75));
-  transform: translateX(calc(6 * var(--u)));
-  outline: none;
+.mn[data-screen='title'] .mn-bar .k-key {
+  min-width: max(26px, calc(36 * var(--u)));
+  height: max(26px, calc(36 * var(--u)));
+  padding: 0 max(8px, calc(12 * var(--u)));
+  font-size: var(--fs-14);
 }
-.mn-btn.is-primary {
-  background: linear-gradient(165deg, #ff3b4c, #b8101f);
-  border-color: transparent;
-}
-.mn-btn.is-selected {
-  border-color: var(--accent);
-  box-shadow: inset 0 0 0 1px var(--accent);
-  color: #fff;
-}
-
-.mn-cars {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: calc(8 * var(--u));
-  max-height: calc(620 * var(--u));
-  overflow: auto;
-}
-.mn-cars__class {
-  grid-column: 1 / -1;
-  margin-top: calc(10 * var(--u));
-  color: var(--data);
-  font-size: calc(15 * var(--u));
-  letter-spacing: 0.16em;
-}
-.mn-car {
-  font-size: calc(17 * var(--u));
-  padding: calc(10 * var(--u)) calc(16 * var(--u));
-}
-
-.mn-card {
-  position: absolute;
-  right: calc(80 * var(--u));
-  bottom: calc(80 * var(--u));
-  width: calc(520 * var(--u));
-  padding: calc(24 * var(--u)) calc(28 * var(--u));
-  background: linear-gradient(165deg, rgba(30, 37, 52, 0.7), rgba(8, 11, 17, 0.84));
-  border: 1px solid var(--line);
-  backdrop-filter: blur(12px);
-}
-.mn-card__brand {
-  color: var(--text-dim);
-  font-size: calc(18 * var(--u));
-  letter-spacing: 0.2em;
-  text-transform: uppercase;
-}
-.mn-card__model {
-  font-size: calc(42 * var(--u));
-  font-weight: 900;
-  font-style: italic;
-  line-height: 1.05;
-}
-.mn-card__meta {
-  color: var(--text-dim);
-  font-size: calc(14 * var(--u));
-  margin: calc(8 * var(--u)) 0 calc(16 * var(--u));
-}
-.mn-card__k {
-  margin: calc(16 * var(--u)) 0 calc(8 * var(--u));
-  font-size: calc(14 * var(--u));
-  color: var(--text-dim);
-  letter-spacing: 0.14em;
-}
-.mn-stat {
-  display: grid;
-  grid-template-columns: calc(84 * var(--u)) 1fr calc(150 * var(--u));
-  align-items: center;
-  gap: calc(10 * var(--u));
-  margin: calc(7 * var(--u)) 0;
-  font-size: calc(15 * var(--u));
-}
-.mn-stat__bar {
-  height: calc(8 * var(--u));
-  background: rgba(255, 255, 255, 0.1);
-  transform: skewX(-12deg);
-}
-.mn-stat__fill {
-  display: block;
-  height: 100%;
-  background: linear-gradient(90deg, var(--data), #fff);
-}
-.mn-stat__v {
-  text-align: right;
-  color: var(--text-dim);
-}
-.mn-swatches {
-  display: flex;
-  flex-wrap: wrap;
-  gap: calc(8 * var(--u));
-}
-.mn-swatch {
-  width: calc(40 * var(--u));
-  height: calc(40 * var(--u));
-  padding: 0;
-  clip-path: none;
-  border-radius: 50%;
-}
-.mn-swatch.is-selected {
-  box-shadow:
-    0 0 0 calc(3 * var(--u)) var(--bg),
-    0 0 0 calc(5 * var(--u)) #fff;
-}
-.mn-row {
-  display: flex;
-  gap: calc(10 * var(--u));
-  margin-top: calc(18 * var(--u));
-}
-
-.mn-choice {
-  display: grid;
-  grid-template-columns: calc(110 * var(--u)) 1fr;
-  align-items: center;
-  gap: calc(12 * var(--u));
-}
-.mn-choice__k {
-  color: var(--text-dim);
-  font-size: calc(17 * var(--u));
-}
-.mn-choice__opts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: calc(8 * var(--u));
-}
-.mn-choice__opts .mn-btn {
-  font-size: calc(17 * var(--u));
-  padding: calc(9 * var(--u)) calc(16 * var(--u));
-}
-.mn-choice__note {
-  grid-column: 2;
-  color: var(--text-dim);
-  font-size: calc(13 * var(--u));
-}
-
-.mn-record {
-  display: grid;
-  grid-template-columns: calc(200 * var(--u)) calc(150 * var(--u)) 1fr;
-  gap: calc(12 * var(--u));
-  font-size: calc(19 * var(--u));
-  padding: calc(8 * var(--u)) 0;
-  border-bottom: 1px solid var(--line);
-}
-.mn-record__v {
-  color: var(--gold);
-}
-.mn-record__m {
-  color: var(--text-dim);
-  font-size: calc(15 * var(--u));
-}
-
-/* 결과표(HUD, 화면 오른쪽) 아래에 오른쪽 끝을 맞춰 둔다. */
-.mn-results {
-  position: absolute;
-  right: calc(96 * var(--u));
-  bottom: calc(118 * var(--u));
-  display: flex;
-  gap: calc(14 * var(--u));
-  pointer-events: auto;
-  animation: mn-results-in 0.5s 0.45s cubic-bezier(0.16, 0.84, 0.3, 1) both;
-}
-@keyframes mn-results-in {
-  from {
-    opacity: 0;
-    transform: translateY(calc(16 * var(--u)));
-  }
-}
-
-/* 일시정지: 조작 안내 전체(키캡) */
-.mn-keys {
-  position: absolute;
-  left: 50%;
-  bottom: calc(64 * var(--u));
-  width: min(94vw, calc(1180 * var(--u)));
-  transform: translateX(-50%);
-  text-align: center;
-}
-.mn-keys__k {
-  margin-bottom: calc(16 * var(--u));
-  font-size: max(10px, calc(13 * var(--u)));
+/* 결과 화면: 조작 안내 줄이 곧 행동(다시 하기·메뉴로)이라 더 또렷하게. */
+.mn[data-screen='results'] .mn-bar .k-prompt {
+  font-size: var(--fs-16);
   font-weight: 600;
-  letter-spacing: 0.34em;
-  color: var(--text-dim);
+  color: var(--paper);
+  animation: k-fade 400ms linear 450ms both;
 }

@@ -1,0 +1,226 @@
+import { describe, expect, it } from 'vitest';
+import { CARS } from '../../data/cars';
+import { defaultSave } from '../../save/store';
+import { TRACKS } from '../../data/tracks';
+import { PAINTS, careerCells, carGroups, carSpecCells, formatRecordDate, nextRace, opponentsLabel, outlinePath, paintCss, recordRows, statRows, trackLengthKm, trackOutline } from './model';
+
+const car = (id: string) => CARS.find((c) => c.id === id)!;
+
+describe('nextRace — 메인 화면 "다음 레이스" 요약', () => {
+  it('마지막으로 고른 설정을 트랙·조건 칸·차로 풀어 준다', () => {
+    const n = nextRace(defaultSave());
+    expect(n.track).toBe('네오 시티 서킷');
+    expect(n.trackEn).toBe('Neo City Circuit');
+    expect(n.cells).toEqual([
+      { k: '시간대', v: '노을' },
+      { k: '날씨', v: '맑음' },
+      { k: '랩', v: '3' },
+      { k: '상대', v: '7대' },
+    ]);
+    expect(n.carBrand).toBe('Porsche');
+    expect(n.carModel).toBe('911 GT3 RS');
+  });
+
+  it('그 트랙의 최고 랩이 없으면 null, 있으면 랩 타임 글자', () => {
+    const save = defaultSave();
+    expect(nextRace(save).bestLap).toBeNull();
+    save.records.city = { bestLapMs: 83184, carId: 'porsche-911-gt3-rs', timeOfDay: 'day', weather: 'clear', date: '2026-11-12T03:00:00.000Z' };
+    expect(nextRace(save).bestLap).toBe('1:23.184');
+  });
+
+  it('상대가 없으면 "없음"', () => {
+    const save = defaultSave();
+    save.last.opponents = 0;
+    expect(nextRace(save).cells[3]).toEqual({ k: '상대', v: '없음' });
+  });
+
+  it('저장된 차·트랙 id를 모르면 첫 차, 트랙 이름은 id 그대로', () => {
+    const save = defaultSave();
+    save.last.carId = 'no-such-car';
+    save.last.trackId = 'moon';
+    const n = nextRace(save);
+    expect(n.carModel).toBe(CARS[0]!.model);
+    expect(n.track).toBe('moon');
+  });
+});
+
+describe('opponentsLabel', () => {
+  it('0은 없음, 나머지는 n대', () => {
+    expect(opponentsLabel(0)).toBe('없음');
+    expect(opponentsLabel(5)).toBe('5대');
+  });
+});
+
+describe('statRows — 스탯 막대 줄', () => {
+  it('네 줄(최고속도·가속·핸들링·제동)을 막대 길이 0~1과 실제 수치로 준다', () => {
+    const rows = statRows(car('porsche-911-gt3-rs'));
+    expect(rows.map((r) => r.label)).toEqual(['최고속도', '가속', '핸들링', '제동']);
+    expect(rows.map((r) => `${r.text} ${r.unit}`)).toEqual(['300 km/h', '3.6 초', '1.42 g', '29 m']);
+    for (const r of rows) {
+      expect(r.value).toBeGreaterThanOrEqual(0);
+      expect(r.value).toBeLessThanOrEqual(1);
+      expect(r.delta).toBeUndefined();
+    }
+  });
+
+  it('기준 차가 있으면 차이를 붙인다: 클수록 좋은 수치는 늘면 better', () => {
+    const rows = statRows(car('bugatti-chiron-super-sport'), car('mazda-rx7'));
+    const top = rows[0]!;
+    expect(top.delta?.better).toBe(true);
+    expect(top.delta?.text).toMatch(/^\+\d+$/);
+    const back = statRows(car('mazda-rx7'), car('bugatti-chiron-super-sport'))[0]!;
+    expect(back.delta?.better).toBe(false);
+    expect(back.delta?.text).toMatch(/^−\d+$/);
+  });
+
+  it('작을수록 좋은 수치(가속 시간·제동 거리)는 줄면 better', () => {
+    const fast = car('porsche-911-gt3-rs'); // 0→100 3.6초, 제동 29m
+    const slow = car('ford-mustang-gt500'); // 4.2초, 40m
+    const rows = statRows(fast, slow);
+    expect(rows[1]!.delta).toEqual({ better: true, text: '−0.6' });
+    expect(rows[3]!.delta).toEqual({ better: true, text: '−11' });
+    // 기준 차의 막대 위치(눈금): 느린 차의 막대가 더 짧다.
+    expect(rows[1]!.base).toBeLessThan(rows[1]!.value);
+    const worse = statRows(slow, fast);
+    expect(worse[1]!.delta).toEqual({ better: false, text: '+0.6' });
+  });
+
+  it('같은 차·같은 수치면 차이를 붙이지 않는다', () => {
+    const c = car('porsche-911-gt3-rs');
+    for (const r of statRows(c, c)) {
+      expect(r.delta).toBeUndefined();
+      expect(r.base).toBeUndefined();
+    }
+  });
+});
+
+describe('carSpecCells — 차 제원 칸', () => {
+  it('등급·구동·엔진·출력·무게', () => {
+    expect(carSpecCells(car('porsche-911-gt3-rs'))).toEqual([
+      { k: '등급', v: 'A' },
+      { k: '구동', v: 'RR · RWD' },
+      { k: '엔진', v: '4.0L Flat-6' },
+      { k: '출력', v: '525마력' },
+      { k: '무게', v: '1450kg' },
+    ]);
+  });
+});
+
+describe('carGroups — 등급별 차 목록', () => {
+  it('B → A → S 순서, 각 차는 CARS에서의 번호를 가진다', () => {
+    const groups = carGroups();
+    expect(groups.map((g) => g.carClass)).toEqual(['B', 'A', 'S']);
+    expect(groups.map((g) => g.label)).toEqual(['B 클래스', 'A 클래스', 'S 클래스']);
+    const all = groups.flatMap((g) => g.cars);
+    expect(all).toHaveLength(CARS.length);
+    for (const e of all) expect(CARS[e.index]).toBe(e.car);
+    for (const g of groups) for (const e of g.cars) expect(e.car.carClass).toBe(g.carClass);
+  });
+});
+
+describe('recordRows — 기록 화면 줄', () => {
+  it('기록이 없는 트랙은 빈 시간', () => {
+    const rows = recordRows(defaultSave());
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows[0]).toMatchObject({ trackId: 'city', track: '네오 시티 서킷', time: '--:--.---', has: false, car: '', conditions: '', date: '' });
+  });
+
+  it('기록이 있으면 랩 타임·차·조건·날짜', () => {
+    const save = defaultSave();
+    save.records.city = { bestLapMs: 83184, carId: 'porsche-911-gt3-rs', timeOfDay: 'night', weather: 'rain', date: '2026-11-12T03:00:00.000Z' };
+    expect(recordRows(save)[0]).toMatchObject({ time: '1:23.184', has: true, car: '911 GT3 RS', conditions: '밤 · 비' });
+    expect(recordRows(save)[0]!.date).toMatch(/^2026\.11\.1[12]$/);
+  });
+
+  it('모르는 차 id는 id 그대로 보여 준다', () => {
+    const save = defaultSave();
+    save.records.city = { bestLapMs: 90000, carId: 'ghost', timeOfDay: 'day', weather: 'clear', date: '' };
+    expect(recordRows(save)[0]!.car).toBe('ghost');
+  });
+});
+
+describe('formatRecordDate', () => {
+  it('ISO 날짜를 yyyy.mm.dd로, 못 읽으면 빈 글자', () => {
+    expect(formatRecordDate('2026-03-05T12:00:00')).toBe('2026.03.05');
+    expect(formatRecordDate('')).toBe('');
+    expect(formatRecordDate('nope')).toBe('');
+  });
+
+  it('기록 날짜가 없던 옛 저장(1970년)은 빈 글자', () => {
+    expect(formatRecordDate(new Date(0).toISOString())).toBe('');
+  });
+});
+
+describe('careerCells — 통계 3칸', () => {
+  it('레이스·우승·주행 거리', () => {
+    expect(careerCells({ races: 12, wins: 3, distanceKm: 48.26 })).toEqual([
+      { k: '레이스', v: '12' },
+      { k: '우승', v: '3' },
+      { k: '주행 거리', v: '48.3 km' },
+    ]);
+  });
+});
+
+describe('paintCss', () => {
+  it('색 번호를 #rrggbb로(앞자리 0 유지), 기본 색은 null', () => {
+    expect(paintCss(0xb5121b)).toBe('#b5121b');
+    expect(paintCss(0x0d0e10)).toBe('#0d0e10');
+    expect(paintCss(undefined)).toBeNull();
+  });
+
+  it('PAINTS 첫 칸은 모델 원래 색', () => {
+    expect(PAINTS[0]!.color).toBeUndefined();
+    expect(PAINTS.length).toBe(9);
+  });
+});
+
+describe('outlinePath — 중심선 → 지도(SVG path)', () => {
+  const xs = [0, 100, 100, 0];
+  const zs = [0, 0, 50, 50];
+
+  it('닫힌 중심선을 상자에 비율을 지켜 가운데로 맞춘다(x 오른쪽, z 아래)', () => {
+    expect(outlinePath(xs, zs, 0, 200, 200, 10).d).toBe('M10 55L190 55L190 145L10 145Z');
+  });
+
+  it('출발선 위치는 그 번호의 점(번호가 넘치면 돌아서)', () => {
+    expect(outlinePath(xs, zs, 2, 200, 200, 10).start).toEqual({ x: 190, y: 145 });
+    expect(outlinePath(xs, zs, 5, 200, 200, 10).start).toEqual({ x: 190, y: 55 });
+  });
+
+  it('점이 둘보다 적으면 빈 지도', () => {
+    expect(outlinePath([1], [1], 0, 100, 100).d).toBe('');
+  });
+});
+
+describe('trackOutline · trackLengthKm — 실제 트랙', () => {
+  const city = TRACKS.find((t) => t.id === 'city')!;
+
+  it('지도는 상자 안에 들어오고 글자가 길지 않다(점을 줄인다)', () => {
+    const o = trackOutline(city, 120, 90, 6);
+    const nums = o.d.match(/-?\d+(\.\d+)?/g)!.map(Number);
+    expect(nums.length).toBeGreaterThan(40);
+    for (let i = 0; i < nums.length; i += 2) {
+      expect(nums[i]).toBeGreaterThanOrEqual(6 - 0.06);
+      expect(nums[i]).toBeLessThanOrEqual(114 + 0.06);
+      expect(nums[i + 1]).toBeGreaterThanOrEqual(6 - 0.06);
+      expect(nums[i + 1]).toBeLessThanOrEqual(84 + 0.06);
+    }
+    expect(o.d.length).toBeLessThan(2500);
+    expect(o.start.x).toBeGreaterThanOrEqual(6 - 0.06);
+    expect(o.start.x).toBeLessThanOrEqual(114 + 0.06);
+  });
+
+  it('도심 서킷은 약 3.3km', () => {
+    expect(trackLengthKm(city)).toBeGreaterThan(3.2);
+    expect(trackLengthKm(city)).toBeLessThan(3.4);
+  });
+});
+
+describe('nextRace — 트랙 길이', () => {
+  it('트랙 길이를 km 글자로 준다(모르는 트랙이면 빈 글자)', () => {
+    expect(nextRace(defaultSave()).trackLength).toMatch(/^3\.\d km$/);
+    const save = defaultSave();
+    save.last.trackId = 'moon';
+    expect(nextRace(save).trackLength).toBe('');
+  });
+});

@@ -1,0 +1,532 @@
+/*
+ * UI 킷 — "Pit Wall" 부품. 토큰은 tokens.css. 클래스는 전부 `k-`로 시작한다.
+ *
+ * 포커스 가능한 부품은 모두 `.k-f`(버튼)이고, 포커스는 흰 판(.k-plate) 하나가 그 밑으로 미끄러져 와서 보여 준다
+ * (판 이동은 focus.ts의 FocusScope). 포커스된 항목은 `.is-focus`, 지금 고른 값은 `.is-selected`.
+ * 주의: 포커스 가능한 부품에 색을 줄 때 `.k-root .k-f.is-focus`(파일 맨 아래)보다 센 선택자로 덮지 않는다.
+ */
+
+/* ── 뿌리 ─────────────────────────────────────────────────────────────── */
+.k-root {
+  font-family: var(--font-ui);
+  font-style: normal;
+  font-weight: 500;
+  font-size: var(--fs-16);
+  line-height: 1.35;
+  letter-spacing: 0;
+  color: var(--paper);
+  font-synthesis: none; /* 가짜 기울임·굵기 금지 */
+  word-break: keep-all;
+}
+
+/* hidden 속성은 부품의 display 지정보다 우선한다. */
+.k-root [hidden] {
+  display: none !important;
+}
+
+.k-wide {
+  font-family: var(--font-wide);
+  font-stretch: var(--stretch-wide);
+  font-weight: 800;
+  letter-spacing: 0.01em;
+}
+
+.k-num {
+  font-family: var(--font-num);
+  font-stretch: var(--stretch-num);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.k-title {
+  margin: 0;
+  font-size: var(--fs-40);
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: -0.01em;
+}
+
+.k-label {
+  font-size: var(--fs-14);
+  font-weight: 500;
+  color: var(--mute);
+}
+
+/* ── 포커스 가능한 것의 바탕 + 포커스 플레이트 ───────────────────────── */
+.k-f {
+  appearance: none;
+  position: relative;
+  z-index: 1;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: left;
+  cursor: pointer;
+  outline: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: color var(--t-plate) var(--ease);
+}
+.k-f:disabled {
+  cursor: default;
+  color: var(--faint);
+}
+/* 판이 따라오지 못한 포커스(스크립트 없이 Tab 등)는 테두리로 보여 준다. */
+.k-f:focus-visible:not(.is-focus) {
+  outline: 2px solid var(--paper);
+  outline-offset: 2px;
+}
+
+/* 판: 판을 품는 요소(화면 뿌리 또는 [data-plate-host])의 맨 앞 자식. 위치·크기는 FocusScope가 --px/--py/--pw/--ph로 준다. */
+.k-plate {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 0;
+  width: var(--pw, 0);
+  height: var(--ph, 0);
+  translate: var(--px, 0) var(--py, 0);
+  border-radius: var(--r-plate);
+  background: var(--paper);
+  pointer-events: none;
+  opacity: 0;
+  transition:
+    translate var(--t-plate) var(--ease),
+    width var(--t-plate) var(--ease),
+    height var(--t-plate) var(--ease),
+    opacity 120ms linear;
+}
+.k-plate.is-on {
+  opacity: 1;
+}
+/* 처음 놓일 때·다른 판으로 옮겨 탈 때는 미끄러지지 않고 그 자리에 나타난다. */
+.k-plate.is-jump {
+  transition: opacity 120ms linear;
+}
+.k-plate[data-shape='ring'] {
+  border-radius: 999px;
+}
+/* 판을 품는 요소는 위치 기준이어야 한다(화면 뿌리는 메뉴가 이미 absolute로 둔다). */
+.k-panel,
+.k-scroll {
+  position: relative;
+}
+
+/* ── 목록(상자 없는 큰 글자 + 판). 판은 글자 폭에 맞고, 옮겨 갈 때 폭도 함께 바뀐다. ── */
+.k-list {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.k-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-24);
+  min-height: calc(72 * var(--u));
+  padding: 0 var(--s-24);
+  border-radius: var(--r-plate);
+  font-size: var(--fs-40);
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  color: rgba(var(--paper-rgb), 0.82);
+}
+/* 포커스된 항목의 한 줄 설명: 판 오른쪽 바깥에 뜬다. */
+.k-item__hint {
+  position: absolute;
+  left: 100%;
+  top: 50%;
+  margin-left: var(--s-24);
+  translate: 0 -50%;
+  font-size: var(--fs-14);
+  font-weight: 500;
+  letter-spacing: 0;
+  white-space: nowrap;
+  color: var(--mute);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--t-plate) linear;
+}
+.k-item.is-focus .k-item__hint {
+  opacity: 1;
+  transition-delay: 80ms;
+}
+.k-list--sm .k-item {
+  min-height: calc(52 * var(--u));
+  padding: 0 var(--s-16);
+  font-size: var(--fs-28);
+}
+.k-list--xs .k-item {
+  min-height: max(30px, calc(40 * var(--u)));
+  padding: 0 var(--s-16);
+  font-size: var(--fs-20);
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+/* ── 버튼 ─────────────────────────────────────────────────────────────── */
+.k-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s-12);
+  min-height: max(40px, calc(56 * var(--u)));
+  padding: 0 calc(28 * var(--u));
+  border-radius: var(--r-plate);
+  box-shadow: inset 0 0 0 1px var(--faint);
+  font-size: var(--fs-20);
+  font-weight: 700;
+  white-space: nowrap;
+  transition:
+    color var(--t-plate) var(--ease),
+    background-color var(--t-plate) var(--ease),
+    box-shadow var(--t-plate) var(--ease);
+}
+.k-btn.is-focus {
+  box-shadow: inset 0 0 0 1px transparent;
+}
+/* 주 행동(출발): 화면에서 유일한 빨강. 포커스되면 판이 받치고 빨강은 왼쪽 띠로 남는다. */
+.k-btn--go {
+  background-color: var(--redline);
+  box-shadow: none;
+  color: var(--ink);
+  overflow: hidden;
+}
+.k-btn--go::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: calc(6 * var(--u));
+  background: var(--redline);
+}
+.k-btn--go.is-focus {
+  background-color: transparent;
+  box-shadow: none;
+}
+
+/* ── 세그먼트(여러 값 중 하나) ────────────────────────────────────────── */
+.k-seg {
+  display: inline-flex;
+  gap: var(--s-4);
+  padding: var(--s-4);
+  border-radius: calc(7 * var(--u));
+  box-shadow: inset 0 0 0 1px var(--hair);
+}
+.k-seg__opt {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: calc(72 * var(--u));
+  min-height: max(30px, calc(44 * var(--u)));
+  padding: 0 var(--s-16);
+  border-radius: var(--r-plate);
+  font-size: var(--fs-20);
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--mute);
+  transition:
+    color var(--t-plate) var(--ease),
+    background-color var(--t-plate) var(--ease);
+}
+.k-seg__opt.is-selected {
+  background-color: var(--hair);
+  color: var(--paper);
+}
+
+/* ── 탭 ───────────────────────────────────────────────────────────────── */
+.k-tabs {
+  display: inline-flex;
+  gap: var(--s-4);
+}
+.k-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: calc(52 * var(--u));
+  min-height: max(30px, calc(44 * var(--u)));
+  padding: 0 var(--s-16);
+  border-radius: var(--r-plate);
+  font-size: var(--fs-20);
+  font-weight: 700;
+  white-space: nowrap;
+  color: var(--mute);
+}
+.k-tab::after {
+  content: '';
+  position: absolute;
+  left: var(--s-16);
+  right: var(--s-16);
+  bottom: 0;
+  height: max(2px, calc(2 * var(--u)));
+  background: var(--paper);
+  transform: scaleX(0);
+  transition: transform var(--t-plate) var(--ease);
+}
+.k-tab.is-selected {
+  color: var(--paper);
+}
+.k-tab.is-selected::after {
+  transform: scaleX(1);
+}
+.k-tab.is-focus::after {
+  transform: scaleX(0);
+}
+
+/* ── 이름표 + 조작부 한 줄 ────────────────────────────────────────────── */
+.k-field {
+  display: grid;
+  grid-template-columns: calc(160 * var(--u)) minmax(0, 1fr);
+  align-items: center;
+  column-gap: var(--s-24);
+  row-gap: var(--s-4);
+  min-height: calc(60 * var(--u));
+}
+/* 조작부는 내용 폭만큼만(줄 끝까지 늘어나지 않게). */
+.k-field > :not(.k-field__k):not(.k-field__hint) {
+  justify-self: start;
+}
+.k-field__k {
+  font-size: var(--fs-16);
+  font-weight: 500;
+  color: var(--mute);
+}
+.k-field__hint {
+  grid-column: 2;
+  font-size: var(--fs-14);
+  color: var(--mute);
+}
+
+/* ── 스탯 막대(헤어라인 막대 + 수치 + 비교 차이) ──────────────────────── */
+.k-stat {
+  display: grid;
+  grid-template-columns: calc(96 * var(--u)) minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--s-16);
+  min-height: max(26px, calc(36 * var(--u)));
+}
+.k-stat__k {
+  font-size: var(--fs-14);
+  color: var(--mute);
+}
+.k-stat__bar {
+  position: relative;
+  height: max(3px, calc(4 * var(--u)));
+}
+.k-stat__bar::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 1px;
+  background: var(--faint);
+}
+.k-stat__fill {
+  position: absolute;
+  inset: 0;
+  transform-origin: left center;
+  transform: scaleX(var(--v, 0));
+  background: var(--paper);
+  transition: transform var(--t-enter) var(--ease);
+}
+/* 기준 차(지금 타는 차)의 위치 눈금 */
+.k-stat__base {
+  position: absolute;
+  top: calc(-4 * var(--u));
+  bottom: calc(-4 * var(--u));
+  left: calc(var(--b, 0) * 100%);
+  width: max(1px, calc(2 * var(--u)));
+  background: var(--mute);
+}
+.k-stat__v {
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: var(--s-4);
+  min-width: calc(180 * var(--u));
+  white-space: nowrap;
+}
+.k-stat__n {
+  font-size: var(--fs-20);
+}
+.k-stat__u {
+  font-size: var(--fs-12);
+  color: var(--faint);
+}
+.k-stat__d {
+  min-width: calc(64 * var(--u));
+  margin-left: var(--s-8);
+  font-size: var(--fs-12);
+  text-align: right;
+}
+.k-stat__d.is-better {
+  color: var(--gain);
+}
+.k-stat__d.is-worse {
+  color: var(--caution);
+}
+
+/* ── 패널 ─────────────────────────────────────────────────────────────── */
+.k-panel {
+  padding: var(--s-24) calc(28 * var(--u));
+  border-radius: var(--r-panel);
+  background: var(--graphite);
+  -webkit-backdrop-filter: var(--panel-blur);
+  backdrop-filter: var(--panel-blur);
+  box-shadow: inset 0 0 0 1px var(--hair);
+}
+
+/* ── 이름표 + 값 칸 줄(요약·제원·통계) ───────────────────────────────── */
+.k-cells {
+  display: flex;
+  flex-wrap: wrap;
+  row-gap: var(--s-16);
+}
+.k-cell {
+  display: grid;
+  align-content: start;
+  gap: var(--s-4);
+  padding: 0 var(--s-24);
+  border-left: 1px solid var(--hair);
+}
+.k-cell:first-child {
+  padding-left: 0;
+  border-left: 0;
+}
+.k-cell__k {
+  font-size: var(--fs-12);
+  color: var(--mute);
+}
+.k-cell__v {
+  font-size: var(--fs-20);
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+/* ── 색 견본(원형) — 판이 고리 모양으로 감싼다 ────────────────────────── */
+.k-swatch {
+  width: max(26px, calc(36 * var(--u)));
+  height: max(26px, calc(36 * var(--u)));
+  border-radius: 50%;
+  background: var(--c, #8a8f96);
+  box-shadow: inset 0 0 0 1px rgba(var(--paper-rgb), 0.3);
+}
+.k-swatch.is-selected::after {
+  content: '';
+  position: absolute;
+  inset: 36%;
+  border-radius: 50%;
+  background: #fff;
+  mix-blend-mode: difference;
+}
+
+/* ── 키캡 + 조작 안내 줄 ──────────────────────────────────────────────── */
+.k-key {
+  display: inline-grid;
+  place-items: center;
+  min-width: max(22px, calc(28 * var(--u)));
+  height: max(22px, calc(28 * var(--u)));
+  padding: 0 max(6px, calc(8 * var(--u)));
+  border-radius: var(--r-plate);
+  background: rgba(var(--paper-rgb), 0.07);
+  box-shadow: inset 0 0 0 1px var(--faint);
+  font-family: var(--font-num);
+  font-stretch: var(--stretch-num);
+  font-size: var(--fs-12);
+  font-weight: 600;
+  font-style: normal;
+  line-height: 1;
+  color: var(--paper);
+}
+
+.k-prompts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-8) var(--s-32);
+}
+.k-prompt {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-8);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: var(--fs-14);
+  font-weight: 500;
+  white-space: nowrap;
+  color: var(--mute);
+}
+.k-prompt__keys {
+  display: inline-flex;
+  gap: var(--s-4);
+}
+button.k-prompt {
+  cursor: pointer;
+  transition: color 120ms linear;
+}
+button.k-prompt:hover {
+  color: var(--paper);
+}
+button.k-prompt:focus-visible {
+  outline: 2px solid var(--paper);
+  outline-offset: 4px;
+  border-radius: var(--r-plate);
+}
+
+/* ── 스크롤 영역 ──────────────────────────────────────────────────────── */
+.k-scroll {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--faint) transparent;
+}
+
+/* ── 화면 진입: .k-enter 항목이 차례로(40ms 간격) 떠오른다. --i는 stagger()가 준다. ── */
+.k-enter {
+  animation: k-enter var(--t-enter) var(--ease) both;
+  animation-delay: calc(var(--i, 0) * var(--t-step));
+}
+@keyframes k-enter {
+  from {
+    opacity: 0;
+    transform: translateY(calc(12 * var(--u)));
+  }
+}
+@keyframes k-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+/* ── 포커스된 글자는 판 위의 검은 글자(맨 아래: 부품 색보다 우선) ────── */
+.k-root .k-f.is-focus {
+  color: var(--ink);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .k-enter {
+    animation-name: k-fade;
+  }
+  .k-plate,
+  .k-plate.is-jump {
+    transition: opacity 120ms linear;
+  }
+  .k-stat__fill,
+  .k-tab::after {
+    transition: none;
+  }
+}

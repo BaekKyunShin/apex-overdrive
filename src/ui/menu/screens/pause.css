@@ -1,0 +1,30 @@
+/* 일시정지(기본 모양 — 다음 단계에서 다시 디자인한다). 왼쪽 단: 목록, 그 아래 조작 안내 격자. */
+.mn-pause__nav {
+  margin-left: calc(-1 * var(--s-24));
+}
+
+.mn-pause__keys {
+  position: absolute;
+  left: var(--safe-x);
+  bottom: calc(136 * var(--u));
+  width: calc(700 * var(--u));
+  min-width: 520px;
+}
+.mn-pause__grid {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--s-12) var(--s-16);
+  margin-top: var(--s-12);
+  padding-top: var(--s-16);
+  border-top: 1px solid var(--hair);
+}
+.mn-pause__caps {
+  display: inline-flex;
+  gap: var(--s-4);
+}
+.mn-pause__what {
+  font-size: var(--fs-14);
+  color: var(--mute);
+  white-space: nowrap;
+}
