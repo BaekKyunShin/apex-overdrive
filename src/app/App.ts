@@ -2,6 +2,7 @@ import { SaveStore, browserStorage, type SaveData } from '../save/store';
 import { Menu } from '../ui/menu/Menu';
 import { Game } from './Game';
 import type { LaunchParams } from './launchParams';
+import { linkSettings } from './settingsLink';
 
 /** URL에 레이스 옵션이 있으면(시험·개발) 메뉴를 건너뛰고 바로 달린다. */
 export function skipsMenu(params: LaunchParams, search: string): boolean {
@@ -34,6 +35,8 @@ export class App {
     this.save = new SaveStore(browserStorage());
     const direct = skipsMenu(params, search);
     this.game = new Game(canvas, uiRoot, launchFor(params, direct, this.save.data));
+    // 설정의 소리 크기·주행 보조: 지금 값을 적용하고, 설정 화면에서 바꾸면 그 즉시 따라간다.
+    linkSettings(this.save, this.game);
     this.menu = new Menu(uiRoot, this.save, {
       preview: (carId, paint) => this.game.previewCar(carId, paint),
       start: () => {

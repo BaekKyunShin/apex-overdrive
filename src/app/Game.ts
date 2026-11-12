@@ -6,6 +6,7 @@ import { ExhaustEvents, ExhaustVoice, type ExhaustFrame } from '../audio/exhaust
 import { launchCue } from '../audio/launchCue';
 import { RewardVoice } from '../audio/rewardVoice';
 import { ScrapeVoice } from '../audio/scrapeVoice';
+import { REFERENCE_VOLUME } from '../audio/volume';
 import { clamp, damp, smoothstep } from '../core/math';
 import { CARS } from '../data/cars';
 import type { MenuScreen } from '../ui/menu/Menu';
@@ -48,7 +49,7 @@ import { slipstreamFactor, slipstreamFrom } from '../sim/race/slipstream';
 import { SlipstreamScore } from '../sim/race/slipstreamScore';
 import { SURFACES } from '../sim/track/surfaces';
 import { buildTrack, type Track } from '../sim/track/track';
-import { assistsFor, nextAssistLevel, type AssistLevel } from '../sim/vehicle/assistLevels';
+import type { AssistLevel } from '../sim/vehicle/assistLevels';
 import { calibrate } from '../sim/vehicle/calibrate';
 import { emptyInput, type CarSpec } from '../sim/vehicle/types';
 import { Vehicle } from '../sim/vehicle/vehicle';
@@ -57,6 +58,7 @@ import { ControlsHint } from '../ui/hud/ControlsHint';
 import { formatLapTime } from '../ui/hud/format';
 import { Hud, type HudState, type MinimapMarker, type ResultRow, type SectorColor, type StandingRow } from '../ui/hud/Hud';
 import { DebugOverlay, type ResolutionInfo } from './DebugOverlay';
+import { DriveAssist } from './driveAssist';
 import { FixedStepper } from './fixedStep';
 import type { LaunchParams } from './launchParams';
 import { MenuStage, STAGE, Settled, inCameraZone, isStageScreen, openSide, stageCar, stageToWorld, type StageRoom } from './menuStage';
@@ -241,7 +243,10 @@ export class Game {
   private audio?: AudioEngine;
   private engineVoice?: EngineVoice;
   private roadVoice?: RoadVoice;
-  private assistLevel: AssistLevel = 0;
+  /** 주행 보조 단계: 설정에서 고른 값(개발 키 T로 넘긴 단계는 그 레이스 동안만). */
+  private readonly assist = new DriveAssist();
+  /** 설정의 소리 크기(0~1). 소리는 첫 입력 뒤에 켜지므로 그때까지 들고 있는다. */
+  private volume = REFERENCE_VOLUME;
   private cameraMode: CameraMode = 'chase';
   private shake = 0;
   /** 속도감 세기(표는 speedFeel.ts, ?comfort=0~1로 번짐·흔들림만 줄일 수 있음). */
@@ -423,6 +428,8 @@ export class Game {
     const v = this.vehicle;
     v.placeAt(this.track, slots[mine]!.s, slots[mine]!.lateral);
     v.nitro = 1;
+    // 주행 보조는 설정값으로(직전 레이스에서 개발 키로 넘긴 단계는 버린다).
+    this.assist.begin();
     this.rivals.spawn(rivalSpecs(CARS[this.carIndex]!, rivalCount, this.raceSeed), slots.filter((_, i) => i !== mine), this.raceSeed, this.conditions.grip, this.devModel);
     this.allVehicles.length = 0;
     this.allVehicles.push(v, ...this.rivals.list.map((r) => r.vehicle));
@@ -735,8 +742,7 @@ export class Game {
       this.spawnCar(CARS[this.carIndex]!);
     }
     if (kb.wasPressed('devAssist')) {
-      this.assistLevel = nextAssistLevel(this.assistLevel);
-      this.flash(ASSIST_LABEL[this.assistLevel]);
+      this.flash(ASSIST_LABEL[this.assist.cycle()]);
     }
   }
 
@@ -755,9 +761,20 @@ export class Game {
       this.audio.resume();
       return;
     }
-    this.audio = new AudioEngine();
+    this.audio = new AudioEngine(undefined, this.volume);
     this.roadVoice = new RoadVoice(this.audio);
     this.engineVoice = new EngineVoice(this.audio, CARS[this.carIndex]!);
+  }
+
+  /** 설정의 소리 크기(0~1)를 바로 적용한다. 0이면 무음. */
+  setVolume(volume: number): void {
+    this.volume = volume;
+    this.audio?.setVolume(volume);
+  }
+
+  /** 설정의 주행 보조 단계를 적용한다(레이스를 시작·다시 시작할 때마다 이 값으로 돌아간다). */
+  setAssistLevel(level: AssistLevel): void {
+    this.assist.set(level);
   }
 
   /** 메뉴 화면 뒤 배경으로: 레이스를 멈추고 HUD를 숨기고, 출발 그리드에 선 차를 화면별 구도로 비춘다. */
@@ -1020,7 +1037,7 @@ export class Game {
     this.handleKeys();
 
     const v = this.vehicle;
-    const env = { track: this.track, gripScale: this.conditions.grip, assists: assistsFor(this.assistLevel) };
+    const env = { track: this.track, gripScale: this.conditions.grip, assists: this.assist.assists };
     const { steps, alpha } = this.stepper.advance(dt);
     // 이번 프레임 가장 센 충돌(벽·차), 없으면 닿은 채 긁는 접점: 불꽃용.
     let hit: Contact | null = null;

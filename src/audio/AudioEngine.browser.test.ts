@@ -6,9 +6,10 @@ import { whooshShape } from './passBy';
 const SR = 44100;
 const SPEC = CARS.find((c) => c.id === 'porsche-911-gt3-rs')!;
 
-async function render(seconds: number, setup: (a: AudioEngine) => void): Promise<AudioBuffer> {
+/** volume = 설정의 소리 크기(안 주면 기준 = 보통). */
+async function render(seconds: number, setup: (a: AudioEngine) => void, volume?: number): Promise<AudioBuffer> {
   const ctx = new OfflineAudioContext(2, Math.round(SR * seconds), SR);
-  setup(new AudioEngine(ctx));
+  setup(new AudioEngine(ctx, volume));
   return ctx.startRendering();
 }
 
@@ -95,5 +96,69 @@ describe('속도감 소리 크기(오프라인 렌더)', () => {
     const p = peak(buf);
     expect(Number.isFinite(p)).toBe(true);
     expect(p).toBeLessThan(1);
+  });
+});
+
+describe('소리 크기 설정(오프라인 렌더)', () => {
+  const mix = (a: AudioEngine): void => {
+    engine(a);
+    new RoadVoice(a).update(0.2, 0.5, 200 / 3.6);
+  };
+  /** 엔진 + 바람·노면을 그 소리 크기로 켠 것. volume을 안 주면 설정을 건드리지 않은 기본 상태. */
+  const at = (volume?: number): Promise<AudioBuffer> => render(1.6, mix, volume);
+
+  it('끔(0)으로 켜면 처음부터 아무 소리도 나지 않는다', async () => {
+    expect(peak(await at(0))).toBe(0);
+  });
+
+  it('켜 둔 뒤 0으로 바꿔도 무음이다', async () => {
+    const buf = await render(1.6, (a) => {
+      a.setVolume(0);
+      mix(a);
+    });
+    expect(rms(buf, 0.2, 1.6)).toBe(0);
+  });
+
+  it('보통(0.8)은 지금까지 다듬은 소리 크기 그대로다', async () => {
+    const base = rms(await at(), 1, 1.5);
+    expect(Math.abs(db(rms(await at(0.8), 1, 1.5), base))).toBeLessThan(0.2);
+  });
+
+  it('작게(0.4)는 보통보다 약 12dB 작고, 크게(1)는 보통보다 크다', async () => {
+    const base = rms(await at(0.8), 1, 1.5);
+    const quiet = db(rms(await at(0.4), 1, 1.5), base);
+    const loud = db(rms(await at(1), 1, 1.5), base);
+    console.log(`소리 크기: 작게 ${quiet.toFixed(1)}dB, 크게 +${loud.toFixed(1)}dB (보통 기준)`);
+    expect(quiet).toBeGreaterThan(-13);
+    expect(quiet).toBeLessThan(-11);
+    expect(loud).toBeGreaterThan(1);
+  });
+
+  it('크게로 두고 한꺼번에 소리를 내도 출력이 넘치지 않는다', async () => {
+    const buf = await render(
+      1.2,
+      (a) => {
+        engine(a);
+        new RoadVoice(a).update(0.3, 1, 300 / 3.6);
+        for (let k = 0; k < 6; k++) a.whoosh(whooshShape({ kind: 'car', pan: k % 2 ? 0.85 : -0.85, distance: 1, speed: 30, overtaken: false }), 0.3 + k * 0.01);
+        a.boost(0.3);
+        a.impact(1);
+      },
+      1,
+    );
+    expect(peak(buf)).toBeLessThan(1);
+  });
+
+  it('달리는 중에 바꾸면 바로 반영된다(뚝 끊기는 소리 없이 짧게 이어 붙인다)', async () => {
+    const buf = await render(1.6, (a) => {
+      engine(a);
+      // 0.8초에 끔으로: 렌더 시각으로 예약한다.
+      void (a.ctx as OfflineAudioContext).suspend(0.8).then(() => {
+        a.setVolume(0);
+        void (a.ctx as OfflineAudioContext).resume();
+      });
+    });
+    expect(rms(buf, 0.4, 0.75)).toBeGreaterThan(0.01);
+    expect(rms(buf, 0.9, 1.6)).toBe(0);
   });
 });

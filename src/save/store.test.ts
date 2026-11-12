@@ -79,4 +79,55 @@ describe('SaveStore', () => {
     expect(s.data.stats.races).toBe(5);
     expect(s.persistent).toBe(false);
   });
+
+  it('바뀔 때마다 구독자에게 알린다(설정을 바꾸는 즉시 게임에 적용하려는 것)', () => {
+    const s = new SaveStore(memoryStorage());
+    const seen: number[] = [];
+    s.subscribe((d) => seen.push(d.settings.volume));
+    // 구독하는 순간에는 부르지 않는다(지금 값은 data로 읽는다).
+    expect(seen).toEqual([]);
+    s.update((d) => (d.settings.volume = 0.4));
+    s.update((d) => (d.settings.volume = 0));
+    expect(seen).toEqual([0.4, 0]);
+    // 기록 저장도 같은 길로 알린다.
+    s.recordRace({ position: 1, distanceM: 100 });
+    expect(seen).toEqual([0.4, 0, 0]);
+  });
+
+  it('구독을 끊으면 더 알리지 않고, 다른 구독자는 그대로 받는다', () => {
+    const s = new SaveStore(memoryStorage());
+    let a = 0;
+    let b = 0;
+    const offA = s.subscribe(() => a++);
+    s.subscribe(() => b++);
+    s.update((d) => (d.settings.assists = 1));
+    offA();
+    s.update((d) => (d.settings.assists = 2));
+    expect([a, b]).toEqual([1, 2]);
+  });
+
+  it('저장소에 못 써도(메모리에만 둘 때도) 구독자에게는 알린다', () => {
+    const broken: StorageLike = {
+      getItem: () => null,
+      setItem: () => {
+        throw new Error('quota');
+      },
+      removeItem: () => undefined,
+    };
+    const s = new SaveStore(broken);
+    let calls = 0;
+    s.subscribe(() => calls++);
+    s.update((d) => (d.settings.volume = 1));
+    s.update((d) => (d.settings.volume = 0.4));
+    expect(calls).toBe(2);
+    expect(s.persistent).toBe(false);
+  });
+
+  it('주행 보조 단계는 0·1·2만 받아들인다', () => {
+    const load = (assists: unknown): number => new SaveStore(memoryStorage({ [SAVE_KEY]: JSON.stringify({ settings: { assists } }) })).data.settings.assists;
+    expect(load(1)).toBe(1);
+    expect(load(2)).toBe(2);
+    expect(load(3)).toBe(0);
+    expect(load('2')).toBe(0);
+  });
 });
