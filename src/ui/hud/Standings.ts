@@ -7,6 +7,10 @@ export interface StandingRow {
   id?: string;
   position: number;
   name: string;
+  /** 드라이버 약칭(세 글자, 예 VEL). 있으면 상대 차 줄은 차 이름 대신 이것을 보여 준다. */
+  tag?: string;
+  /** 팀 색(CSS 색). 줄 앞의 가는 띠. */
+  color?: string;
   /** 선두와의 시간 차(ms). 선두는 0, 모르면 없음. */
   gapMs?: number;
   isPlayer: boolean;

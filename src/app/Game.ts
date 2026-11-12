@@ -9,6 +9,7 @@ import { ScrapeVoice } from '../audio/scrapeVoice';
 import { clamp, damp, smoothstep } from '../core/math';
 import { CARS } from '../data/cars';
 import type { MenuScreen } from '../ui/menu/Menu';
+import type { RaceInfo } from '../ui/menu/types';
 import { resolveConditions, type Conditions, type TimeOfDay, type Weather } from '../data/conditions';
 import { trackById, TRACKS } from '../data/tracks';
 import type { TrackDef } from '../data/tracks/types';
@@ -808,6 +809,11 @@ export class Game {
   setMenuStage(screen: MenuScreen): void {
     this.menuStage = screen;
     if (isStageScreen(screen)) this.stage.setScreen(screen, this.stageFresh);
+  }
+
+  /** 진행 중인 레이스 요약(일시정지 화면용). 레이스 중이 아니면 없음. */
+  raceSnapshot(): RaceInfo | undefined {
+    return undefined;
   }
 
   /** 메뉴가 지금 보여 주는 화면. */

@@ -47,6 +47,7 @@ export class App {
       pause: () => this.game.setPaused(true),
       stage: (screen) => this.game.setMenuStage(screen),
       previewConditions: (timeOfDay, weather) => this.game.previewConditions(timeOfDay, weather),
+      raceInfo: () => this.game.raceSnapshot(),
     });
     this.game.onRaceFinished = (r) => {
       if (r.bestLapMs !== undefined) this.save.recordLap(r.trackId, r.bestLapMs, { carId: r.carId, timeOfDay: r.timeOfDay, weather: r.weather });

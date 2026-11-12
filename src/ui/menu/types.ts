@@ -25,6 +25,20 @@ export interface MenuHandlers {
   stage(screen: MenuScreen): void;
   /** 레이스 설정에서 시간대·날씨를 고를 때: 배경 장면에 바로 적용한다. */
   previewConditions(timeOfDay: TimeOfDay, weather: Weather): void;
+  /** 지금 진행 중인 레이스 요약(일시정지 화면에 보여 준다). 레이스 중이 아니면 없음. */
+  raceInfo?(): RaceInfo | undefined;
+}
+
+/** 진행 중인 레이스 요약. */
+export interface RaceInfo {
+  /** 플레이어 순위와 전체 차 수. */
+  position: number;
+  total: number;
+  /** 지금 랩(1부터)과 전체 랩 수. */
+  lap: number;
+  laps: number;
+  /** 이번 레이스에서 낸 내 최고 랩(ms). */
+  bestLapMs?: number;
 }
 
 /** 화면 모듈이 메뉴에게서 받는 것: 저장 데이터·고른 차·화면 전환·게임 동작. */

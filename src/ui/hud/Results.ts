@@ -4,6 +4,10 @@ import { h } from './dom';
 export interface ResultRow {
   position: number;
   name: string;
+  /** 드라이버 이름·약칭과 팀 색(있으면 차 이름 앞에 보여 준다). */
+  driver?: string;
+  tag?: string;
+  color?: string;
   /** 완주 시간(ms). 없으면 "+n랩"이나 DNF. */
   timeMs?: number;
   bestLapMs?: number;
