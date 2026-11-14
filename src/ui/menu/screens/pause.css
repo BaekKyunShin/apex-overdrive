@@ -1,11 +1,38 @@
 /*
- * 일시정지: 왼쪽 위 목록 + 오른쪽 아래 조작 안내 패널(메인 화면의 "다음 레이스"와 같은 자리).
+ * 일시정지: 왼쪽 아래 목록 + 그 밑의 지금 레이스 한 줄, 오른쪽 아래 조작 안내 패널(메인 화면의 "다음 레이스"와 같은 자리).
  * 뒤의 레이스 장면은 메뉴 가림막이 흐리게 덮는다.
  */
+
+/*
+ * 세로 배치는 메인과 같은 기준: 왼쪽 단이 아래(메인 목록의 바닥, 160u)에 붙는다.
+ * 목록 셋 + 레이스 한 줄의 높이가 메인의 항목 넷과 같아, 첫 항목도 메인의 첫 항목 높이에서 시작한다.
+ */
+.mn-body.mn-pause {
+  bottom: calc(160 * var(--u));
+  justify-content: flex-end;
+  gap: 0;
+}
 
 /* 목록: 글자의 왼쪽 끝이 정렬선(96u)에 오도록 판의 안쪽 여백만큼 왼쪽으로 뺀다. */
 .mn-pause__nav {
   margin-left: calc(-1 * var(--s-24));
+}
+
+/* 지금 레이스 한 줄(순위 · 랩 · 최고 랩): 상자 없이 헤어라인 아래에. 읽기만 한다(포커스 대상 아님). */
+.mn-pause__race {
+  align-self: flex-start;
+  margin-top: var(--s-16);
+  padding-top: var(--s-12);
+  border-top: 1px solid var(--hair);
+}
+.mn-pause__race .k-cell {
+  min-width: calc(88 * var(--u));
+}
+/* 빈 시간: 줄표가 서로 붙어 한 줄로 보이지 않게 띄운다(기록 화면과 같다). */
+.mn-pause__race .k-cell__v.is-empty {
+  font-weight: 500;
+  letter-spacing: 0.07em;
+  color: rgba(var(--paper-rgb), 0.5);
 }
 
 /* 확인을 기다리는 항목: 판 왼쪽에 빨간 띠(이 화면의 유일한 빨강) + 옆 한 줄이 경고로 바뀐다. */

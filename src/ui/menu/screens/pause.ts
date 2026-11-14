@@ -1,11 +1,11 @@
 import './pause.css';
 import { PAUSE_HINTS } from '../../hud/ControlsHint';
 import { h } from '../../kit/dom';
-import { menuList, panel } from '../../kit/parts';
+import { cells, menuList, panel } from '../../kit/parts';
 import { keycap, type Prompt } from '../../kit/promptBar';
 import type { ScreenRender } from '../types';
 import { MOVE_V, SELECT, backPrompt, frame } from './common';
-import { controlGroups, pressAction, type PauseAction } from './pauseModel';
+import { controlGroups, pressAction, raceCells, type PauseAction } from './pauseModel';
 
 interface Entry {
   action: PauseAction;
@@ -33,7 +33,8 @@ const ENTRIES: readonly Entry[] = [
 ];
 
 /**
- * 일시정지: 왼쪽 위 목록(계속하기 · 다시 시작 · 메뉴로) + 오른쪽 아래 조작 안내(키캡 격자). Esc로 바로 계속한다.
+ * 일시정지: 왼쪽 아래 목록(계속하기 · 다시 시작 · 메뉴로 — 메인 목록과 같은 자리) + 그 밑의 지금 레이스 한 줄
+ * (순위 · 랩 · 최고 랩) + 오른쪽 아래 조작 안내(키캡 격자). Esc로 바로 계속한다.
  *
  * 다시 시작·메뉴로는 진행 중인 레이스를 버린다. 이 화면에서는 주행 키(W·S·Space)가 그대로 이동·선택 키라
  * 잘못 누르기 쉬워서, 처음 누르면 그 자리에서 확인 상태가 되고 한 번 더 눌러야 실행한다. 다른 항목으로 옮기면 풀린다.
@@ -59,6 +60,19 @@ export const pause: ScreenRender = (ctx, root) => {
   // 확인 상태를 화면 낭독기에도 알린다(옆 한 줄은 장식 취급이라 읽히지 않는다).
   const status = h('p', 'mn-pause__status', body);
   status.setAttribute('role', 'status');
+
+  // 지금 레이스 한 줄: 멈춘 순간의 순위 · 랩 · 최고 랩. 게임이 알려 주지 않으면(레이스 밖) 만들지 않는다.
+  const info = ctx.on.raceInfo?.();
+  if (info) {
+    const row = raceCells(info);
+    const race = cells(body, row, 'mn-pause__race k-enter');
+    race.el.setAttribute('role', 'group');
+    race.el.setAttribute('aria-label', '지금 레이스');
+    race.el.querySelectorAll('.k-cell__v').forEach((v, i) => {
+      v.classList.add('k-num');
+      v.classList.toggle('is-empty', row[i]?.empty === true);
+    });
+  }
 
   const basePrompts: readonly Prompt[] = [MOVE_V, SELECT, backPrompt(ctx, '계속하기')];
   const setArmed = (next: PauseAction | null): void => {
@@ -96,7 +110,7 @@ export const pause: ScreenRender = (ctx, root) => {
         });
   watch?.observe(list.el, { subtree: true, attributes: true, attributeFilter: ['class'] });
 
-  // 조작 안내: 주행 키만. 개발 키는 개발 서버에서만 흐린 묶음으로 따로.
+  // 조작 안내: 주행 키(플레이어가 쓰는 키 전부). 개발 키는 개발 서버에서만 흐린 묶음으로 따로.
   const keys = panel(root, 'mn-pause__keys k-enter');
   keys.setAttribute('role', 'group');
   keys.setAttribute('aria-label', '조작');

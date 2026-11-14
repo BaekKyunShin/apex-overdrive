@@ -1,12 +1,15 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { page, userEvent } from 'vitest/browser';
 import { mount, press, repeatKey, type Mounted } from './screenTestKit';
 
 let m: Mounted;
+/** 배치를 재는 시험이 창 크기를 바꾸므로 끝나면 처음 크기로 돌려놓는다. */
+const initialViewport = { width: window.innerWidth, height: window.innerHeight };
 beforeEach(() => {
   m = mount();
 });
 afterEach(() => m.dispose());
+afterAll(() => page.viewport(initialViewport.width, initialViewport.height));
 
 const item = (name: string): HTMLElement => m.$$('.k-item').find((b) => b.textContent?.startsWith(name))!;
 const armed = (): string[] => m.$$('.k-item.is-armed').map((b) => b.firstChild?.textContent ?? '');
@@ -117,11 +120,143 @@ describe('일시정지 — 레이스를 버리는 행동은 한 번 더', () => 
   });
 });
 
+describe('일시정지 — 지금 레이스 한 줄', () => {
+  const RACE = { position: 3, total: 8, lap: 1, laps: 3, bestLapMs: 87276 };
+
+  it('게임이 레이스 정보를 주지 않으면 줄을 만들지 않는다', () => {
+    m.menu.show('pause');
+    expect(m.$('.mn-pause__race')).toBeNull();
+  });
+
+  it('순위 · 랩 · 최고 랩을 목록 아래에 한 줄로 보여 준다(숫자는 숫자 글꼴)', () => {
+    m.raceInfo = RACE;
+    m.menu.show('pause');
+    const race = m.$('.mn-pause__race')!;
+    expect(race.getAttribute('role')).toBe('group');
+    expect(race.getAttribute('aria-label')).toBe('지금 레이스');
+    expect(m.texts('.mn-pause__race .k-cell__k')).toEqual(['순위', '랩', '최고 랩']);
+    expect(m.texts('.mn-pause__race .k-cell__v')).toEqual(['P3 / 8', '1 / 3', '1:27.276']);
+    for (const v of m.$$('.mn-pause__race .k-cell__v')) {
+      expect(getComputedStyle(v).fontFamily).toContain('Barlow Semi Condensed');
+      expect(getComputedStyle(v).fontVariantNumeric).toContain('tabular-nums');
+    }
+    // 목록 아래, 목록 글자와 같은 왼쪽 정렬선.
+    const list = m.$('.mn-pause__nav')!.getBoundingClientRect();
+    const box = race.getBoundingClientRect();
+    expect(box.top).toBeGreaterThanOrEqual(list.bottom);
+    expect(Math.abs(box.left - m.$('.mn-head')!.getBoundingClientRect().left)).toBeLessThan(1);
+    // 읽기만 하는 줄이다: 포커스 대상이 없다.
+    expect(race.querySelector('.k-f')).toBeNull();
+  });
+
+  it('아직 한 랩도 돌지 않았으면 최고 랩은 빈 시간(흐리게)', () => {
+    m.raceInfo = { position: 5, total: 8, lap: 1, laps: 3 };
+    m.menu.show('pause');
+    const best = m.$$('.mn-pause__race .k-cell__v')[2]!;
+    expect(best.textContent).toBe('--:--.---');
+    expect(best.classList.contains('is-empty')).toBe(true);
+    expect(m.$$('.mn-pause__race .k-cell__v.is-empty')).toHaveLength(1);
+  });
+
+  it('멈춘 순간의 값이다: 화면을 띄울 때 한 번만 묻는다', () => {
+    let asked = 0;
+    Object.defineProperty(m, 'raceInfo', {
+      get: () => {
+        asked++;
+        return RACE;
+      },
+    });
+    m.menu.show('pause');
+    expect(asked).toBe(1);
+  });
+});
+
+describe('일시정지 — 세로 배치(메인과 같은 기준: 아래에 붙는다)', () => {
+  const RACE = { position: 3, total: 8, lap: 2, laps: 3, bestLapMs: 87276 };
+  const rect = (sel: string): DOMRect => m.$(sel)!.getBoundingClientRect();
+  /** 화면을 띄우고 진입 연출(떠오르는 이동)을 끝까지 돌린 뒤에 잰다. */
+  const show = (screen: 'main' | 'pause'): void => {
+    m.menu.show(screen);
+    for (const a of document.getAnimations()) a.finish();
+  };
+  const SIZES = [
+    [1280, 720],
+    [1600, 900],
+    [1024, 768],
+  ] as const;
+
+  it.each(SIZES)('%i×%i: 목록의 바닥과 왼쪽 끝이 메인 목록과 같다(레이스 정보가 없을 때)', async (w, h) => {
+    await page.viewport(w, h);
+    show('main');
+    const main = rect('.mn-main__nav .k-list');
+    const mainLeft = m.$$('.k-item')[0]!.getBoundingClientRect().left;
+    show('pause');
+    const list = rect('.mn-pause__nav .k-list');
+    expect(Math.abs(list.bottom - main.bottom)).toBeLessThan(1.5);
+    expect(Math.abs(m.$$('.k-item')[0]!.getBoundingClientRect().left - mainLeft)).toBeLessThan(1.5);
+    // 제목은 그대로 위에 있고 목록과 겹치지 않는다.
+    expect(rect('.mn-head').bottom).toBeLessThanOrEqual(list.top);
+  });
+
+  it.each(SIZES)('%i×%i: 레이스 한 줄이 있으면 그 줄의 바닥이 메인 목록의 바닥이고, 목록은 그 위에 선다', async (w, h) => {
+    await page.viewport(w, h);
+    show('main');
+    const main = rect('.mn-main__nav .k-list');
+    m.raceInfo = RACE;
+    show('pause');
+    const list = rect('.mn-pause__nav .k-list');
+    const race = rect('.mn-pause__race');
+    expect(Math.abs(race.bottom - main.bottom)).toBeLessThan(1.5);
+    expect(list.bottom).toBeLessThanOrEqual(race.top);
+    // 첫 항목도 메인의 첫 항목 언저리에서 시작한다(레이스 한 줄이 메인의 넷째 항목 자리를 채운다).
+    expect(Math.abs(list.top - main.top)).toBeLessThan(0.03 * h);
+    // 조작 안내 줄·제목·오른쪽 패널과 겹치지 않는다.
+    expect(race.bottom).toBeLessThan(rect('.mn-bar').top);
+    expect(rect('.mn-head').bottom).toBeLessThanOrEqual(list.top);
+    expect(race.right).toBeLessThan(rect('.mn-pause__keys').left);
+  });
+
+  it('확인 상태의 경고 한 줄(목록 옆)이 오른쪽 조작 안내 패널에 닿지 않는다', async () => {
+    await page.viewport(1280, 720);
+    m.raceInfo = RACE;
+    m.menu.show('pause');
+    await press('{ArrowDown}');
+    await press('{Enter}');
+    const hint = m.$('.k-item.is-armed .k-item__hint')!.getBoundingClientRect();
+    const keys = rect('.mn-pause__keys');
+    expect(hint.right <= keys.left || hint.bottom <= keys.top).toBe(true);
+  });
+});
+
 describe('일시정지 — 조작 안내', () => {
+  /** 설명 글자 바로 앞 칸의 키캡 글자들. */
+  const capsOf = (label: string): string[] => {
+    const what = m.$$('.mn-pause__what').find((el) => el.textContent === label)!;
+    return [...what.previousElementSibling!.querySelectorAll('kbd')].map((k) => k.textContent ?? '');
+  };
+
   it('주행 키만 기본으로 보여 준다(키캡 + 설명)', () => {
     m.menu.show('pause');
-    expect(m.texts('.mn-pause__what:not(.is-dev)')).toEqual(['가속·브레이크', '조향', '핸드브레이크', '니트로', '카메라', '복귀', '일시정지', '방향키로도 운전']);
+    expect(m.texts('.mn-pause__what:not(.is-dev)')).toEqual(['가속·브레이크', '조향', '핸드브레이크', '니트로', '카메라', '복귀', '일시정지', '방향키로도 운전', '주행 중 조작 안내']);
     expect(m.$$('.mn-pause__caps:not(.is-dev)')[0]!.querySelectorAll('kbd')).toHaveLength(2);
+  });
+
+  it('H(주행 중 조작 안내)는 플레이어 키라 주행 묶음에 있다 — 배포 빌드에서도 사라지지 않는다', () => {
+    m.menu.show('pause');
+    expect(capsOf('주행 중 조작 안내')).toEqual(['H']);
+    expect(m.$$('.mn-pause__what').find((el) => el.textContent === '주행 중 조작 안내')!.classList.contains('is-dev')).toBe(false);
+  });
+
+  it('니트로 칸에 Shift와 대체 키 N이 함께 있다', () => {
+    m.menu.show('pause');
+    expect(capsOf('니트로')).toEqual(['Shift', 'N']);
+  });
+
+  it('쓰이지 않는 수동 변속(Q/E)은 적지 않는다', () => {
+    m.menu.show('pause');
+    const caps = m.texts('.mn-pause__keys kbd');
+    expect(caps).not.toContain('Q');
+    expect(caps).not.toContain('E');
   });
 
   it('개발 키는 개발 서버에서만 흐린 묶음으로 따로 나온다', () => {
@@ -129,7 +264,7 @@ describe('일시정지 — 조작 안내', () => {
     const dev = m.texts('.mn-pause__what.is-dev');
     if (import.meta.env.DEV) {
       expect(m.texts('.mn-pause__head')).toEqual(['주행 조작', '개발']);
-      expect(dev).toEqual(['낮·노을·밤', '맑음·비·안개·눈', '차 바꾸기', '주행 보조', '주행 중 조작 안내']);
+      expect(dev).toEqual(['낮·노을·밤', '맑음·비·안개·눈', '차 바꾸기', '주행 보조']);
       expect(Number(getComputedStyle(m.$('.mn-pause__what.is-dev')!).opacity)).toBeLessThan(1);
     } else {
       expect(m.texts('.mn-pause__head')).toEqual(['주행 조작']);
@@ -137,7 +272,8 @@ describe('일시정지 — 조작 안내', () => {
     }
   });
 
-  it('조작 안내 키캡은 포커스 대상이 아니다(방향키는 목록 셋만 돈다)', async () => {
+  it('조작 안내 키캡과 레이스 한 줄은 포커스 대상이 아니다(방향키는 목록 셋만 돈다)', async () => {
+    m.raceInfo = { position: 3, total: 8, lap: 1, laps: 3 };
     m.menu.show('pause');
     const seen = new Set<string>();
     for (let i = 0; i < 4; i++) {

@@ -9,7 +9,7 @@ import { SaveStore, type SaveData } from '../../../save/store';
 import '../../styles/global.css';
 import { FocusScope } from '../../kit/focus';
 import { stagger } from '../../kit/parts';
-import { Menu, PAINTS, type MenuContext, type MenuHandlers, type MenuScreen } from '../Menu';
+import { Menu, PAINTS, type MenuContext, type MenuHandlers, type MenuScreen, type ScreenHandle } from '../Menu';
 import { createSetup } from './setup';
 import { icon, type IconName } from './setupIcons';
 
@@ -61,7 +61,7 @@ function open(prepare?: (d: SaveData) => void): { menu: Menu; save: SaveStore; c
 }
 
 /** 트랙 목록을 넣어 화면 모듈만 띄운다(트랙이 여럿일 때의 모습). 메뉴가 하는 일(틀·진입 차례·포커스)을 그대로 따라 한다. */
-function mount(tracks: readonly TrackDef[], prepare?: (d: SaveData) => void): { view: HTMLElement; save: SaveStore; focus: FocusScope; calls: Calls } {
+function mount(tracks: readonly TrackDef[], prepare?: (d: SaveData) => void): { view: HTMLElement; save: SaveStore; focus: FocusScope; calls: Calls; handle: ScreenHandle } {
   const calls: Calls = { conditions: [], start: 0, went: [] };
   const save = new SaveStore(null);
   prepare?.(save.data);
@@ -93,7 +93,7 @@ function mount(tracks: readonly TrackDef[], prepare?: (d: SaveData) => void): { 
   const handle = createSetup(tracks)(ctx, view);
   stagger(view);
   focus.reset(view, handle.focus);
-  return { view, save, focus, calls };
+  return { view, save, focus, calls, handle };
 }
 
 const COAST: TrackDef = { ...PROVING_GROUND, id: 'coast', name: { ko: '해안 순환로', en: 'Coast Loop' }, theme: 'coastal' };
@@ -316,6 +316,90 @@ describe('레이스 설정 — 포커스 흐름', () => {
     await press('{ArrowUp}');
     await press('{ArrowLeft}');
     expect(all('.mn-screen .k-enter:not(.k-plate)')).toEqual(before);
+  });
+});
+
+describe('레이스 설정 — Enter와 조작 안내 줄(쓰여 있는 대로 한다)', () => {
+  const bar = (): string => text('.mn-bar');
+  const holdEnter = (): boolean => window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Enter', repeat: true, bubbles: true, cancelable: true }));
+  const VALUE_ROW = '↑↓항목←→값 바꾸기Enter출발 버튼으로Esc뒤로';
+  const BUTTON_ROW = '↑↓항목←→이동Enter선택Esc뒤로';
+
+  it('버튼 줄(처음 포커스 = 출발): ←→ 이동 · Enter 선택', async () => {
+    open();
+    expect(bar()).toBe(BUTTON_ROW);
+    await press('{ArrowRight}');
+    expect(focused()?.textContent).toBe('차 바꾸기');
+    expect(bar()).toBe(BUTTON_ROW);
+  });
+
+  it('값 줄: ←→ 값 바꾸기 · Enter 출발 버튼으로 — Enter·Space가 출발 버튼으로 포커스를 옮긴다(출발하지도 값을 바꾸지도 않는다)', async () => {
+    const { calls, menu, save } = open();
+    const before = JSON.stringify(save.data.last);
+    for (let i = 0; i < 3; i++) await press('{ArrowUp}');
+    expect(focused()?.textContent).toBe('맑음');
+    expect(bar()).toBe(VALUE_ROW);
+    await press('{Enter}');
+    expect(focused()?.textContent).toBe('출발');
+    expect(document.activeElement).toBe(focused());
+    expect(all('.k-plate.is-on')).toHaveLength(1);
+    expect(bar()).toBe(BUTTON_ROW);
+    await press('{ArrowUp}');
+    expect(focused()?.textContent).toBe('7대');
+    await press(' ');
+    expect(focused()?.textContent).toBe('출발');
+    expect(calls.start).toBe(0);
+    expect(menu.visible).toBe(true);
+    expect(JSON.stringify(save.data.last)).toBe(before);
+    // 그다음 Enter가 출발이다.
+    await press('{Enter}');
+    expect(calls.start).toBe(1);
+  });
+
+  it('값 줄에서 Enter를 누르고 있어도(반복 입력) 포커스가 옮겨 가지 않고, 옮겨 간 뒤에도 출발하지 않는다', async () => {
+    const { calls, menu } = open();
+    await press('{ArrowUp}');
+    holdEnter();
+    expect(focused()?.textContent).toBe('7대');
+    await press('{Enter}');
+    expect(focused()?.textContent).toBe('출발');
+    for (let i = 0; i < 5; i++) holdEnter();
+    expect(calls.start).toBe(0);
+    expect(menu.visible).toBe(true);
+  });
+
+  it('마우스로 올려 두기만 한 값: Enter 선택 — 그 값을 고르고, 고른 뒤에는 다시 출발 버튼으로', async () => {
+    const { save } = open();
+    await userEvent.hover(option('시간대', '밤'));
+    expect(focused()).toBe(option('시간대', '밤'));
+    expect(bar()).toBe('↑↓항목←→값 바꾸기Enter선택Esc뒤로');
+    await press('{Enter}');
+    expect(save.data.last.timeOfDay).toBe('night');
+    expect(focused()).toBe(option('시간대', '밤'));
+    expect(bar()).toBe(VALUE_ROW);
+    await press('{Enter}');
+    expect(focused()?.textContent).toBe('출발');
+  });
+
+  it('마우스로 값을 눌러 고르면 안내도 고른 값의 것으로 바뀐다', async () => {
+    const { save } = open();
+    await userEvent.click(option('날씨', '비'));
+    expect(save.data.last.weather).toBe('rain');
+    expect(bar()).toBe(VALUE_ROW);
+  });
+
+  it('트랙 줄(트랙이 여럿일 때)도 값 줄이다: Enter는 출발 버튼으로', () => {
+    const { view, focus, calls, handle } = mount([CITY_CIRCUIT, PROVING_GROUND]);
+    const go = [...view.querySelectorAll<HTMLElement>('button')].find((b) => b.textContent === '출발')!;
+    const tile = view.querySelector<HTMLElement>('[role="radiogroup"][aria-label="트랙"] [aria-checked="true"]')!;
+    focus.focus(tile);
+    // 화면 모듈만 띄운 틀이라 키 분배(메뉴가 하는 일)를 직접 한다.
+    const e = new KeyboardEvent('keydown', { code: 'Enter', cancelable: true });
+    expect(handle.onKey?.(e)).toBe(true);
+    expect(focus.current).toBe(go);
+    expect(calls.start).toBe(0);
+    // 버튼에서는 공통 처리(누르기)에 맡긴다.
+    expect(handle.onKey?.(e)).toBe(false);
   });
 });
 

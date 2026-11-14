@@ -3,9 +3,11 @@ import { CARS } from '../../../data/cars';
 import {
   type StripView,
   browse,
+  carLabel,
   carStatus,
   clampStripOffset,
   decide,
+  enterLabel,
   fitName,
   isBrowsing,
   jumpClass,
@@ -66,6 +68,33 @@ describe('carStatus — 화면과 조작 안내 줄에 찍는 말', () => {
       action: '이 차로 바꾸기',
       compare: '지금 타는 911 GT3 RS 대비',
     });
+  });
+});
+
+describe('enterLabel — Enter가 지금 하는 일(조작 안내 줄과 화면의 Enter 안내)', () => {
+  const owned = carStatus({ owned: P911, viewing: P911 }, CARS);
+  const browsing = carStatus({ owned: P911, viewing: CHIRON }, CARS);
+
+  it('포커스가 보고 있는 차(또는 고른 색)에 있으면 그 차의 주 행동', () => {
+    expect(enterLabel(owned, null)).toBe('레이스 설정');
+    expect(enterLabel(browsing, null)).toBe('이 차로 바꾸기');
+  });
+
+  it('마우스로 다른 차에 올려 두기만 했으면 Enter는 먼저 그 차를 본다', () => {
+    expect(enterLabel(owned, 'car')).toBe('이 차 보기');
+    expect(enterLabel(browsing, 'car')).toBe('이 차 보기');
+  });
+
+  it('고르지 않은 색에 올려 두었으면 Enter는 그 색을 고른다', () => {
+    expect(enterLabel(owned, 'paint')).toBe('이 색 고르기');
+  });
+});
+
+describe('carLabel — 띠의 차 이름표를 읽어 주는 이름', () => {
+  it('브랜드 + 모델 + 등급, 지금 타는 차면 그것까지', () => {
+    expect(carLabel(CARS[P911]!, false)).toBe('Porsche 911 GT3 RS, A 클래스');
+    expect(carLabel(CARS[P911]!, true)).toBe('Porsche 911 GT3 RS, A 클래스, 지금 타는 차');
+    expect(carLabel(CARS[RX7]!, false)).toBe('Mazda RX-7 Spirit R, B 클래스');
   });
 });
 

@@ -1,5 +1,7 @@
+// 순위 숫자 폭 시험이 실제 넓은 글꼴(숫자 폭이 제각각)로 재도록 싣는다.
+import '@fontsource-variable/zalando-sans-semiexpanded/wght.css';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Hud } from './Hud';
+import { Hud, type StandingRow } from './Hud';
 import { rpmFraction, tachScale } from './gauge';
 import type { HudState, MinimapMarker } from './types';
 
@@ -123,6 +125,142 @@ describe('Hud readouts', () => {
     hud.update(state({ nitro: 0.25, nitroActive: false }), [], DT);
     expect(q('.hud-nitro__fill').getAttribute('stroke-dasharray')).toBe('250 1000');
     expect(has('.hud-nitro', 'is-active')).toBe(false);
+  });
+});
+
+describe('Hud 글자 규칙(정보 라벨은 한글, 관례 기호는 영어)', () => {
+  it('랩·최고·직전 라벨은 한글이고 자간이 없다', () => {
+    hud.update(state(), [], DT);
+    const labels = [...host.querySelectorAll<HTMLElement>('.hud-lap .hud-k')];
+    expect(labels.map((l) => l.textContent)).toEqual(['랩', '최고', '직전']);
+    for (const l of labels) expect(parseFloat(getComputedStyle(l).letterSpacing) || 0).toBe(0);
+  });
+
+  it('단위 km/h는 영어 그대로', () => {
+    expect(text('.hud-speed__unit')).toBe('km/h');
+  });
+});
+
+describe('Hud 순위 배지', () => {
+  it('순위 숫자가 바뀌어도 칸 폭과 자리가 그대로다', async () => {
+    // 글꼴 파일을 못 읽는 환경(작업 트리의 node_modules 링크)에서는 대체 글꼴로 같은 성질을 잰다.
+    await document.fonts.load('700 40px "Zalando Sans SemiExpanded Variable"', 'P12345678').catch(() => undefined);
+    const widths = new Set<number>();
+    const lefts = new Set<number>();
+    for (let p = 1; p <= 8; p++) {
+      hud.update(state({ position: p, totalCars: 8 }), [], DT);
+      // 숫자가 구르는 연출(transform)이 끝난 자리를 잰다.
+      for (const a of q('.hud-pos').getAnimations({ subtree: true })) a.finish();
+      const r = q('.hud-pos__value').getBoundingClientRect();
+      widths.add(Math.round(r.width * 10) / 10);
+      lefts.add(Math.round(r.left * 10) / 10);
+    }
+    expect([...widths]).toHaveLength(1);
+    expect([...lefts]).toHaveLength(1);
+  });
+});
+
+describe('Hud 타이밍 타워', () => {
+  it('첫 랩 기록과 차이 딱지가 들어와도 타워 폭과 기록 칸 자리가 그대로다', () => {
+    const box = (sel: string): number[] => {
+      const r = q(sel).getBoundingClientRect();
+      return [r.left, r.top, r.width].map((v) => Math.round(v * 10) / 10);
+    };
+    const boxes = (): number[][] => ['.hud-tower', '.hud-lap__time', '.hud-lap__best', '.hud-lap__last', '.hud-stand'].map(box);
+    hud.update(state({ lapTimeMs: 4321 }), [], DT);
+    const before = boxes();
+    hud.update(state({ lapTimeMs: 4321, bestLapMs: 81002, lastLapMs: 82410, deltaMs: -420 }), [], DT);
+    expect(q('.hud-delta').hidden).toBe(false);
+    expect(boxes()).toEqual(before);
+  });
+});
+
+describe('Hud 순위표', () => {
+  const rows = (over: Partial<StandingRow>[] = []): StandingRow[] =>
+    [
+      { id: 'r0', position: 1, name: 'GT-R NISMO', gapMs: 0, isPlayer: false },
+      { id: 'player', position: 2, name: '911 GT3 RS', gapMs: 1432, isPlayer: true },
+      { id: 'r1', position: 3, name: 'GT-R NISMO', gapMs: 2710, isPlayer: false },
+    ].map((r, i) => ({ ...r, ...over[i] }));
+  const names = (): (string | null)[] => [...host.querySelectorAll('.hud-stand__name')].map((e) => e.textContent);
+  const gaps = (): (string | null)[] => [...host.querySelectorAll('.hud-stand__gap')].map((e) => e.textContent);
+  const stripe = (i: number): HTMLElement => host.querySelectorAll<HTMLElement>('.hud-stand__row')[i]!.querySelector<HTMLElement>('.hud-stand__team')!;
+
+  it('선두 줄의 격차 칸은 한글 "선두", 나머지는 +초', () => {
+    hud.setStandings(rows(), [null, null, null]);
+    expect(gaps()).toEqual(['선두', '+1.4', '+2.7']);
+  });
+
+  it('약칭이 없으면 지금처럼 차 이름을 쓰고 팀 색 띠는 없다', () => {
+    hud.setStandings(rows(), [null, null, null]);
+    expect(names()).toEqual(['GT-R NISMO', '911 GT3 RS', 'GT-R NISMO']);
+    expect(host.querySelectorAll('.hud-stand__row.is-tag')).toHaveLength(0);
+    expect(stripe(0).hidden).toBe(true);
+  });
+
+  it('약칭·팀 색이 오면 상대 줄은 팀 색 띠 + 약칭, 내 줄만 차 이름(흰 판)', () => {
+    hud.setStandings(rows([{ tag: 'VEL', color: 'rgb(255, 128, 0)' }, { tag: 'YOU', color: 'rgb(1, 2, 3)' }, { tag: 'NOV', color: 'rgb(0, 210, 190)' }]), [null, null, null]);
+    expect(names()).toEqual(['VEL', '911 GT3 RS', 'NOV']);
+    expect([...host.querySelectorAll('.hud-stand__row')].map((r) => r.classList.contains('is-tag'))).toEqual([true, false, true]);
+    expect(stripe(0).hidden).toBe(false);
+    expect(getComputedStyle(stripe(0)).backgroundColor).toBe('rgb(255, 128, 0)');
+    expect(getComputedStyle(stripe(2)).backgroundColor).toBe('rgb(0, 210, 190)');
+    expect(stripe(1).hidden).toBe(true);
+    expect(host.querySelector('.hud-stand__row.is-player .hud-stand__name')!.textContent).toBe('911 GT3 RS');
+  });
+
+  it('약칭 줄이 되면 타이밍 타워가 차 이름 줄일 때보다 좁다', () => {
+    const tower = q('.hud-tower');
+    hud.setStandings(rows([{ name: 'Mustang Shelby GT500' }, {}, { name: 'Chiron Super Sport' }]), [null, null, null]);
+    const wide = tower.getBoundingClientRect().width;
+    hud.setStandings(rows([{ name: 'Mustang Shelby GT500', tag: 'VEL' }, {}, { name: 'Chiron Super Sport', tag: 'NOV' }]), [null, null, null]);
+    // 얼마나 좁아지는지는 글꼴에 달렸다(아래 한계는 랩 시간·기록 줄 폭) — 줄어드는 것만 본다.
+    expect(tower.getBoundingClientRect().width).toBeLessThan(wide);
+  });
+
+  it('줄은 차를 따라간다: 순위가 바뀌면 같은 줄 요소가 자리를 옮긴다', () => {
+    const tagged = rows([{ tag: 'VEL' }, {}, { tag: 'NOV' }]);
+    hud.setStandings(tagged, [null, null, null]);
+    const mine = host.querySelector('.hud-stand__row.is-player')!;
+    const swapped = [tagged[1]!, tagged[0]!, tagged[2]!].map((r, i) => ({ ...r, position: i + 1 }));
+    hud.setStandings(swapped, [null, null, null]);
+    expect(host.querySelectorAll('.hud-stand__row')[0]).toBe(mine);
+    expect(names()).toEqual(['911 GT3 RS', 'VEL', 'NOV']);
+  });
+
+  it('같은 순위표를 다시 넘기면 DOM을 건드리지 않는다', () => {
+    const tagged = rows([{ tag: 'VEL', color: '#ff8000' }, {}, { tag: 'NOV', color: '#00d2be' }]);
+    hud.setStandings(tagged, ['purple', null, null]);
+    const observer = new MutationObserver(() => {});
+    observer.observe(host, { subtree: true, childList: true, attributes: true, characterData: true });
+    hud.setStandings(tagged, ['purple', null, null]);
+    expect(observer.takeRecords()).toHaveLength(0);
+    observer.disconnect();
+  });
+
+  it('섹터 칸: 지나기 전에는 판도 글자도 없이 비어 있고, 지나면 색 판이 된다', () => {
+    hud.setStandings(rows(), [null, null, null]);
+    const cells = [...host.querySelectorAll<HTMLElement>('.hud-stand__sector')];
+    expect(cells.map((c) => c.textContent)).toEqual(['S1', 'S2', 'S3']);
+    expect(cells.map((c) => c.className)).toEqual(['hud-stand__sector', 'hud-stand__sector', 'hud-stand__sector']);
+    expect(getComputedStyle(cells[0]!).backgroundColor).toBe('rgba(0, 0, 0, 0)');
+    expect(getComputedStyle(cells[0]!).color).toBe('rgba(0, 0, 0, 0)');
+    hud.setStandings(rows(), ['purple', 'yellow', null]);
+    expect(cells.map((c) => c.className)).toEqual(['hud-stand__sector is-purple', 'hud-stand__sector is-yellow', 'hud-stand__sector']);
+    // 색이 번지는 전환이 끝난 값을 본다(스타일을 한 번 읽어야 전환이 시작된다).
+    void getComputedStyle(cells[0]!).color;
+    for (const a of cells[0]!.getAnimations()) a.finish();
+    expect(getComputedStyle(cells[0]!).backgroundColor).not.toBe('rgba(0, 0, 0, 0)');
+    expect(getComputedStyle(cells[0]!).color).not.toBe('rgba(0, 0, 0, 0)');
+    expect(getComputedStyle(cells[2]!).backgroundColor).toBe('rgba(0, 0, 0, 0)');
+  });
+});
+
+describe('Hud 계기', () => {
+  it('기본 HUD의 계기는 한 덩어리다: 곁다리 G 미터가 없다', () => {
+    hud.update(state({ gLat: 1.2, gLong: -0.4 }), [], DT);
+    expect(host.querySelector('.hud-g')).toBeNull();
+    expect(q('.hud-cluster').querySelectorAll('.hud-panel')).toHaveLength(1);
   });
 });
 

@@ -3,7 +3,7 @@ import type { CarClass, CarSpec } from '../../../sim/vehicle/types';
 import { h } from '../../kit/dom';
 import { focusable } from '../../kit/parts';
 import { carGroups } from '../model';
-import { type StripView, clampStripOffset, stripEdges, stripOffset } from './garageModel';
+import { type StripView, carLabel, clampStripOffset, stripEdges, stripOffset } from './garageModel';
 
 /**
  * 차고 아래의 썸네일 띠: 차 옆모습이 등급(B → A → S) 순서로 한 줄에 선다.
@@ -13,14 +13,14 @@ import { type StripView, clampStripOffset, stripEdges, stripOffset } from './gar
  * 흰 판은 이름표 밑에만 깔린다(흰 차가 흰 판에 묻히지 않는다). 판은 띠와 함께 밀리도록 띠 안에 둔다.
  *
  * 표시: `.is-selected` 보고 있는 차(또렷하게) · `.is-owned` 지금 타는 차(점) · 묶음의 `.is-current` 보고 있는 차의 등급.
+ *
+ * 접근성: 띠 전체가 radiogroup, 차 이름표가 radio(aria-checked = 보고 있는 차) — 레이스 설정·설정의 세그먼트와 같다.
+ * 등급 틀은 역할이 없고(radio가 radiogroup 바로 밑에 온다) 등급은 차 이름에 넣어 읽어 준다.
  */
 export interface CarStripOptions {
   cars: readonly CarSpec[];
-  /**
-   * 차 이름표가 눌렸을 때. pointer = 사람이 마우스로 직접 눌렀는가
-   * (방향키로 옮기거나 Enter로 고를 때도 킷이 click()을 부르는데, 그때는 false).
-   */
-  onPick(index: number, pointer: boolean): void;
+  /** 차 이름표가 눌렸을 때(마우스 클릭, 방향키로 옮김, 올려 둔 차에서 Enter): 그 차를 본다. */
+  onPick(index: number): void;
   /** 등급 이름표를 눌렀을 때. */
   onClass(carClass: CarClass): void;
 }
@@ -39,7 +39,7 @@ const PEEK = 0.5;
 
 export function carStrip(parent: Element, opts: CarStripOptions): CarStrip {
   const el = h('div', 'mn-strip k-enter', parent);
-  el.setAttribute('role', 'group');
+  el.setAttribute('role', 'radiogroup');
   el.setAttribute('aria-label', '차 고르기');
   el.style.setProperty('--thumb-ratio', String(CAR_THUMB.width / CAR_THUMB.height));
   el.style.setProperty('--thumb-ground', String(CAR_THUMB.groundY / CAR_THUMB.height));
@@ -56,8 +56,6 @@ export function carStrip(parent: Element, opts: CarStripOptions): CarStrip {
     if (g.cars.length === 0) continue;
     const group = h('div', 'mn-strip__group', track);
     group.dataset.class = g.carClass;
-    group.setAttribute('role', 'group');
-    group.setAttribute('aria-label', g.label);
     groups.set(g.carClass, group);
     // 등급 이름표: 각자 키(Q/E)가 있어 방향키 포커스 대상이 아니다.
     const tag = h('button', 'mn-strip__tag', group);
@@ -68,8 +66,8 @@ export function carStrip(parent: Element, opts: CarStripOptions): CarStrip {
     tag.addEventListener('click', () => opts.onClass(g.carClass));
     const row = h('div', 'mn-strip__cars', group);
     for (const { index, car } of g.cars) {
-      const b = focusable(row, 'mn-strip__car', '', () => {});
-      b.addEventListener('click', (e) => opts.onPick(index, e.detail > 0));
+      const b = focusable(row, 'mn-strip__car', '', () => opts.onPick(index));
+      b.setAttribute('role', 'radio');
       b.dataset.car = car.id;
       const img = h('img', 'mn-strip__img', b);
       img.alt = '';
@@ -141,8 +139,8 @@ export function carStrip(parent: Element, opts: CarStripOptions): CarStrip {
         const on = i === viewing;
         b.classList.toggle('is-selected', on);
         b.classList.toggle('is-owned', i === owned);
-        b.setAttribute('aria-pressed', String(on));
-        b.setAttribute('aria-label', `${car.brand} ${car.model}${i === owned ? ', 지금 타는 차' : ''}`);
+        b.setAttribute('aria-checked', String(on));
+        b.setAttribute('aria-label', carLabel(car, i === owned));
       });
       const current = opts.cars[viewing]?.carClass;
       for (const [carClass, group] of groups) group.classList.toggle('is-current', carClass === current);

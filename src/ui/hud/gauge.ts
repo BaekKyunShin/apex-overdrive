@@ -99,11 +99,3 @@ export function powerTicks(): DialTick[] {
   }
   return ticks;
 }
-
-/** G미터 점 위치(단위 원). 운전자가 쏠리는 쪽으로 움직이고 range를 넘으면 테두리에 붙는다. */
-export function gMeterDot(gLat: number, gLong: number, range: number): { x: number; y: number } {
-  const x = gLat / range;
-  const y = gLong / range;
-  const len = Math.hypot(x, y);
-  return len > 1 ? { x: x / len, y: y / len } : { x, y };
-}

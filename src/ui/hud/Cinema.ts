@@ -153,7 +153,7 @@ export class CinemaOverlay {
     }
   }
 
-  /** 결승 자막: 순위(상위 3위는 금·은·동)와 기록. */
+  /** 결승 자막: 순위(상위 3위는 금·은·동)와 기록. FINISH·WINNER는 순간 알림 낱말이라 영어, 기록 라벨은 한글. */
   showFinish(position: number, total: number, timeText: string, bestText?: string): void {
     const podium = position >= 1 && position <= 3;
     this.caption.className = `cine-cap ${podium ? PLACE_CLASS[position - 1] : ''}`;
@@ -162,7 +162,7 @@ export class CinemaOverlay {
       `<div class="cine-cap__place"><span class="cine-cap__p">P</span>${position}<span class="cine-cap__of">/${total}</span>` +
       (podium ? `<span class="cine-cap__word">${PLACE_WORD[position - 1]}</span>` : '') +
       `</div>` +
-      `<div class="cine-cap__time"><b>${timeText}</b>${bestText ? `<span>BEST LAP ${num(bestText)}</span>` : ''}</div>`;
+      `<div class="cine-cap__time"><b>${timeText}</b>${bestText ? `<span>최고 랩 ${num(bestText)}</span>` : ''}</div>`;
     // 다음 프레임에 켜야 들어오는 전환이 보인다.
     requestAnimationFrame(() => this.caption.classList.add('is-on'));
   }

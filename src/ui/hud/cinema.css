@@ -3,8 +3,13 @@
  * 글자는 장면 위에 바로 놓이고, 왼쪽 아래 모서리의 가림막이 대비를 만든다. 기울임·skew 없음.
  */
 .cine {
-  /* 레터박스 한 줄 두께(시네마틱 = 1일 때). --bars = 지금 두께 비율(스크립트가 씀). */
-  --bar: 12vh;
+  /*
+   * 레터박스 한 줄 두께(시네마틱 = 1일 때). --bars = 지금 두께 비율(스크립트가 씀).
+   * 그림이 2.39:1(시네마스코프)이 되게 화면비에서 구한다: 16:9 → 12.8vh(예전 고정값 12vh와 거의 같다),
+   * 21:9 → 화면이 이미 그 비율이라 최소 두께 4vh(연출 중이라는 표시만 — 고정 12vh는 그림을 3.1:1로 납작하게 만들었다),
+   * 4:3처럼 높은 화면은 16vh에서 멈춘다(띠가 화면을 너무 많이 가리지 않게).
+   */
+  --bar: clamp(4vh, calc((100vh - 100vw / 2.39) / 2), 16vh);
   --bars: 0;
   position: absolute;
   inset: 0;
@@ -39,6 +44,15 @@
 .cine__bar--bottom {
   bottom: 0;
   transform-origin: 50% 100%;
+}
+
+/*
+ * 결과표가 떠 있는 동안에는 레터박스를 걷는다: 결승 연출의 띠가 남으면 왼쪽 아래 조작 안내 줄(메뉴 쪽)이 띠 경계에 걸친다.
+ * 스크립트가 쓰는 두께(인라인 transform)는 그대로 두고 덮어쓰므로 결과표를 닫으면 원래 두께로 돌아온다.
+ */
+:has(> .hud > .hud-results:not([hidden])) > .cine > .cine__bar {
+  transform: scaleY(0) !important;
+  transition: transform 0.5s var(--ease);
 }
 
 .cine__fade {
@@ -288,7 +302,9 @@
   color: var(--place);
 }
 
+/* P와 숫자 사이를 살짝 띄운다(좁은 1의 깃이 반투명한 P에 겹쳐 보이지 않게). */
 .cine-cap__p {
+  margin-right: 0.05em;
   color: rgba(var(--paper-rgb), 0.46);
 }
 

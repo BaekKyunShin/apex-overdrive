@@ -93,12 +93,43 @@
   pointer-events: none;
 }
 
-/* 상태(지금 타는 차 ● / 둘러보는 중 ○). Enter가 하는 일은 조작 안내 줄에만 쓴다(여기 또 쓰면 같은 키캡이 두 번 보인다). */
+/*
+ * 상태(지금 타는 차 ● / 둘러보는 중 ○) + 결정 버튼.
+ * 줄 높이는 버튼 높이로 잡아 둔다: 버튼이 나타나고 사라져도 위아래가 움직이지 않는다.
+ */
 .mn-garage__status {
+  --action-h: max(30px, calc(40 * var(--u)));
   display: flex;
   align-items: center;
-  min-height: var(--bar-h);
-  margin-top: var(--s-16);
+  gap: var(--s-16);
+  min-height: var(--action-h);
+  margin-top: var(--s-12);
+}
+/*
+ * 결정 버튼("이 차로 바꾸기"): 둘러보는 동안에만 보인다. 지금 타는 차를 볼 때는 상태 글자만 남는다.
+ * 모양은 킷 버튼 문법(테두리 + 옅은 판) 그대로 작게 — 눌리는 것으로 보여야 한다(띠를 누르는 것은 둘러보기뿐이다).
+ * 방향키 포커스 대상이 아니므로 흰 판이 오지 않는다. 마우스를 올리면 판이 밝아진다.
+ */
+.mn-garage__action.k-btn {
+  display: none;
+  gap: max(6px, var(--s-8));
+  min-height: var(--action-h);
+  padding: 0 max(11px, calc(16 * var(--u))) 0 max(6px, calc(8 * var(--u)));
+  background-color: rgba(var(--paper-rgb), 0.06);
+  font-size: var(--fs-14);
+  font-weight: 600;
+  color: var(--paper);
+  cursor: pointer;
+}
+.is-browsing .mn-garage__action.k-btn {
+  display: inline-flex;
+}
+.mn-garage__action.k-btn:hover {
+  background-color: rgba(var(--paper-rgb), 0.16);
+  box-shadow: inset 0 0 0 1px var(--paper);
+}
+.mn-garage__action.k-btn:active {
+  background-color: rgba(var(--paper-rgb), 0.24);
 }
 .mn-garage__state {
   display: inline-flex;

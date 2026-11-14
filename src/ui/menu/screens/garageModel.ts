@@ -1,5 +1,5 @@
 import type { CarClass, CarSpec } from '../../../sim/vehicle/types';
-import { CLASS_ORDER, carSpecCells, type Cell } from '../model';
+import { CLASS_LABEL, CLASS_ORDER, carSpecCells, type Cell } from '../model';
 
 /**
  * 차고 화면의 순수 계산: 둘러보기/결정 상태, 등급 건너뛰기, 썸네일 띠 밀기, 긴 모델명 맞추기.
@@ -44,13 +44,31 @@ export interface CarStatus {
   state: string;
   /** Enter가 하는 일. */
   action: string;
-  /** 스탯 차이(▲▼)의 기준. 둘러보는 중이 아니면 빈 글자. 모델명 뒤에 조사를 붙이지 않는다(라틴 글자라 와/과를 고를 수 없다). */
+  /** 스탯 차이(부호 숫자 + 단위)의 기준. 둘러보는 중이 아니면 빈 글자. 모델명 뒤에 조사를 붙이지 않는다(라틴 글자라 와/과를 고를 수 없다). */
   compare: string;
 }
 
 export function carStatus(flow: GarageFlow, cars: readonly CarSpec[]): CarStatus {
   if (!isBrowsing(flow)) return { browsing: false, state: '지금 타는 차', action: '레이스 설정', compare: '' };
   return { browsing: true, state: '둘러보는 중', action: '이 차로 바꾸기', compare: `지금 타는 ${cars[flow.owned]?.model ?? '차'} 대비` };
+}
+
+/**
+ * 마우스로 올려 두기만 한(아직 고르지 않은) 것. 그때 Enter는 그 차를 보거나 그 색을 고르는 일을 먼저 한다.
+ * 방향키로 옮기면 바로 고르므로, 키보드만 쓸 때는 언제나 null이다.
+ */
+export type Hovered = 'car' | 'paint' | null;
+
+/** Enter가 지금 하는 일(조작 안내 줄과 화면의 Enter 안내에 같이 찍는다). */
+export function enterLabel(status: CarStatus, hovered: Hovered): string {
+  if (hovered === 'car') return '이 차 보기';
+  if (hovered === 'paint') return '이 색 고르기';
+  return status.action;
+}
+
+/** 띠의 차 이름표를 읽어 주는 이름: 브랜드 모델, 등급(, 지금 타는 차). */
+export function carLabel(car: CarSpec, owned: boolean): string {
+  return `${car.brand} ${car.model}, ${CLASS_LABEL[car.carClass]}${owned ? ', 지금 타는 차' : ''}`;
 }
 
 // ── 배경 차 미리보기 ───────────────────────────────────────────────────────
