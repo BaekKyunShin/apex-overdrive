@@ -583,10 +583,23 @@ describe('레이스 설정', () => {
     expect(focusedText()).toBe('1랩');
   });
 
-  it('Enter·Space는 포커스된 버튼을 정확히 한 번 누른다(브라우저 기본 동작과 겹치지 않는다)', async () => {
-    const { menu } = make();
+  it('세그먼트의 고른 값에서 Enter·Space는 출발 버튼으로 포커스를 옮긴다(조작 안내 줄에 쓰인 대로)', async () => {
+    const { menu, calls } = make();
     menu.show('setup');
     await press('{ArrowUp}');
+    expect(focusedText()).toBe('7대');
+    expect(root().querySelector('.mn-bar')?.textContent).toContain('Enter출발 버튼으로');
+    await press('{Enter}');
+    expect(focusedText()).toBe('출발');
+    await press('{ArrowUp}');
+    await press(' ');
+    expect(focusedText()).toBe('출발');
+    expect(calls.start).toBe(0);
+  });
+
+  it('Enter·Space는 포커스된 버튼을 정확히 한 번 누른다(브라우저 기본 동작과 겹치지 않는다)', async () => {
+    const { menu } = make();
+    menu.show('settings');
     let clicks = 0;
     focused()!.addEventListener('click', () => clicks++);
     await press('{Enter}');

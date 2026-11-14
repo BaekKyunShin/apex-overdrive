@@ -4,8 +4,10 @@ import type { TrackDef } from '../../../data/tracks/types';
 import { h, svg } from '../../kit/dom';
 import { button, cells, segmented, type Choice, type PickHandle } from '../../kit/parts';
 import { LAP_CHOICES, OPPONENT_CHOICES, PAINTS, TIME_CHOICES, WEATHER_CHOICES, paintCss } from '../model';
+import type { Prompt } from '../../kit/promptBar';
 import type { ScreenRender } from '../types';
-import { SELECT, backPrompt, frame } from './common';
+import { backPrompt, frame, isSelectKey } from './common';
+import { setupKeys, type SetupSpot } from './setupFocus';
 import { icon, type IconName } from './setupIcons';
 import { bestLap, distanceCell, gridCell, selectableTracks, trackAspect, trackFactCells, trackFacts, trackMap, weatherEffect } from './setupModel';
 
@@ -66,6 +68,7 @@ function asNumerals(pick: PickHandle<number>, choices: readonly Choice<number>[]
  * 레이스 설정: 위에서 아래로 트랙 → 조건(시간대·날씨) → 형식(랩·상대) → 차 → 출발.
  * 조작은 한 가지다 — ↑↓로 항목, ←→로 값. 시간대·날씨는 값을 옮기는 즉시 뒤의 장면이 바뀐다.
  * 처음 포커스는 출발(메인에서 Enter 두 번이면 달린다). 값을 바꿀 때는 바뀐 글자만 고친다.
+ * 값 줄에서 Enter·Space는 출발 버튼으로 포커스를 옮긴다(값은 ←→가 이미 골랐다) — 조작 안내 줄에 그렇게 쓰여 있다.
  *
  * tracks: 고를 수 있는 트랙. 둘 이상이면 "트랙" 줄(작은 지도 칸)이 생기고, 하나면 카드만 보인다.
  */
@@ -283,9 +286,42 @@ export function createSetup(tracks: readonly TrackDef[]): ScreenRender {
     drawGrid();
     drawBest();
 
+    // ── Enter와 조작 안내 줄: 포커스가 놓인 자리에 따라 ←→ · Enter가 하는 일이 다르다(setupFocus.ts) ──
+    const spot = (): SetupSpot => {
+      const cur = ctx.focus.current;
+      if (!cur || !rows.contains(cur)) return 'action';
+      // 고르지 않은 값에 포커스가 있는 것은 마우스로 올려 두기만 했을 때뿐이다(방향키는 옮기면서 고른다).
+      return cur.classList.contains('is-selected') ? 'value' : 'candidate';
+    };
+    const prompts = (at: SetupSpot): Prompt[] => {
+      const keys = setupKeys(at);
+      return [{ keys: ['↑', '↓'], label: '항목' }, { keys: ['←', '→'], label: keys.sides }, { keys: ['Enter'], label: keys.enter }, backPrompt(ctx)];
+    };
+    // 처음에는 버튼 줄(출발). 포커스가 옮겨 가거나 값을 눌러 고르면 한 박자 뒤(포커스·선택이 자리 잡은 뒤)에 맞춘다.
+    let shown: SetupSpot = 'action';
+    let disposed = false;
+    const sync = (): void => {
+      const at = spot();
+      if (disposed || at === shown) return;
+      shown = at;
+      ctx.setPrompts(prompts(at));
+    };
+    const later = (): void => queueMicrotask(sync);
+    root.addEventListener('focusin', later);
+    rows.addEventListener('click', later);
+
     return {
-      prompts: [{ keys: ['↑', '↓'], label: '항목' }, { keys: ['←', '→'], label: '바꾸기' }, SELECT, backPrompt(ctx)],
+      prompts: prompts(shown),
       focus: go,
+      onKey(e) {
+        // 값 줄의 고른 값에서만: 그 밖(버튼, 마우스로 올려 둔 값)은 공통 처리가 그 항목을 누른다.
+        if (!isSelectKey(e) || spot() !== 'value') return false;
+        if (!e.repeat) ctx.focus.focus(go);
+        return true;
+      },
+      dispose: () => {
+        disposed = true;
+      },
     };
   };
 }
