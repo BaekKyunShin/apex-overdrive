@@ -1,5 +1,4 @@
 import {
-  ClampToEdgeWrapping,
   Color,
   DirectionalLight,
   FogExp2,
@@ -8,9 +7,7 @@ import {
   MeshStandardMaterial,
   Object3D,
   PMREMGenerator,
-  RepeatWrapping,
   Scene,
-  SRGBColorSpace,
   TextureLoader,
   Vector3,
   type Camera,
@@ -26,6 +23,8 @@ import { GLOBAL_UNIFORMS } from '../core/materialPatch';
 import type { RenderPipeline } from '../core/pipeline';
 import type { QualitySettings } from '../core/quality';
 import { Sky } from './sky';
+import { SkyPhotoUpload, configureSkyPhoto, decodeSkyPhoto } from './skyPhoto';
+import { WarmQueue } from './warmQueue';
 
 const tmp = new Vector3();
 const tmpColor = new Color();
@@ -35,6 +34,10 @@ const BAKE_EYE = new Vector3(0, 2, 0);
 const WINDOW_GLOW = new Color(1, 0.82, 0.6);
 /** 밤 가로등 아래 노면 빛 색. */
 const LAMP_GLOW = new Color(1, 0.8, 0.58);
+/** 미리 받아 둘 하늘 사진 차례(레이스 설정에서 처음 넘겨 볼 만한 것부터). */
+const SKY_WARM_ORDER: readonly SkyKey[] = ['night', 'overcast', 'day', 'sunset', 'snow'];
+/** 하늘 사진 한 장을 다 올린 뒤 다음 장을 올리기 시작하기까지 쉬는 시간(초). */
+const SKY_WARM_GAP = 0.4;
 const lightSpace = new Matrix4();
 const lightSpaceInv = new Matrix4();
 
@@ -72,6 +75,12 @@ export class Environment {
   private lightningTimer = 3;
   private readonly photoSkies = new Map<SkyKey, Promise<Texture | null>>();
   private readonly loadedSkies = new Map<SkyKey, Texture>();
+  /** 미리 디코드해 둔 하늘 사진을 GPU에 올릴 차례. */
+  private readonly skyWarm = new WarmQueue<SkyKey>(SKY_WARM_GAP);
+  /** 디코드가 끝나 GPU에 올리는 중인(또는 차례를 기다리는) 하늘 사진과, 다 올렸을 때 알릴 곳. */
+  private readonly skyUploads = new Map<SkyKey, { upload: SkyPhotoUpload; done: (t: Texture | null) => void }>();
+  /** 지금 띠를 올리고 있는 하늘. */
+  private skyJob?: SkyKey;
   private bakeProps?: Object3D;
   private flashLevel = 0;
   private flashDecay = 0;
@@ -183,23 +192,129 @@ export class Environment {
     });
   }
 
+  private skyUrl(key: SkyKey): string {
+    return `${import.meta.env.BASE_URL}assets/sky/${key}.webp`;
+  }
+
+  private skyAnisotropy(): number {
+    return Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
+  }
+
   private loadPhotoSky(key: SkyKey): Promise<Texture | null> {
     let p = this.photoSkies.get(key);
     if (!p) {
       p = new TextureLoader()
-        .loadAsync(`${import.meta.env.BASE_URL}assets/sky/${key}.webp`)
+        .loadAsync(this.skyUrl(key))
         .then((t) => {
-          t.colorSpace = SRGBColorSpace;
-          t.wrapS = RepeatWrapping;
-          t.wrapT = ClampToEdgeWrapping;
-          t.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
-          this.loadedSkies.set(key, t);
+          this.loadedSkies.set(key, configureSkyPhoto(t, this.skyAnisotropy()));
           return t;
         })
         .catch(() => null);
       this.photoSkies.set(key, p);
     }
     return p;
+  }
+
+  /**
+   * 아직 안 받은 하늘 사진을 미리 받아 다른 스레드에서 디코드해 둔다(메뉴에 들어올 때).
+   * 레이스 설정에서 시간대·날씨를 처음 넘겨 볼 때 사진을 디코드·올리느라 130~160ms 멈추던 것을 없앤다.
+   * GPU에 올리는 일은 warmSkies가 프레임마다 띠 하나씩 나눠 한다. 메뉴를 떠날 때 releaseSkies로 내놓는다(장당 GPU 89MB).
+   */
+  prewarmSkies(): void {
+    if (typeof createImageBitmap !== 'function') return;
+    // 한 장씩 차례로 디코드한다(한꺼번에 하면 디코드 메모리가 겹친다).
+    let chain: Promise<unknown> = Promise.resolve();
+    for (const key of SKY_WARM_ORDER) {
+      if (this.photoSkies.has(key)) continue;
+      const decoded = chain.then(() => decodeSkyPhoto(this.skyUrl(key)));
+      const p: Promise<Texture | null> = decoded
+        .then((parts) => {
+          // 디코드하는 사이 메뉴를 떠났으면(releaseSkies가 이 요청을 지웠으면) 버린다.
+          if (this.photoSkies.get(key) !== p) {
+            for (const b of parts.strips) b.close();
+            return null;
+          }
+          const upload = new SkyPhotoUpload(parts, this.skyAnisotropy());
+          this.skyWarm.add(key);
+          // 다 올라간 뒤에야 쓸 수 있다.
+          return new Promise<Texture | null>((done) => this.skyUploads.set(key, { upload, done }));
+        })
+        .catch(() => {
+          // 디코드를 못 하면 기존 방식(<img>)으로 받는다.
+          if (this.photoSkies.get(key) !== p) return null;
+          this.photoSkies.delete(key);
+          return this.loadPhotoSky(key);
+        });
+      this.photoSkies.set(key, p);
+      // 다음 장은 이 장의 디코드가 끝나면 시작한다(올리기까지 기다리지는 않는다).
+      chain = decoded.then(
+        () => undefined,
+        () => undefined,
+      );
+    }
+  }
+
+  /**
+   * 메뉴 프레임마다: 디코드가 끝난 하늘 사진을 프레임마다 띠 하나씩(5ms쯤) GPU에 올린다.
+   * 쉬는 프레임(idle: 화면 전환·미리보기 적용 중이 아님)에만 한다. 다만 지금 고른 하늘이 아직 안 올라갔으면 그것부터 쉬지 않고 올린다.
+   */
+  warmSkies(dt: number, idle: boolean): void {
+    const wanted = this.conditions?.skyMap;
+    const urgent = wanted !== undefined && this.skyUploads.has(wanted);
+    if (urgent) this.skyJob = wanted;
+    else if (this.skyJob === undefined || !this.skyUploads.has(this.skyJob)) this.skyJob = this.nextSkyJob(dt, idle);
+    const key = this.skyJob;
+    if (key === undefined || !(idle || urgent)) return;
+    const job = this.skyUploads.get(key)!;
+    if (job.upload.step(this.renderer)) this.finishSky(key);
+  }
+
+  /** 다음에 올릴 하늘(차례·간격은 WarmQueue). 이미 처리된 것은 건너뛴다. */
+  private nextSkyJob(dt: number, idle: boolean): SkyKey | undefined {
+    const key = this.skyWarm.next(dt, idle);
+    return key !== undefined && this.skyUploads.has(key) ? key : undefined;
+  }
+
+  /** 다 올린 하늘 사진을 쓸 수 있게 내놓는다(기다리던 적용이 있으면 이어진다). */
+  private finishSky(key: SkyKey): void {
+    const job = this.skyUploads.get(key);
+    if (!job) return;
+    this.skyUploads.delete(key);
+    if (this.skyJob === key) this.skyJob = undefined;
+    this.loadedSkies.set(key, job.upload.texture);
+    job.done(job.upload.texture);
+  }
+
+  /**
+   * 지금 쓰는 하늘 사진만 남기고 나머지의 GPU·디코드 메모리를 내놓는다(메뉴에서 레이스로 넘어갈 때).
+   * 레이스 중 시간대·날씨를 바꾸면(개발 키) 그때 다시 받는다.
+   */
+  releaseSkies(): void {
+    const keep = this.conditions?.skyMap;
+    this.skyWarm.clear();
+    this.skyJob = undefined;
+    for (const [key, job] of this.skyUploads) {
+      if (key === keep) {
+        // 지금 쓸 하늘이 올라가는 중이면 남은 띠를 마저 올린다.
+        job.upload.finish(this.renderer);
+        this.finishSky(key);
+        continue;
+      }
+      job.upload.dispose();
+      job.done(null);
+    }
+    this.skyUploads.clear();
+    for (const [key, t] of this.loadedSkies) {
+      if (key === keep) continue;
+      t.dispose();
+      this.loadedSkies.delete(key);
+    }
+    for (const key of [...this.photoSkies.keys()]) if (key !== keep) this.photoSkies.delete(key);
+  }
+
+  /** 지금 GPU에 올라가 있어 바로 쓸 수 있는 하늘 사진(시험·디버그용). */
+  get heldSkies(): SkyKey[] {
+    return [...this.loadedSkies.keys()];
   }
 
   /**
