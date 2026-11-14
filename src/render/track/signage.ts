@@ -1,15 +1,20 @@
-import { apexCurve, type ApexCurve, type Pt } from '../../ui/kit/apexLine';
+import { LOGO_COLORS, LOGO_INK, apexLayout, horizontalLayout } from '../../core/brand/logo';
+import { paintLogo } from '../../core/brand/logoCanvas';
 
 /**
  * 트랙 간판 공용: 가상 후원사 목록과 자사(APEX OVERDRIVE) 상표.
- * 자사 간판은 UI 로고와 같은 곧은 워드마크 + 에이펙스 라인(얇은 곡선 + 빨간 정점 점)이다.
+ * 자사 간판은 메뉴와 같은 로고(직접 그린 글자 + A 속 빨간 삼각형, src/core/brand)를 먹색 판에 그린다.
  * 배치 계산은 순수 함수, 그리기는 캔버스(아틀라스 칸 하나에 그린다).
  */
 
-/** UI 토큰(src/ui/kit/tokens.css)과 같은 값: --ink · --paper · --redline. 빨강은 정점 점에만 쓴다. */
-export const HOUSE = { ink: '#0b0d11', paper: '#f4f5f1', redline: '#ff3b30' } as const;
+/** 자사 판의 색 = 로고의 어두운 바탕용 값(UI 토큰 --ink · --paper · --redline과 같다). 빨강은 삼각형에만 쓴다. */
+export const HOUSE = { ink: LOGO_INK, paper: LOGO_COLORS.dark.fg, redline: LOGO_COLORS.dark.red } as const;
 
-/** 워드마크 글꼴(UI의 --font-wide). */
+/** 자사 간판의 로고 형태: apex = "APEX" 낱말(삼각형 포함, 광고판·방호벽), horizontal = 가로 로고(전광판·LED 띠). */
+export const HOUSE_MARK = { apex: apexLayout(), horizontal: horizontalLayout() } as const;
+export type HouseMark = keyof typeof HOUSE_MARK;
+
+/** 시설 안내판·중계 화면 제목 글꼴(UI의 --font-wide). 자사 로고는 글꼴을 쓰지 않는다. */
 export const WORDMARK_FONT = '"Zalando Sans SemiExpanded Variable", "Helvetica Neue", Arial, sans-serif';
 export const WORDMARK_WEIGHT = 700;
 /** 다른 후원사·시설 간판 글꼴. */
@@ -17,7 +22,7 @@ export const SIGN_FONT = '"Saira Variable", "Arial Black", sans-serif';
 /** 중계 화면·계시판 숫자 글꼴(UI의 --font-num). */
 export const NUM_FONT = '"Barlow Semi Condensed", "Arial Narrow", Arial, sans-serif';
 
-/** 워드마크 글꼴의 대문자 높이 ÷ 글자 크기. */
+/** 그 글꼴(WORDMARK_FONT)의 대문자 높이 ÷ 글자 크기. */
 export const CAP = 0.714;
 
 export interface Sponsor {
@@ -26,7 +31,7 @@ export interface Sponsor {
   fg: string;
   /** 판 아래 색 띠. */
   accent?: string;
-  /** 자사: 먹색 바탕 + 곧은 워드마크 + 에이펙스 라인(drawLockup). 나머지는 남의 상표라 기울임·원색 그대로 둔다. */
+  /** 자사: 먹색 바탕 + 로고(drawHouseLogo). 나머지는 남의 상표라 기울임·원색 그대로 둔다. */
   house?: boolean;
 }
 
@@ -58,25 +63,6 @@ export function squeezeFor(cellW: number, cellH: number, boardAspect: number): n
   return cellW / cellH / boardAspect;
 }
 
-/**
- * 가로 상표의 모양(글자 크기 1 기준, 원점 = 마크 상자 왼쪽 · 대문자 윗선).
- * UI 메인 화면의 작은 상표(src/ui/menu/screens/main.ts: 44 × 26 마크 + 간격 12 + 글자 20)를 그대로 옮긴 값이다.
- */
-const MARK = {
-  from: { x: 1.5 / 20, y: -0.016 },
-  apex: { x: 33 / 20, y: 0.109 },
-  to: { x: 40.5 / 20, y: 0.934 },
-  /** 글자가 시작하는 곳(마크 상자 44 + 간격 12). */
-  advance: 56 / 20,
-  stroke: 2 / 20,
-  dot: 3 / 20,
-} as const;
-
-/** 잉크가 닿는 범위(글자 크기 1 기준): 위(곡선 시작·정점 점 중 높은 쪽) ~ 아래(곡선 끝). */
-const INK_TOP = Math.min(MARK.from.y - MARK.stroke / 2, MARK.apex.y - MARK.dot);
-const INK_BOTTOM = MARK.to.y + MARK.stroke / 2;
-const INK_LEFT = MARK.from.x - MARK.stroke / 2;
-
 export interface Label {
   fontSize: number;
   /** 글자 왼쪽 끝 x, 기준선 y. */
@@ -84,54 +70,36 @@ export interface Label {
   baseline: number;
 }
 
-export interface Lockup extends Label {
-  /** 마크 왼쪽 끝 ~ 글자 오른쪽 끝. */
-  width: number;
-  curve: ApexCurve;
-  apex: Pt;
-  stroke: number;
-  dot: number;
-}
-
-export interface LockupOptions {
-  /** 대문자 높이 ÷ 판 높이(자리가 모자라면 더 작아진다). 기본 0.44. */
+export interface FitOptions {
+  /** 대문자 높이 ÷ 판 높이(자리가 모자라면 더 작아진다). */
   cap?: number;
-  /** 상표 전체 폭 ÷ 판 폭의 상한. 기본 0.9. */
+  /** 글자·로고 폭 ÷ 판 폭의 상한. 기본 0.9. */
   fill?: number;
 }
 
+export interface LogoFit {
+  /** 로고 단위 1의 크기(판 좌표). */
+  scale: number;
+  /** 로고 왼쪽 위(판 왼쪽 위가 원점). */
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 /**
- * 가로 상표(에이펙스 라인 마크 + 워드마크)를 판 가운데에 놓는다.
- * textEm = 글자 폭 ÷ 글자 크기(캔버스로 잰 값). 좌표는 판 왼쪽 위가 원점.
+ * 로고(폭 w × 높이 h, 로고 단위)를 판 한가운데에 놓는다: 글자 높이 = 판 높이의 cap 배(기본 0.5),
+ * 폭이 판 폭의 fill 배를 넘으면 줄인다. 위아래로 판 높이의 3%씩은 늘 비운다.
  */
-export function lockupLayout(box: Box, textEm: number, opts: LockupOptions = {}): Lockup {
-  const cap = opts.cap ?? 0.44;
-  const fill = opts.fill ?? 0.9;
-  const span = MARK.advance - INK_LEFT + textEm;
-  // 위아래로 판 높이의 3%씩은 비운다.
-  const fs = Math.min((cap * box.h) / CAP, (fill * box.w) / span, (0.94 * box.h) / (INK_BOTTOM - INK_TOP));
-  const width = span * fs;
-  const x0 = (box.w - width) / 2 - INK_LEFT * fs;
-  // 대문자 상자를 세로 가운데에 두되(꼬리가 아래로 나가므로 살짝 올린다) 잉크가 판 안에 들게 민다.
-  const pad = 0.03 * box.h;
-  const capTop = Math.min(Math.max((box.h - CAP * fs) / 2 - 0.04 * fs, pad - INK_TOP * fs), box.h - pad - INK_BOTTOM * fs);
-  const at = (p: Pt): Pt => ({ x: x0 + p.x * fs, y: capTop + p.y * fs });
-  const apex = at(MARK.apex);
-  return {
-    fontSize: fs,
-    textX: x0 + MARK.advance * fs,
-    baseline: capTop + CAP * fs,
-    width,
-    // UI 로고와 같은 곡선: 길고 곧은 진입 뒤 정점에서 꺾여 나간다.
-    curve: apexCurve(at(MARK.from), apex, at(MARK.to), { entry: { x: 1, y: 0.02 }, exit: { x: 0.3, y: 1 }, tension: 0.5, apexTension: 0.2 }),
-    apex,
-    stroke: MARK.stroke * fs,
-    dot: MARK.dot * fs,
-  };
+export function logoFit(box: Box, logo: { w: number; h: number }, opts: FitOptions = {}): LogoFit {
+  const scale = Math.min(((opts.cap ?? 0.5) * box.h) / logo.h, ((opts.fill ?? 0.9) * box.w) / logo.w, (0.94 * box.h) / logo.h);
+  const width = logo.w * scale;
+  const height = logo.h * scale;
+  return { scale, x: (box.w - width) / 2, y: (box.h - height) / 2, width, height };
 }
 
 /** 마크 없는 곧은 글자 한 줄(시설 간판)을 판 가운데에 놓는다. 기본: 대문자 높이 = 판 높이의 0.4, 폭 상한 0.9. */
-export function labelLayout(box: Box, textEm: number, opts: LockupOptions = {}): Label {
+export function labelLayout(box: Box, textEm: number, opts: FitOptions = {}): Label {
   const fs = Math.min(((opts.cap ?? 0.4) * box.h) / CAP, ((opts.fill ?? 0.9) * box.w) / textEm);
   return { fontSize: fs, textX: (box.w - textEm * fs) / 2, baseline: (box.h + CAP * fs) / 2 };
 }
@@ -205,7 +173,7 @@ function inCell(ctx: CanvasRenderingContext2D, [x, y, w, h]: Rect, aspect: numbe
   ctx.restore();
 }
 
-/** 워드마크 글꼴로 쓴 글자의 폭 ÷ 글자 크기. */
+/** 넓은 글꼴(WORDMARK_FONT)로 쓴 글자의 폭 ÷ 글자 크기. */
 function wordmarkEm(ctx: CanvasRenderingContext2D, text: string): number {
   ctx.font = `${WORDMARK_WEIGHT} 100px ${WORDMARK_FONT}`;
   return ctx.measureText(text).width / 100;
@@ -219,45 +187,32 @@ function fillWordmark(ctx: CanvasRenderingContext2D, text: string, l: Label, col
   ctx.fillText(text, l.textX, l.baseline);
 }
 
-export interface LockupDraw extends LockupOptions {
+export interface FitDraw extends FitOptions {
   /** 칸이 붙는 판의 가로세로 비. 없으면 칸과 같다(누르지 않음). */
   aspect?: number;
 }
 
-/** 아틀라스 칸에 자사 상표를 그린다: 먹색 바탕 + 밝은 워드마크 + 에이펙스 라인 + 빨간 정점 점. */
-export function drawLockup(ctx: CanvasRenderingContext2D, rect: Rect, text: string, o: LockupDraw = {}): void {
+/** 아틀라스 칸에 자사 상표를 그린다: 먹색 바탕 + 로고(밝은 글자 + 빨간 삼각형). 글꼴을 쓰지 않아 바로 그려진다. */
+export function drawHouseLogo(ctx: CanvasRenderingContext2D, rect: Rect, mark: HouseMark, o: FitDraw = {}): void {
   inCell(ctx, rect, o.aspect, HOUSE.ink, (box) => {
-    const l = lockupLayout(box, wordmarkEm(ctx, text), o);
-    fillWordmark(ctx, text, l, HOUSE.paper);
-    const [a, b] = l.curve.segments;
-    ctx.strokeStyle = HOUSE.paper;
-    ctx.lineWidth = l.stroke;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    ctx.beginPath();
-    ctx.moveTo(a.p0.x, a.p0.y);
-    ctx.bezierCurveTo(a.p1.x, a.p1.y, a.p2.x, a.p2.y, a.p3.x, a.p3.y);
-    ctx.bezierCurveTo(b.p1.x, b.p1.y, b.p2.x, b.p2.y, b.p3.x, b.p3.y);
-    ctx.stroke();
-    ctx.fillStyle = HOUSE.redline;
-    ctx.beginPath();
-    ctx.arc(l.apex.x, l.apex.y, l.dot, 0, Math.PI * 2);
-    ctx.fill();
+    const logo = HOUSE_MARK[mark];
+    const f = logoFit(box, logo, o);
+    paintLogo(ctx, logo, LOGO_COLORS.dark, f.x, f.y, f.scale);
   });
 }
 
-export interface LabelDraw extends LockupDraw {
+export interface LabelDraw extends FitDraw {
   bg: string;
   fg: string;
 }
 
-/** 아틀라스 칸에 시설 간판(바탕색 + 곧은 글자 한 줄)을 그린다. 서킷 자체의 안내판이라 자사 워드마크와 같은 글꼴을 쓴다. */
+/** 아틀라스 칸에 시설 간판(바탕색 + 곧은 글자 한 줄)을 그린다. 서킷 자체의 안내판이라 UI의 넓은 글꼴(--font-wide)을 쓴다. */
 export function drawLabel(ctx: CanvasRenderingContext2D, rect: Rect, text: string, o: LabelDraw): void {
   inCell(ctx, rect, o.aspect, o.bg, (box) => fillWordmark(ctx, text, labelLayout(box, wordmarkEm(ctx, text), o), o.fg));
 }
 
 /**
- * 간판 글꼴(워드마크 Zalando, 후원사 Saira 곧은·기울임, 숫자 Barlow)이 다 온 뒤 redraw를 한 번 부른다.
+ * 간판 글꼴(시설 안내판 Zalando, 후원사 Saira 곧은·기울임, 숫자 Barlow)이 다 온 뒤 redraw를 한 번 부른다.
  * 캔버스 글자는 글꼴이 오기 전에 그리면 시스템 글꼴로 남으므로, 먼저 그려 두고 도착하면 다시 그린다.
  */
 export function whenSignFontsReady(redraw: () => void): void {

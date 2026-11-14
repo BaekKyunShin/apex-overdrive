@@ -164,7 +164,7 @@ export const MENU_BACKDROP = { from: -110, to: 30 } as const;
 
 /**
  * 관중석 앞벽 판 k의 후원사 칸. fromStart = 판 가운데의 출발선 기준 위치(m), count = 후원사 수, house = 자사 칸.
- * 차례대로 돌리되 메뉴 배경 구간에서는 자사 판을 쓰지 않는다: 메뉴 글자·로고 바로 뒤에서 같은 워드마크가 한 줄로 이어 읽힌다.
+ * 차례대로 돌리되 메뉴 배경 구간에서는 자사 판을 쓰지 않는다: 메뉴 글자·로고 바로 뒤에서 같은 로고가 한 줄로 이어 읽힌다.
  * 그 자리에는 반 바퀴 건너 후원사를 놓는다(양옆 판과 겹치지 않는다).
  */
 export function standBoardSponsor(k: number, fromStart: number, count: number, house: number): number {

@@ -1,5 +1,5 @@
 import { CanvasTexture, SRGBColorSpace } from 'three';
-import { HOUSE, NUM_FONT, SIGN_FONT, SPONSORS, WORDMARK_FONT, boardTiles, drawLabel, drawLockup, whenSignFontsReady } from '../signage';
+import { HOUSE, NUM_FONT, SIGN_FONT, SPONSORS, WORDMARK_FONT, boardTiles, drawHouseLogo, drawLabel, whenSignFontsReady } from '../signage';
 
 /** 아틀라스 uv 사각형 [u0, v0, u1, v1](v0 = 아래). */
 export type UvRect = readonly [number, number, number, number];
@@ -35,6 +35,12 @@ const BOARD_ASPECT = { banner: 18 / 1.75, ribbon: 4.2 / 0.44, raceControl: 12 / 
 
 /** 자사 후원사 칸을 그리는 기준 판 비율. 실제 판은 저마다 달라서 sponsorTiles가 이 비율의 조각으로 나눠 붙인다. */
 export const HOUSE_BOARD_ASPECT = 4.8;
+
+/**
+ * 자사 로고의 글자 높이 ÷ 판 높이. 가로 로고(전광판·LED 띠)는 길어서(15.5 : 1) 판의 절반 높이,
+ * "APEX" 낱말(광고판)은 짧아서(4.85 : 1) 조금 더 크게 — 둘 다 로고 둘레에 글자 높이의 0.4배 넘는 여백이 남는다.
+ */
+const HOUSE_CAP = { horizontal: 0.5, apex: 0.56 } as const;
 
 /** 가상 팀(피트 차고 간판). */
 export const TEAMS: { name: string; code: string; color: string; fg: string }[] = [
@@ -78,7 +84,7 @@ export interface SignTile {
 
 /**
  * 후원사 판 i를 가로세로 비 aspect인 판에 붙일 조각들.
- * 남의 상표는 한 조각으로 판에 맞춰 늘이고, 자사 판은 워드마크 비율이 변하지 않게 가운데 조각 + 먹색 민판으로 나눈다.
+ * 남의 상표는 한 조각으로 판에 맞춰 늘이고, 자사 판은 로고 비율이 변하지 않게 가운데 조각 + 먹색 민판으로 나눈다.
  */
 export function sponsorTiles(i: number, aspect: number): SignTile[] {
   const k = ((i % SPONSORS.length) + SPONSORS.length) % SPONSORS.length;
@@ -120,10 +126,10 @@ function cellAspect([, , w, h]: readonly [number, number, number, number], board
   return (board * w * (h - 4)) / (h * (w - 4));
 }
 
-/** 출발 게이트 전광판·처마 LED 띠: UI 타이틀과 같은 상표(에이펙스 라인 + 곧은 워드마크). */
+/** 출발 게이트 전광판·처마 LED 띠: 메뉴와 같은 가로 로고(APEX OVERDRIVE 한 줄 + A 속 빨간 삼각형). */
 function drawHouse(ctx: CanvasRenderingContext2D): void {
-  drawLockup(ctx, REGIONS.banner, 'APEX OVERDRIVE', { aspect: cellAspect(REGIONS.banner, BOARD_ASPECT.banner), cap: 0.46 });
-  drawLockup(ctx, REGIONS.ribbon, 'APEX OVERDRIVE', { aspect: cellAspect(REGIONS.ribbon, BOARD_ASPECT.ribbon), cap: 0.46 });
+  drawHouseLogo(ctx, REGIONS.banner, 'horizontal', { aspect: cellAspect(REGIONS.banner, BOARD_ASPECT.banner), cap: HOUSE_CAP.horizontal });
+  drawHouseLogo(ctx, REGIONS.ribbon, 'horizontal', { aspect: cellAspect(REGIONS.ribbon, BOARD_ASPECT.ribbon), cap: HOUSE_CAP.horizontal });
 }
 
 /**
@@ -380,7 +386,7 @@ function draw(ctx: CanvasRenderingContext2D, map: readonly (readonly [number, nu
   drawInterior(ctx, REGIONS.loungeBlinds, 1);
   drawInterior(ctx, REGIONS.loungeBar, 2);
   SPONSORS.forEach((sp, i) => {
-    if (sp.house) drawLockup(ctx, sponsorRect(i), sp.text, { aspect: HOUSE_BOARD_ASPECT, cap: 0.44 });
+    if (sp.house) drawHouseLogo(ctx, sponsorRect(i), 'apex', { aspect: HOUSE_BOARD_ASPECT, cap: HOUSE_CAP.apex });
     else drawPlate(ctx, sponsorRect(i), sp.text, sp.bg, sp.fg, sp.accent);
   });
   TEAMS.forEach((t, i) => drawPlate(ctx, teamRect(i), t.name, t.color, t.fg));
@@ -388,7 +394,7 @@ function draw(ctx: CanvasRenderingContext2D, map: readonly (readonly [number, nu
 
 /**
  * 구조물 간판·LED 아틀라스(2048×1280 캔버스). map = 대형 화면에 그릴 서킷 지도(xz 점들).
- * 글꼴(워드마크 Zalando, 후원사 Saira)이 늦게 오면 다시 그린다.
+ * 글꼴(시설 안내판 Zalando, 후원사 Saira, 숫자 Barlow)이 늦게 오면 다시 그린다. 자사 로고는 글꼴 없이 바로 그려진다.
  */
 export function createSignAtlas(map: readonly (readonly [number, number])[]): CanvasTexture {
   const c = document.createElement('canvas');

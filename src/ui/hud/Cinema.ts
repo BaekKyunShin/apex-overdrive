@@ -50,7 +50,7 @@ function icon(name: string): string {
 
 /**
  * 타이틀 카드의 에이펙스 라인(viewBox 0 0 640 56): 이름 아래를 곧게 긋다가(제원 칸 폭 540) 오른쪽 끝에서 코너로 꺾여 내려간다.
- * 꺾이는 모양은 메뉴 상표(main.ts)와 같은 비율이다.
+ * 로고가 아니라 연출 자막의 장식선이다(로고는 src/core/brand/logo.ts).
  */
 const APEX = { x: 602, y: 9.5 };
 const APEX_SVG = ((): string => {

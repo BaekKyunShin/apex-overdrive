@@ -92,6 +92,7 @@ src/data     차 12종 스펙 · 트랙 · 시간대·날씨 · 가상 드라이
 - 차 썸네일: `car-thumbs.mjs`가 게임과 같은 로더로 12종 옆모습(960×320, 투명 배경, 같은 축척·접지선)을 굽는다 → `public/assets/cars/thumbs/<id>.webp` + `src/data/carThumbsMeta.json`. 차 모델·재질 규칙을 바꾸면 다시 굽는다. 확인은 `/lab/thumbs.html`.
 - 가로수: `trees.mjs`가 헤드리스 크로미움에서 임포스터(시점별 색·노멀 아틀라스)를 굽는다(`treeBake.browser.js`).
 - 관중: `crowd.mjs`가 Sketchfab 인물 스캔 8종(CC BY)을 자세 6가지 × 5방향 임포스터로 굽는다(`crowdBake.browser.js`, 토큰 필요). 확인은 `/lab/crowd.html`.
+- 로고: `brand.mjs`가 공용 로고 모듈(`src/core/brand/logo.ts` — 직접 그린 글자 좌표, 메뉴 SVG·트랙 간판 캔버스가 같이 쓴다)에서 `public/assets/brand/`의 SVG·PNG와 `public/favicon.svg`를 만든다(자체 제작물, `credits.json` 항목 없음).
 - `dev-model.mjs`의 모델은 라이선스 확인 불가 → `public/dev-assets/`(gitignore)에만, 배포 금지.
 
 ## 함정

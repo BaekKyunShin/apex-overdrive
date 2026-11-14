@@ -1,30 +1,21 @@
 import './main.css';
+import { LOGO_COLORS, horizontalSvg } from '../../../core/brand/logo';
 import { CARS } from '../../../data/cars';
 import { TRACKS } from '../../../data/tracks';
-import { apexCurve, apexPathD } from '../../kit/apexLine';
-import { h, svg } from '../../kit/dom';
+import { h } from '../../kit/dom';
 import { TRACK_MAP_H, cells, menuList, panel, trackHead } from '../../kit/parts';
 import { nextRace } from '../model';
 import type { ScreenRender } from '../types';
 import { MOVE_V, SELECT, backPrompt } from './common';
 import { trackHeadData } from './setupModel';
 
-/** 작은 상표: 에이펙스 라인 한 줄 + 정점. */
-function brandMark(parent: Element): void {
-  const art = svg('svg', { class: 'mn-brand__mark', viewBox: '0 0 44 26', 'aria-hidden': 'true' }, parent);
-  const apex = { x: 33, y: 8 };
-  const curve = apexCurve({ x: 1.5, y: 5.5 }, apex, { x: 40.5, y: 24.5 }, { entry: { x: 1, y: 0.02 }, exit: { x: 0.3, y: 1 }, tension: 0.5, apexTension: 0.2 });
-  svg('path', { class: 'mn-brand__line', d: apexPathD(curve) }, art);
-  svg('circle', { class: 'mn-brand__dot', cx: apex.x, cy: apex.y, r: 3 }, art);
-}
-
 /**
  * 메인: 상자 없는 큰 글자 목록(왼쪽 정렬선) + 오른쪽 아래 "다음 레이스" 요약. 가운데·오른쪽 위는 비운다.
  */
 export const main: ScreenRender = (ctx, root) => {
+  // 작은 상표(왼쪽 위): 가로 로고.
   const brand = h('div', 'mn-brand k-enter', root);
-  brandMark(brand);
-  h('span', 'mn-brand__name k-wide', brand, 'APEX OVERDRIVE');
+  brand.innerHTML = horizontalSvg(LOGO_COLORS.dark);
 
   const nav = h('nav', 'mn-main__nav', root);
   nav.setAttribute('aria-label', '메인 메뉴');

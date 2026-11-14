@@ -174,7 +174,7 @@ describe('관중석 앞벽 광고판', () => {
     }
   });
 
-  it('메뉴 배경 구간에서는 자사 판을 쓰지 않는다: 양옆 판과 다른 남의 상표로 바꾼다(메뉴 글자 뒤에서 같은 워드마크가 겹쳐 읽힌다)', () => {
+  it('메뉴 배경 구간에서는 자사 판을 쓰지 않는다: 양옆 판과 다른 남의 상표로 바꾼다(메뉴 글자 뒤에서 같은 로고가 겹쳐 읽힌다)', () => {
     for (let k = 0; k < 24; k++)
       for (const d of [MENU_BACKDROP.from + 1, -38, 0, MENU_BACKDROP.to - 1]) {
         const i = standBoardSponsor(k, d, SPONSORS.length, HOUSE);
