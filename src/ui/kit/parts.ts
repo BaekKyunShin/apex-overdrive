@@ -160,7 +160,7 @@ export interface StatData {
   /** 실제 수치와 단위. */
   text: string;
   unit: string;
-  /** 비교 차이: 부호 붙은 수치("−0.6"). 단위는 unit을 붙여 찍고, 좋음·나쁨은 색과 굵기로만 보여 준다(화살표 없음). */
+  /** 비교 차이: 부호 붙은 수치("−0.6"). 단위는 붙이지 않고(수치 칸에 한 번만 찍는다), 좋음·나쁨은 색과 굵기로만 보여 준다(화살표 없음). */
   delta?: { better: boolean; text: string };
   /** 비교 기준의 막대 위치 0~1(눈금으로 표시). */
   base?: number;
@@ -171,7 +171,7 @@ export interface StatHandle {
   set(data: StatData): void;
 }
 
-/** 스탯 막대 한 줄: 이름 · 헤어라인 막대 · 수치(+ 비교 차이 "−0.6 초"). set()으로 값만 바꾼다. */
+/** 스탯 막대 한 줄: 이름 · 헤어라인 막대 · 수치 + 단위(+ 비교 차이 "−0.6"). set()으로 값만 바꾼다. */
 export function statBar(parent: Element, cls = ''): StatHandle {
   const el = h('div', `k-stat ${cls}`.trim(), parent);
   const k = h('span', 'k-stat__k', el);
@@ -190,8 +190,9 @@ export function statBar(parent: Element, cls = ''): StatHandle {
       fill.style.setProperty('--v', String(Math.min(1, Math.max(0, data.value))));
       n.textContent = data.text;
       u.textContent = data.unit;
-      // 부호가 방향을 말한다(가속 −0.6 초 = 빨라짐). 화살표를 같이 쓰면 "▲ −0.6"처럼 서로 반대를 가리킨다.
-      d.textContent = data.delta ? `${data.delta.text} ${data.unit}`.trim() : '';
+      // 부호가 방향을 말한다(가속 −0.6 = 빨라짐). 화살표를 같이 쓰면 "▲ −0.6"처럼 서로 반대를 가리킨다.
+      // 단위는 바로 옆 수치 칸에 있다: 차이에도 붙이면 "+45 km/h  345 km/h"로 한 줄에 두 번 찍힌다.
+      d.textContent = data.delta?.text ?? '';
       d.className = `k-stat__d k-num${data.delta ? (data.delta.better ? ' is-better' : ' is-worse') : ''}`;
       base.hidden = data.base === undefined || !data.delta;
       if (data.base !== undefined) base.style.setProperty('--b', String(Math.min(1, Math.max(0, data.base))));

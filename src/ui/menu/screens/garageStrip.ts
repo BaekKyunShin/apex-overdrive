@@ -15,7 +15,8 @@ import { type StripView, carLabel, clampStripOffset, stripEdges, stripOffset } f
  * 표시: `.is-selected` 보고 있는 차(또렷하게) · `.is-owned` 지금 타는 차(점) · 묶음의 `.is-current` 보고 있는 차의 등급.
  *
  * 접근성: 띠 전체가 radiogroup, 차 이름표가 radio(aria-checked = 보고 있는 차) — 레이스 설정·설정의 세그먼트와 같다.
- * 등급 틀은 역할이 없고(radio가 radiogroup 바로 밑에 온다) 등급은 차 이름에 넣어 읽어 준다.
+ * 등급 틀은 역할이 없고(radio가 radiogroup 바로 밑에 온다) 등급은 차 이름에 넣어 읽어 준다. 등급 이름표(마우스로 누르는
+ * 지름길)는 보조 기술에서 숨긴다 — radiogroup 안에는 radio만 있어야 하고, 같은 일은 Q/E(조작 안내 줄에 적혀 있다)가 한다.
  */
 export interface CarStripOptions {
   cars: readonly CarSpec[];
@@ -57,10 +58,11 @@ export function carStrip(parent: Element, opts: CarStripOptions): CarStrip {
     const group = h('div', 'mn-strip__group', track);
     group.dataset.class = g.carClass;
     groups.set(g.carClass, group);
-    // 등급 이름표: 각자 키(Q/E)가 있어 방향키 포커스 대상이 아니다.
+    // 등급 이름표: 각자 키(Q/E)가 있어 방향키 포커스 대상이 아니고, 보조 기술에는 보이지 않는다(누르면 포커스는 그 등급의 첫 차로 간다).
     const tag = h('button', 'mn-strip__tag', group);
     tag.type = 'button';
     tag.tabIndex = -1;
+    tag.setAttribute('aria-hidden', 'true');
     h('span', 'mn-strip__letter k-wide', tag, g.carClass);
     h('span', 'mn-strip__sub', tag, g.label.slice(g.carClass.length));
     tag.addEventListener('click', () => opts.onClass(g.carClass));

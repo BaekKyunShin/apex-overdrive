@@ -652,13 +652,13 @@ describe('차고', () => {
     expect(screen()).toBe('garage');
   });
 
-  it('둘러보는 차에는 지금 타는 차와의 차이(부호 숫자 + 단위)가 스탯에 붙는다', async () => {
+  it('둘러보는 차에는 지금 타는 차와의 차이(부호 숫자)가 스탯에 붙는다', async () => {
     const { menu } = make();
     menu.show('garage');
     expect(root().querySelector('.k-stat__d')?.textContent).toBe('');
     await press('{ArrowLeft}');
     const deltas = [...root().querySelectorAll('.k-stat__d')].map((d) => d.textContent ?? '');
-    expect(deltas.some((d) => /^[+−][\d.]+ \S+$/.test(d))).toBe(true);
+    expect(deltas.some((d) => /^[+−][\d.]+$/.test(d))).toBe(true);
     for (const d of deltas) expect(d).not.toMatch(/[▲▼]/);
   });
 

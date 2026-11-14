@@ -303,14 +303,17 @@ describe('차고 — 둘러보기와 결정', () => {
     expect(previews.at(-1)).toEqual([P911, undefined]);
   });
 
-  it('둘러보는 동안에만 지금 타는 차와의 차이(부호 숫자 + 단위, 화살표 없음)와 비교 기준이 보인다', async () => {
+  it('둘러보는 동안에만 지금 타는 차와의 차이(부호 숫자만 — 단위는 수치 칸에 한 번, 화살표 없음)와 비교 기준이 보인다', async () => {
     open();
     expect(deltas().every((d) => d === '')).toBe(true);
     expect(q('.mn-garage__compare').textContent).toBe('');
     await press('{ArrowRight}');
     // GT Black Series(330 km/h · 3.2초 · 1.32 g · 31 m) 대 911 GT3 RS(300 · 3.6 · 1.42 · 29).
-    expect(deltas()).toEqual(['+30 km/h', '−0.4 초', '−0.10 g', '+2 m']);
-    // 좋음·나쁨은 색과 굵기로: 빨라진 가속(−0.4 초)은 좋음, 길어진 제동(+2 m)은 나쁨.
+    expect(deltas()).toEqual(['+30', '−0.4', '−0.10', '+2']);
+    // 단위는 줄마다 수치 칸에 한 번만 찍힌다("+30 km/h  330 km/h"처럼 되풀이하지 않는다).
+    expect(all('.k-stat__u').map((u) => u.textContent)).toEqual(['km/h', '초', 'g', 'm']);
+    expect(all('.k-stat__v').map((v) => v.textContent)).toEqual(['330km/h+30', '3.2초−0.4', '1.32g−0.10', '31m+2']);
+    // 좋음·나쁨은 색과 굵기로: 빨라진 가속(−0.4)은 좋음, 길어진 제동(+2)은 나쁨.
     const marks = all('.k-stat__d').map((d) => (d.classList.contains('is-better') ? 'better' : d.classList.contains('is-worse') ? 'worse' : ''));
     expect(marks).toEqual(['better', 'better', 'worse', 'worse']);
     const weight = (i: number): number => Number(getComputedStyle(all('.k-stat__d')[i]!).fontWeight);
@@ -618,6 +621,23 @@ describe('차고 — 접근성 역할(레이스 설정·설정의 세그먼트�
     await press('{Enter}');
     expect(carButton(P911).getAttribute('aria-label')).toBe('Porsche 911 GT3 RS, A 클래스');
     expect(carButton('mercedes-amg-gt-black-series').getAttribute('aria-label')).toBe('Mercedes-AMG GT Black Series, S 클래스, 지금 타는 차');
+  });
+
+  it('radiogroup "차 고르기" 안에서 보조 기술에 보이는 조작부는 radio뿐이다: 등급 이름표는 숨기고 클릭은 그대로 받는다', async () => {
+    open();
+    const strip = q('.mn-strip');
+    const exposed = [...strip.querySelectorAll<HTMLElement>('button, [role]')].filter((el) => !el.closest('[aria-hidden="true"]'));
+    expect(exposed).toHaveLength(CARS.length);
+    expect(exposed.every((el) => el.getAttribute('role') === 'radio')).toBe(true);
+    // 이름표는 방향키·Tab 포커스 대상이 아니고(Q/E가 같은 일을 한다), 등급은 차 이름에 넣어 읽어 준다.
+    const tags = all<HTMLButtonElement>('.mn-strip__tag');
+    expect(tags).toHaveLength(3);
+    expect(tags.every((t) => t.getAttribute('aria-hidden') === 'true' && t.tabIndex === -1)).toBe(true);
+    expect(barText()).toContain('QE등급');
+    // 눌러도 포커스가 숨긴 이름표에 남지 않는다: 그 등급의 첫 차로 간다.
+    await userEvent.click(tags[2]!);
+    expect(document.activeElement).toBe(carButton('mercedes-amg-gt-black-series'));
+    expect(focused()).toBe(carButton('mercedes-amg-gt-black-series'));
   });
 
   it('색 견본은 radiogroup "색상", 견본은 radio이고 고른 색이 checked다', async () => {
