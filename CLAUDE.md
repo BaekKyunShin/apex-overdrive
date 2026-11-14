@@ -47,7 +47,7 @@ APEX OVERDRIVE — Three.js(WebGL) 기반 브라우저 3D 레이싱 게임. 순�
 
 주행: W/↑ 가속 · S/↓ 브레이크·후진 · A D/← → 조향 · Space 핸드브레이크 · Shift(또는 N) 니트로 · Q/E 수동 변속 · C 카메라 · R 트랙 복귀 · Esc/P 일시정지 (`src/input/keyboard.ts`, `KeyboardEvent.code` 기준이라 한글 자판에서도 동작). B(`lookBack`, 뒤 보기)는 키만 정해져 있고 아직 연결되지 않았다.
 
-메뉴: ↑↓←→/WASD 포커스 이동 · Enter/Space 선택 · Esc/Backspace 뒤로(온 화면으로) · Tab 다음 칸 · 차고 Q/E 등급. 창이 포커스를 잃으면 레이스는 자동 일시정지(자동 주행 제외).
+메뉴: ↑↓←→/WASD 포커스 이동 · Enter/Space 선택 · Esc/Backspace 뒤로(온 화면으로) · Tab 다음 칸 · 차고 Q/E 등급 · 메인 C 크레딧. 창이 포커스를 잃으면 레이스는 자동 일시정지(자동 주행 제외).
 
 레이스 중: H 조작 안내 · F3 디버그 오버레이. 개발 키(`[` `]` 차 변경 · T 주행 보조 · 1 낮 2 노을 3 밤 · 4 맑음 5 비 6 안개 7 눈 · F4 튜닝 패널)는 **dev 서버에서만, 카운트다운·경주 중에만** 듣는다(메뉴·일시정지·시네마틱·결과에서는 무시, 배포 빌드에는 없음). T로 넘긴 보조 단계는 그 레이스 동안만이고, 다음 레이스는 설정 메뉴 값으로 돌아간다.
 
@@ -62,9 +62,9 @@ src/render   core(pipeline·후처리·motionBlur·speedEffect·quality) · env(
              track(도로·지형, scenery/: city·cityPlan·venue·propsPlan/streetProps·trees·massing/rooftops/storefront·buildingMaterial) · fx · weather · camera(chase)
 src/audio    AudioEngine · engineSynth(코드 합성 엔진음) · passBy(스치는 휙 소리) · driftVoice(타이어 비명)
 src/ui       kit(디자인 토큰 tokens.css · 부품 kit.css/parts.ts · 방향키 포커스 focus.ts · 조작 안내 줄) · hud(타이밍 타워·속도계·미니맵·드리프트 계기·배너·결과표·시네마틱 자막)
-             menu(Menu.ts 화면 전환·이력 · model.ts 뷰모델 · screens/ 화면별 모듈: 타이틀·메인·차고·레이스 설정·기록·설정·일시정지·결과)
+             menu(Menu.ts 화면 전환·이력 · model.ts 뷰모델 · screens/ 화면별 모듈: 타이틀·메인·차고·레이스 설정·기록·설정·크레딧·일시정지·결과)
 src/save     localStorage 저장(키 `apex-overdrive:save`, 손상 시 `:backup-<시각>`으로 옮기고 기본값)
-src/data     차 12종 스펙 · 트랙 · 시간대·날씨 · 가상 드라이버 명단(drivers) · 차 썸네일 경로(carThumbs) · 에셋 메타 JSON(스크립트가 생성)
+src/data     차 12종 스펙 · 트랙 · 시간대·날씨 · 가상 드라이버 명단(drivers) · 차 썸네일 경로(carThumbs) · 에셋 출처 읽기(credits) · 에셋 메타 JSON(스크립트가 생성)
 ```
 
 - `src/sim`은 렌더링과 분리된 순수 TS(120Hz 고정 스텝 + 렌더 보간, 시드 RNG로 결정론). 렌더러·오디오는 시뮬레이션 상태를 **읽기만** 한다. 날씨 그립 배수만 시뮬레이션으로 넘긴다.
@@ -81,7 +81,7 @@ src/data     차 12종 스펙 · 트랙 · 시간대·날씨 · 가상 드라이
 - **커밋**: 한국어 `type: 요약`(명사형 종결·마침표 없음·35자 이내), 본문은 필요할 때만. `git add`는 파일 경로를 하나씩.
 - **웹 배포는 사용자 승인 후**에만. 푸시·배포를 임의로 하지 않는다.
 - **비밀값**: Sketchfab 토큰은 `.env.local`(`SKETCHFAB_TOKEN`, gitignore)에 있다. 값을 읽어 출력하거나 문서·커밋에 쓰지 않는다.
-- **라이선스**: 차 모델 10종이 비상업(NC) 라이선스라 판매 불가, 파생물도 같은 조건. 새 에셋은 반드시 `credits.json`에 출처를 남긴다.
+- **라이선스**: 차 모델 10종이 비상업(NC) 라이선스라 판매 불가, 파생물도 같은 조건. 새 에셋은 반드시 `credits.json`에 출처를 남긴다 — 게임 안 크레딧 화면(메인에서 C)이 이 파일을 그대로 읽어 보여 준다(출처 표기 의무).
 
 ## 에셋 파이프라인
 
@@ -93,7 +93,7 @@ src/data     차 12종 스펙 · 트랙 · 시간대·날씨 · 가상 드라이
 - 가로수: `trees.mjs`가 헤드리스 크로미움에서 임포스터(시점별 색·노멀 아틀라스)를 굽는다(`treeBake.browser.js`).
 - 관중: `crowd.mjs`가 Sketchfab 인물 스캔 8종(CC BY)을 자세 6가지 × 5방향 임포스터로 굽는다(`crowdBake.browser.js`, 토큰 필요). 확인은 `/lab/crowd.html`.
 - 로고: `brand.mjs`가 공용 로고 모듈(`src/core/brand/logo.ts` — 직접 그린 글자 좌표, 메뉴 SVG·트랙 간판 캔버스가 같이 쓴다)에서 `public/assets/brand/`의 SVG·PNG와 `public/favicon.svg`를 만든다(자체 제작물, `credits.json` 항목 없음).
-- `dev-model.mjs`의 모델은 라이선스 확인 불가 → `public/dev-assets/`(gitignore)에만, 배포 금지.
+- `dev-model.mjs`의 모델은 라이선스 확인 불가 → `public/dev-assets/`(gitignore)에만, 배포 금지. 빌드가 끝나면 `vite.config.ts`의 `drop-dev-assets`가 결과물(`dist/dev-assets`)에서 지우고, `e2e/build.spec.ts`가 지킨다.
 
 ## 함정
 
