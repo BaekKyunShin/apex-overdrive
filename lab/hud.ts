@@ -311,15 +311,18 @@ interface Rider {
 /** ?notag: 드라이버 약칭·팀 색을 넘기지 않는다(게임이 아직 값을 채우지 않을 때의 화면). */
 const TAGGED = !params.has('notag');
 const PLAYER = { brand: 'Porsche', car: '911 GT3 RS' };
-/** 가짜 상대 7명: 게임처럼 같은 차종이 여러 대(약칭·팀 색이 없으면 구별이 안 되는 경우). */
+/**
+ * 가짜 상대 7명: 게임처럼 같은 차종이 여러 대(약칭·팀 색이 없으면 구별이 안 되는 경우).
+ * 팀 색에는 게임의 어두운 색 둘(남색 NORDIK #0b3d91 · 보라 MERIDIAN #5b2a86)을 넣어 둔다 — 띠 밝기 바닥(teamColor.ts) 확인용.
+ */
 const RIDERS: Rider[] = [
   { brand: 'Porsche', car: 'Taycan Turbo GT', driver: 'Kai Velasco', tag: 'VEL', color: '#ff8a1f' },
   { brand: 'Audi', car: 'R8 V10 performance', driver: 'Mira Novak', tag: 'NOV', color: '#19c8b9' },
   { brand: 'Nissan', car: 'GT-R NISMO', driver: 'Ren Okabe', tag: 'OKA', color: '#e8344c' },
-  { brand: 'Porsche', car: 'Taycan Turbo GT', driver: 'Jonas Hale', tag: 'HAL', color: '#3d7dff' },
+  { brand: 'Porsche', car: 'Taycan Turbo GT', driver: 'Jonas Hale', tag: 'HAL', color: '#0b3d91' },
   { brand: 'Nissan', car: 'GT-R NISMO', driver: 'Sofia Brandt', tag: 'BRA', color: '#f2e24a' },
   { brand: 'Audi', car: 'R8 V10 performance', driver: 'Theo Lindqvist', tag: 'LIN', color: '#c7ccd4' },
-  { brand: 'Nissan', car: 'GT-R NISMO', driver: 'Aya Sato', tag: 'SAT', color: '#f08bd0' },
+  { brand: 'Nissan', car: 'GT-R NISMO', driver: 'Aya Sato', tag: 'SAT', color: '#5b2a86' },
 ];
 
 /** 결과표 견본(4위 완주 / 우승): 8대, 마지막은 미완주. */
