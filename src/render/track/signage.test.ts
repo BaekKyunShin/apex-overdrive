@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CAP, boardTiles, lockupLayout, squeezeFor, tileU, tileZoom } from './signage';
+import { CAP, boardTiles, labelLayout, lockupLayout, squeezeFor, tileU, tileZoom } from './signage';
 
 describe('squeezeFor', () => {
   it('판과 칸의 비율이 같으면 누르지 않는다', () => {
@@ -81,6 +81,25 @@ describe('lockupLayout', () => {
       expect(b.p3.y + l.stroke / 2).toBeLessThanOrEqual(box.h);
       expect(l.baseline - CAP * l.fontSize).toBeGreaterThanOrEqual(0);
     }
+  });
+});
+
+describe('labelLayout', () => {
+  it('넓은 판: 대문자 높이가 판 높이의 cap 배, 글자는 가로 가운데', () => {
+    const l = labelLayout({ w: 1000, h: 100 }, 8, { cap: 0.4 });
+    expect(l.fontSize * CAP).toBeCloseTo(40, 6);
+    expect(l.textX).toBeCloseTo((1000 - 8 * l.fontSize) / 2, 6);
+  });
+
+  it('좁은 판: 글자 폭이 판 폭의 fill 배를 넘지 않게 줄인다', () => {
+    const l = labelLayout({ w: 300, h: 100 }, 8, { cap: 0.4, fill: 0.8 });
+    expect(8 * l.fontSize).toBeCloseTo(240, 6);
+  });
+
+  it('대문자 상자가 세로 가운데에 온다', () => {
+    const l = labelLayout({ w: 1000, h: 100 }, 8, { cap: 0.4 });
+    const capTop = l.baseline - CAP * l.fontSize;
+    expect(capTop).toBeCloseTo(100 - l.baseline, 6);
   });
 });
 

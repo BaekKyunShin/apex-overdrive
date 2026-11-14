@@ -12,8 +12,10 @@ export const HOUSE = { ink: '#0b0d11', paper: '#f4f5f1', redline: '#ff3b30' } as
 /** 워드마크 글꼴(UI의 --font-wide). */
 export const WORDMARK_FONT = '"Zalando Sans SemiExpanded Variable", "Helvetica Neue", Arial, sans-serif';
 export const WORDMARK_WEIGHT = 700;
-/** 다른 후원사 간판·중계 화면 글꼴. */
+/** 다른 후원사·시설 간판 글꼴. */
 export const SIGN_FONT = '"Saira Variable", "Arial Black", sans-serif';
+/** 중계 화면·계시판 숫자 글꼴(UI의 --font-num). */
+export const NUM_FONT = '"Barlow Semi Condensed", "Arial Narrow", Arial, sans-serif';
 
 /** 워드마크 글꼴의 대문자 높이 ÷ 글자 크기. */
 export const CAP = 0.714;
@@ -72,11 +74,14 @@ const INK_TOP = Math.min(MARK.from.y - MARK.stroke / 2, MARK.apex.y - MARK.dot);
 const INK_BOTTOM = MARK.to.y + MARK.stroke / 2;
 const INK_LEFT = MARK.from.x - MARK.stroke / 2;
 
-export interface Lockup {
+export interface Label {
   fontSize: number;
   /** 글자 왼쪽 끝 x, 기준선 y. */
   textX: number;
   baseline: number;
+}
+
+export interface Lockup extends Label {
   /** 마크 왼쪽 끝 ~ 글자 오른쪽 끝. */
   width: number;
   curve: ApexCurve;
@@ -120,6 +125,12 @@ export function lockupLayout(box: Box, textEm: number, opts: LockupOptions = {})
     stroke: MARK.stroke * fs,
     dot: MARK.dot * fs,
   };
+}
+
+/** 마크 없는 곧은 글자 한 줄(시설 간판)을 판 가운데에 놓는다. 기본: 대문자 높이 = 판 높이의 0.4, 폭 상한 0.9. */
+export function labelLayout(box: Box, textEm: number, opts: LockupOptions = {}): Label {
+  const fs = Math.min(((opts.cap ?? 0.4) * box.h) / CAP, ((opts.fill ?? 0.9) * box.w) / textEm);
+  return { fontSize: fs, textX: (box.w - textEm * fs) / 2, baseline: (box.h + CAP * fs) / 2 };
 }
 
 export interface BoardTile {
@@ -174,57 +185,80 @@ export function tileU(u: number, tiles: number, zoom: number, inset = 0): number
   return Math.min(1 - inset, Math.max(inset, (t - 0.5) * zoom + 0.5));
 }
 
-export interface LockupDraw extends LockupOptions {
-  /** 칸이 붙는 판의 가로세로 비. 없으면 칸과 같다(누르지 않음). */
-  aspect?: number;
-  /** 바탕색. null이면 칠하지 않는다. */
-  bg?: string | null;
-}
+type Rect = readonly [number, number, number, number];
 
-/** 아틀라스 칸 [x, y, w, h]에 자사 상표를 그린다: 먹색 바탕 + 밝은 워드마크 + 에이펙스 라인 + 빨간 정점 점. */
-export function drawLockup(ctx: CanvasRenderingContext2D, rect: readonly [number, number, number, number], text: string, o: LockupDraw = {}): void {
-  const [x, y, w, h] = rect;
-  const s = o.aspect ? squeezeFor(w, h, o.aspect) : 1;
+/** 칸 [x, y, w, h]을 바탕색으로 칠하고, 판 비율(aspect)에 맞춰 가로를 누른 좌표계(원점 = 칸 왼쪽 위)에서 그린다. */
+function inCell(ctx: CanvasRenderingContext2D, [x, y, w, h]: Rect, aspect: number | undefined, bg: string, paint: (box: Box) => void): void {
+  const s = aspect ? squeezeFor(w, h, aspect) : 1;
   ctx.save();
   ctx.beginPath();
   ctx.rect(x, y, w, h);
   ctx.clip();
-  if (o.bg !== null) {
-    ctx.fillStyle = o.bg ?? HOUSE.ink;
-    ctx.fillRect(x, y, w, h);
-  }
+  ctx.fillStyle = bg;
+  ctx.fillRect(x, y, w, h);
   ctx.translate(x, y);
   ctx.scale(s, 1);
-  ctx.font = `${WORDMARK_WEIGHT} 100px ${WORDMARK_FONT}`;
-  const l = lockupLayout({ w: w / s, h }, ctx.measureText(text).width / 100, o);
-  ctx.font = `${WORDMARK_WEIGHT} ${l.fontSize}px ${WORDMARK_FONT}`;
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'alphabetic';
-  ctx.fillStyle = HOUSE.paper;
-  ctx.fillText(text, l.textX, l.baseline);
-  const [a, b] = l.curve.segments;
-  ctx.strokeStyle = HOUSE.paper;
-  ctx.lineWidth = l.stroke;
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  ctx.beginPath();
-  ctx.moveTo(a.p0.x, a.p0.y);
-  ctx.bezierCurveTo(a.p1.x, a.p1.y, a.p2.x, a.p2.y, a.p3.x, a.p3.y);
-  ctx.bezierCurveTo(b.p1.x, b.p1.y, b.p2.x, b.p2.y, b.p3.x, b.p3.y);
-  ctx.stroke();
-  ctx.fillStyle = HOUSE.redline;
-  ctx.beginPath();
-  ctx.arc(l.apex.x, l.apex.y, l.dot, 0, Math.PI * 2);
-  ctx.fill();
+  paint({ w: w / s, h });
   ctx.restore();
 }
 
+/** 워드마크 글꼴로 쓴 글자의 폭 ÷ 글자 크기. */
+function wordmarkEm(ctx: CanvasRenderingContext2D, text: string): number {
+  ctx.font = `${WORDMARK_WEIGHT} 100px ${WORDMARK_FONT}`;
+  return ctx.measureText(text).width / 100;
+}
+
+function fillWordmark(ctx: CanvasRenderingContext2D, text: string, l: Label, color: string): void {
+  ctx.font = `${WORDMARK_WEIGHT} ${l.fontSize}px ${WORDMARK_FONT}`;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = color;
+  ctx.fillText(text, l.textX, l.baseline);
+}
+
+export interface LockupDraw extends LockupOptions {
+  /** 칸이 붙는 판의 가로세로 비. 없으면 칸과 같다(누르지 않음). */
+  aspect?: number;
+}
+
+/** 아틀라스 칸에 자사 상표를 그린다: 먹색 바탕 + 밝은 워드마크 + 에이펙스 라인 + 빨간 정점 점. */
+export function drawLockup(ctx: CanvasRenderingContext2D, rect: Rect, text: string, o: LockupDraw = {}): void {
+  inCell(ctx, rect, o.aspect, HOUSE.ink, (box) => {
+    const l = lockupLayout(box, wordmarkEm(ctx, text), o);
+    fillWordmark(ctx, text, l, HOUSE.paper);
+    const [a, b] = l.curve.segments;
+    ctx.strokeStyle = HOUSE.paper;
+    ctx.lineWidth = l.stroke;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(a.p0.x, a.p0.y);
+    ctx.bezierCurveTo(a.p1.x, a.p1.y, a.p2.x, a.p2.y, a.p3.x, a.p3.y);
+    ctx.bezierCurveTo(b.p1.x, b.p1.y, b.p2.x, b.p2.y, b.p3.x, b.p3.y);
+    ctx.stroke();
+    ctx.fillStyle = HOUSE.redline;
+    ctx.beginPath();
+    ctx.arc(l.apex.x, l.apex.y, l.dot, 0, Math.PI * 2);
+    ctx.fill();
+  });
+}
+
+export interface LabelDraw extends LockupDraw {
+  bg: string;
+  fg: string;
+}
+
+/** 아틀라스 칸에 시설 간판(바탕색 + 곧은 글자 한 줄)을 그린다. 서킷 자체의 안내판이라 자사 워드마크와 같은 글꼴을 쓴다. */
+export function drawLabel(ctx: CanvasRenderingContext2D, rect: Rect, text: string, o: LabelDraw): void {
+  inCell(ctx, rect, o.aspect, o.bg, (box) => fillWordmark(ctx, text, labelLayout(box, wordmarkEm(ctx, text), o), o.fg));
+}
+
 /**
- * 간판 글꼴(워드마크 Zalando, 후원사 Saira 곧은·기울임)이 다 온 뒤 redraw를 한 번 부른다.
+ * 간판 글꼴(워드마크 Zalando, 후원사 Saira 곧은·기울임, 숫자 Barlow)이 다 온 뒤 redraw를 한 번 부른다.
  * 캔버스 글자는 글꼴이 오기 전에 그리면 시스템 글꼴로 남으므로, 먼저 그려 두고 도착하면 다시 그린다.
  */
 export function whenSignFontsReady(redraw: () => void): void {
   if (typeof document === 'undefined' || !document.fonts) return;
-  const faces = [`${WORDMARK_WEIGHT} 48px ${WORDMARK_FONT}`, `italic 800 48px ${SIGN_FONT}`, `800 48px ${SIGN_FONT}`];
+  const faces = [`${WORDMARK_WEIGHT} 48px ${WORDMARK_FONT}`, `italic 800 48px ${SIGN_FONT}`, `800 48px ${SIGN_FONT}`, `600 48px ${NUM_FONT}`, `700 48px ${NUM_FONT}`];
   void Promise.allSettled(faces.map((f) => document.fonts.load(f))).then(redraw);
 }
