@@ -50,6 +50,24 @@ describe('설정 — 포커스한 값의 설명', () => {
     expect(m.texts('.mn-set__row.is-active .mn-set__name')).toEqual(['그래픽 품질']);
   });
 
+  it('설명 칸 머리는 이름표 한 줄("그래픽 품질 · 높음")이다 — 포커스한 값을 큰 글자로 되풀이하지 않고 설명 문장부터 읽힌다', async () => {
+    m.menu.show('settings');
+    const dhead = m.$('.mn-set__dhead')!;
+    expect(dhead.textContent).toBe('그래픽 품질 · 높음');
+    const label = m.$('.mn-set__dhead .k-label')!;
+    const value = m.$('.mn-set__dvalue')!;
+    // 한 줄, 같은 크기: 값이 이름표보다 크지 않다.
+    expect(getComputedStyle(value).fontSize).toBe(getComputedStyle(label).fontSize);
+    expect(dhead.getBoundingClientRect().height).toBeLessThan(parseFloat(getComputedStyle(label).fontSize) * 2);
+    expect(value.getBoundingClientRect().left).toBeGreaterThan(label.getBoundingClientRect().right);
+    // 칸에서 가장 큰 글자는 설명 문장이다.
+    const summary = view().querySelector<HTMLElement>('.mn-set__summary')!;
+    expect(parseFloat(getComputedStyle(summary).fontSize)).toBeGreaterThan(parseFloat(getComputedStyle(value).fontSize));
+    await press('{ArrowDown}');
+    await press('{ArrowRight}');
+    expect(dhead.textContent).toBe('주행 보조 · 드리프트만');
+  });
+
   it('↑↓로 줄을 옮기면 그 항목의 설명으로 바뀐다 — 화면은 다시 그리지 않는다', async () => {
     m.menu.show('settings');
     const screen = m.$('.mn-screen')!;
