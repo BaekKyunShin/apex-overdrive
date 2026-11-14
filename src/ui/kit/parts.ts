@@ -78,8 +78,6 @@ export interface PickOptions<T> {
   value: T;
   /** 값이 실제로 바뀌었을 때만 불린다. */
   onChange: (value: T) => void;
-  /** 좌우 끝에서 반대쪽 끝으로 돈다. */
-  wrap?: boolean;
   cls?: string;
 }
 
@@ -96,10 +94,9 @@ function picker<T>(kind: 'seg' | 'tabs', parent: Element, opts: PickOptions<T>):
   const el = h('div', `${tabs ? 'k-tabs' : 'k-seg'} ${opts.cls ?? ''}`.trim(), parent);
   el.setAttribute('role', tabs ? 'tablist' : 'radiogroup');
   el.setAttribute('aria-label', opts.label);
-  // 묶음: 밖에서 들어오면 지금 값으로, 방향키로 안에서 옮기면 바로 고른다.
+  // 묶음: 밖에서 들어오면 지금 값으로, 방향키로 안에서 옮기면 바로 고른다. 좌우 끝에서는 돌지 않고 멈춘다(모든 화면 공통).
   el.dataset.navGroup = '';
   el.dataset.navAuto = '';
-  if (opts.wrap) el.dataset.navWrap = '';
   let value = opts.value;
   const options: HTMLButtonElement[] = [];
   const paint = (): void => {
