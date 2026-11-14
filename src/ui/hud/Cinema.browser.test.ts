@@ -176,6 +176,23 @@ describe('HUD 출발 신호등·결과표', () => {
     expect([...q('.hud-results__cols').children].map((c) => c.textContent)).toEqual(['순위', '차', '기록', '최고 랩']);
   });
 
+  it('결과표가 뜨면 레터박스를 걷고, 닫으면 돌려놓는다(아래 조작 안내 줄을 가리지 않게)', () => {
+    const c = new CinemaOverlay(host);
+    c.update({ letterbox: 0.55, title: 0, fade: 0, skippable: false });
+    const bars = [q('.cine__bar--top'), q('.cine__bar--bottom')];
+    const scale = (bar: HTMLElement): number => {
+      // 걷히는 전환이 끝난 값을 본다(스타일을 한 번 읽어야 전환이 시작된다).
+      void getComputedStyle(bar).transform;
+      for (const a of bar.getAnimations()) a.finish();
+      return new DOMMatrix(getComputedStyle(bar).transform).d;
+    };
+    for (const bar of bars) expect(scale(bar)).toBeCloseTo(0.55);
+    hud.showResults([{ position: 1, name: 'A', timeMs: 270_000, isPlayer: true }], undefined, { position: 1, total: 1 });
+    for (const bar of bars) expect(scale(bar)).toBe(0);
+    hud.hideResults();
+    for (const bar of bars) expect(scale(bar)).toBeCloseTo(0.55);
+  });
+
   it('연출 중에는 결과표만 남기고 주행 HUD를 걷는다', () => {
     hud.setCinema(true);
     expect(q('.hud').classList.contains('is-cinema')).toBe(true);
