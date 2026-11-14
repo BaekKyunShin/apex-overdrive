@@ -21,8 +21,14 @@ export function isStageScreen(screen: string): screen is StageScreen {
 export const STAGE = {
   /** 화면 전환 시간(초). */
   move: 0.9,
-  /** UI가 놓이는 곳: 화면 왼쪽 폭 비율, 차고 화면 아래 썸네일 띠 높이 비율. 차는 여기 들어가지 않는다. */
-  uiLeft: 0.38,
+  /**
+   * UI가 놓이는 곳(화면 폭 비율, 16:9 기준): 왼쪽 단 본문은 uiBody에서 끝나고 그 가림막은 uiScrim에서 완전히 풀린다.
+   * 차는 uiLeft 오른쪽에만 놓인다. 글만 읽는 화면(기록·설정)은 가림막이 풀리는 곳까지 조용해야 한다(노면뿐).
+   */
+  uiBody: 0.33,
+  uiLeft: 0.4,
+  uiScrim: 0.52,
+  /** 차고 화면 아래 썸네일 띠 높이 비율. 차는 여기 들어가지 않는다. */
   garageStrip: 0.22,
   /** 화면 가장자리 여백(차가 잘리지 않게). */
   edge: 0.03,
@@ -59,6 +65,11 @@ export const STAGE = {
    * 빛 웅덩이가 메뉴 글자·로고 바로 뒤에 고인다. 램프 자체의 발광(차 재질)은 시간대에 맞춰 그대로 켠다.
    */
   roadLight: 0,
+  /**
+   * 얕은 피사계 심도(render/core/focusBlur.ts): 차 상자의 가장 먼 꼭짓점 뒤 margin(m)부터 흐려지기 시작해
+   * range(m) 더 가면 완전히 흐리다. 차 전체는 늘 또렷하고, 그 너머 벽·간판·관중은 글자로 읽히지 않을 만큼 부드러워진다.
+   */
+  focus: { margin: 0.5, range: 14 },
 } as const;
 
 /** 구도 계산에 쓰는 차 치수(m). centerAhead = 차 원점(무게중심)에서 차체 가운데까지 앞쪽 거리. */
@@ -96,26 +107,29 @@ export interface StageShot {
   period: number;
   /** 숨쉬기: 달리 인 폭(차 크기 비율). 가장 물러났을 때 차가 구도 영역의 (1 − dolly)배. */
   dolly: number;
+  /** 배경 흐림 세기(0~1, 얕은 피사계 심도). 0이면 장면 전체가 또렷하다. */
+  blur: number;
 }
 
 /**
  * 화면별 구도. 카메라는 늘 차의 열린 쪽(도심 그리드에서는 왼쪽 = 트랙 가운데)에 있어 차 코가 화면 왼쪽(UI 쪽)을 향한다.
- * 앞·옆에서 보면 차 너머로 관중석이, 뒤에서 보면 출발 게이트와 도심이 깔린다.
- * UI는 왼쪽 38%와(차고는) 아래 22%에 놓이므로 차는 오른쪽에 둔다.
+ * 앞·옆에서 낮게 보면 차 너머로 관중석이(얕은 피사계 심도로 부드럽게), 뒤에서 보면 출발 게이트와 도심이 깔린다.
+ * 위에서 내려다보면 배경이 노면뿐이다: 글만 읽는 화면(기록·설정)은 이 구도로 왼쪽 단 뒤를 비운다.
+ * UI는 왼쪽(본문 33%, 가림막 52%까지)과(차고는) 아래 22%에 놓이므로 차는 오른쪽에 둔다.
  */
 export const MENU_SHOTS: Record<StageScreen, StageShot> = {
   // 낮은 앞 3/4 영웅 숏, 긴 렌즈. 차는 오른쪽 2/3 지점, 로고가 놓일 왼쪽 아래는 노면. 관중석 지붕 조명이 차로 모여든다.
-  title: { azimuth: 30, height: 0.45, fov: 28, frame: { x0: 0.39, y0: 0.36, x1: 0.97, y1: 0.78 }, sway: 2.5, period: 28, dolly: 0.05 },
+  title: { azimuth: 30, height: 0.45, fov: 28, frame: { x0: 0.4, y0: 0.36, x1: 0.97, y1: 0.78 }, sway: 2.5, period: 28, dolly: 0.05, blur: 1 },
   // 타이틀에서 옆으로 더 돌아간 3/4. 오른쪽 아래 "다음 레이스" 카드 위로 차를 올린다.
-  main: { azimuth: 50, height: 0.62, fov: 30, frame: { x0: 0.4, y0: 0.22, x1: 0.97, y1: 0.62 }, sway: 2.5, period: 30, dolly: 0.04 },
+  main: { azimuth: 50, height: 0.62, fov: 30, frame: { x0: 0.4, y0: 0.22, x1: 0.97, y1: 0.62 }, sway: 2.5, period: 30, dolly: 0.04, blur: 1 },
   // 차 전체가 보이는 옆 3/4. 아래 썸네일 띠 위.
-  garage: { azimuth: 64, height: 1.15, fov: 30, frame: { x0: 0.4, y0: 0.2, x1: 0.97, y1: 0.72 }, sway: 3, period: 32, dolly: 0.03 },
-  // 차 뒤 높은 곳에서 메인 직선·출발 게이트·도심·하늘을 넓게(시간대·날씨가 잘 읽힌다). 차는 오른쪽 아래.
-  setup: { azimuth: 168, height: 3.8, fov: 50, frame: { x0: 0.64, y0: 0.73, x1: 0.88, y1: 0.96 }, sway: 1.2, period: 34, dolly: 0.04 },
-  // 낮은 뒤 3/4: 차 꽁무니 너머로 출발 게이트. 표가 넓게 놓일 수 있어 차는 조금 작게 오른쪽으로.
-  records: { azimuth: 156, height: 0.7, fov: 30, frame: { x0: 0.5, y0: 0.34, x1: 0.93, y1: 0.78 }, sway: 2, period: 30, dolly: 0.04 },
-  // 낮은 옆모습, 조금 작게.
-  settings: { azimuth: 100, height: 0.4, fov: 27, frame: { x0: 0.5, y0: 0.4, x1: 0.96, y1: 0.72 }, sway: 2, period: 36, dolly: 0.04 },
+  garage: { azimuth: 64, height: 1.15, fov: 30, frame: { x0: 0.4, y0: 0.2, x1: 0.97, y1: 0.72 }, sway: 3, period: 32, dolly: 0.03, blur: 1 },
+  // 차 뒤 높은 곳에서 메인 직선·출발 게이트·도심·하늘을 넓게(시간대·날씨가 잘 읽힌다). 차는 오른쪽 아래. 장면이 주인공이라 흐리지 않는다.
+  setup: { azimuth: 168, height: 3.8, fov: 50, frame: { x0: 0.64, y0: 0.73, x1: 0.88, y1: 0.96 }, sway: 1.2, period: 34, dolly: 0.04, blur: 0 },
+  // 앞 3/4을 높은 데서 내려다본다: 표 뒤는 노면뿐(게이트 전광판·앞쪽 그리드·관중석이 화면에 들지 않는다). 차는 가림막 밖 오른쪽.
+  records: { azimuth: 40, height: 7.5, fov: 36, frame: { x0: 0.54, y0: 0.16, x1: 0.95, y1: 0.64 }, sway: 2, period: 30, dolly: 0.04, blur: 1 },
+  // 옆 3/4을 조금 낮은 데서 내려다본다: 값 칸 뒤는 노면뿐. 더 뒤로 돌면 같은 줄 앞차가 화면 왼쪽 끝에 걸린다.
+  settings: { azimuth: 70, height: 6.5, fov: 36, frame: { x0: 0.53, y0: 0.18, x1: 0.96, y1: 0.6 }, sway: 2, period: 36, dolly: 0.04, blur: 1 },
 };
 
 /** 카메라가 설 수 있는 쪽(1 = 차 왼쪽, −1 = 오른쪽)과 그쪽으로 나갈 수 있는 거리(m). */
@@ -160,10 +174,12 @@ export interface StagePose {
   tilt: number;
   /** 세로 화각(도). */
   fov: number;
+  /** 배경 흐림 세기(0~1). */
+  blur: number;
 }
 
 export function newStagePose(): StagePose {
-  return { azimuth: 0, radius: 12, height: 1, pan: 0, tilt: 0, fov: 30 };
+  return { azimuth: 0, radius: 12, height: 1, pan: 0, tilt: 0, fov: 30, blur: 0 };
 }
 
 function copyPose(out: StagePose, p: StagePose): StagePose {
@@ -173,6 +189,7 @@ function copyPose(out: StagePose, p: StagePose): StagePose {
   out.pan = p.pan;
   out.tilt = p.tilt;
   out.fov = p.fov;
+  out.blur = p.blur;
   return out;
 }
 
@@ -224,6 +241,37 @@ function projectBox(azimuth: number, radius: number, height: number, pan: number
 /** 이 자세에서 차 상자(여유 포함)가 화면에 차지하는 사각형. */
 export function screenBox(pose: StagePose, car: StageCar, aspect: number, out: ScreenRect = { x0: 0, y0: 0, x1: 0, y1: 0 }): ScreenRect {
   return projectBox(pose.azimuth, pose.radius, pose.height, pose.pan, pose.tilt, Math.tan((pose.fov * DEG) / 2), aspect, car, out);
+}
+
+/** 차 상자 가운데 기준 점 (앞 ahead, 왼쪽 left, 노면 위 up)의 카메라 축 거리(m): 시선 방향으로 잰 깊이. */
+export function stageDepth(pose: StagePose, car: StageCar, ahead: number, left: number, up: number): number {
+  const ea = Math.cos(pose.azimuth) * pose.radius;
+  const el = Math.sin(pose.azimuth) * pose.radius;
+  const psi = Math.atan2(-el, -ea) + pose.pan;
+  const theta = Math.atan2(car.height / 2 - pose.height, pose.radius) + pose.tilt;
+  const ct = Math.cos(theta);
+  return (ahead - ea) * ct * Math.cos(psi) + (left - el) * ct * Math.sin(psi) + (up - pose.height) * Math.sin(theta);
+}
+
+/** 배경 흐림(얕은 피사계 심도) 설정: 카메라 축 거리 start(m)까지 또렷하고 그 뒤 range(m)에 걸쳐 흐려진다. */
+export interface StageFocus {
+  start: number;
+  range: number;
+  /** 세기(0~1). 0이면 흐리지 않는다. */
+  strength: number;
+}
+
+/** 이 자세의 초점: 차 상자(여유 포함)의 가장 먼 꼭짓점 바로 뒤부터 흐려진다 → 어느 차·구도에서도 차 전체가 또렷하다. */
+export function stageFocus(pose: StagePose, car: StageCar, out: StageFocus = { start: 0, range: 0, strength: 0 }): StageFocus {
+  const ha = car.length / 2 + STAGE.pad.ahead;
+  const hl = car.width / 2 + STAGE.pad.side;
+  const top = car.height + STAGE.pad.up;
+  let far = 0;
+  for (let k = 0; k < 8; k++) far = Math.max(far, stageDepth(pose, car, k & 1 ? ha : -ha, k & 2 ? hl : -hl, k & 4 ? top : 0));
+  out.start = far + STAGE.focus.margin;
+  out.range = STAGE.focus.range;
+  out.strength = pose.blur;
+  return out;
 }
 
 /** 지평선의 화면 세로 위치(0 = 맨 위). 이 값이 곧 하늘이 차지할 수 있는 화면 비율이다. */
@@ -299,6 +347,7 @@ export function solveShot(shot: StageShot, car: StageCar, aspect: number, room: 
     tanV = next;
   }
   out.fov = (2 * Math.atan(tanV)) / DEG;
+  out.blur = shot.blur;
   return out;
 }
 
@@ -316,6 +365,7 @@ function mixPose(a: StagePose, b: StagePose, e: number, out: StagePose): StagePo
   out.pan = lerp(a.pan, b.pan, e);
   out.tilt = lerp(a.tilt, b.tilt, e);
   out.fov = lerp(a.fov, b.fov, e);
+  out.blur = lerp(a.blur, b.blur, e);
   return out;
 }
 

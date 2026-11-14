@@ -1,9 +1,10 @@
 import { N8AOPostPass } from 'n8ao';
 import { BlendFunction, BloomEffect, EffectComposer, EffectPass, RenderPass } from 'postprocessing';
-import { HalfFloatType, NoToneMapping, PCFShadowMap, SRGBColorSpace, WebGLRenderer, type Camera, type PerspectiveCamera, type Scene } from 'three';
+import { HalfFloatType, NoToneMapping, PCFShadowMap, SRGBColorSpace, WebGLRenderer, type Camera, type PerspectiveCamera, type Scene, type WebGLRenderTarget } from 'three';
 import type { AutoExposureSettings } from './autoExposure';
 import { AutoExposurePass } from './autoExposurePass';
 import { FinishEffect, type ToneMode } from './finishEffect';
+import { FocusBlur } from './focusBlur';
 import type { MotionBlur } from './motionBlur';
 import { renderLadder, type QualitySettings, type RenderRung } from './quality';
 import { SpeedEffect } from './speedEffect';
@@ -42,14 +43,30 @@ export interface PipelineOptions {
   toneMode?: ToneMode;
   /** 젖은 노면 화면 공간 반사(ssr.ts). 기본: 품질 낮음이 아니면 켠다(마른 날은 패스가 스스로 쉰다). */
   reflections?: boolean;
+  /** 메뉴 배경 얕은 피사계 심도(focusBlur.ts). 기본: 품질 낮음이 아니면 넣는다(setFocus로 켜기 전에는 꺼져 있다). */
+  focus?: boolean;
   /** 픽셀 읽기(테스트·스크린샷)용. */
   preserveDrawingBuffer?: boolean;
+}
+
+/**
+ * 마지막 효과 패스(속도·블룸·마무리). 메뉴 배경 피사계 심도가 켜져 있으면 장면 버퍼 대신 그 결과를 입력으로 읽는다:
+ * 피사계 심도 패스가 합성기의 MSAA 버퍼에 전체 화면을 한 번 더 쓰지 않아도 된다.
+ */
+class FinalPass extends EffectPass {
+  focus?: FocusBlur;
+
+  override render(renderer: WebGLRenderer, inputBuffer: WebGLRenderTarget, outputBuffer: WebGLRenderTarget, deltaTime?: number, stencilTest?: boolean): void {
+    const f = this.focus;
+    super.render(renderer, f?.enabled ? f.output : inputBuffer, outputBuffer, deltaTime, stencilTest);
+  }
 }
 
 /**
  * 렌더러 + 후처리 합성기. 효과 목록은 만들 때 고정하고 세기만 바꾼다(셰이더 재컴파일 방지).
  * 순서: 장면(HDR, MSAA) → AO → 눈 적응(측광·적응, 화면은 읽기만) → [속도 블러(+카메라 모션 블러) → 블룸 → 마무리(노출·톤매핑·색 보정)] 한 패스.
  * 전체 화면 패스를 하나 더 두면 MSAA 버퍼 쓰기·해상이 늘어 비싸므로 모션 블러도 효과 패스 안에서 모은다.
+ * 메뉴 배경 피사계 심도 패스만 따로인데, 메뉴에서만 켜고 레이스에서는 합성기가 건너뛴다(패스 목록은 그대로, 셰이더 재컴파일 없음).
  */
 export class RenderPipeline {
   readonly renderer: WebGLRenderer;
@@ -65,6 +82,8 @@ export class RenderPipeline {
   readonly reflections?: RoadReflections;
   /** 눈 적응(GPU 자동 노출, 실수형 렌더 타깃을 못 쓰면 없음). setExposure에 설정을 주면 켜진다. */
   readonly autoExposure?: AutoExposurePass;
+  /** 메뉴 배경 얕은 피사계 심도(품질 낮음에서는 없음). setFocus로 세기를 주면 켜지고 0이면 꺼진다. */
+  readonly focus?: FocusBlur;
   private baseExposure = 1;
   /** 블룸 문턱(기본 노출을 곱한 화면 기준 밝기). */
   private bloomThreshold = 1.4;
@@ -149,7 +168,30 @@ export class RenderPipeline {
       this.composer.addPass(ae);
       this.autoExposure = ae;
     }
-    this.composer.addPass(new EffectPass(camera, ...effects));
+    // 메뉴 배경 얕은 피사계 심도: 톤매핑 전 선형 HDR에서 흐린다. 켜기 전에는(레이스 내내) 합성기가 건너뛴다.
+    if ((opts.focus ?? quality.level !== 'low') && perspective) {
+      this.focus = new FocusBlur(camera as PerspectiveCamera);
+      this.composer.addPass(this.focus);
+    }
+    const last = new FinalPass(camera, ...effects);
+    last.focus = this.focus;
+    this.composer.addPass(last);
+  }
+
+  /**
+   * 메뉴 배경 얕은 피사계 심도: 카메라 축 거리 start(m)까지 또렷하고 그 뒤 range(m)에 걸쳐 흐려진다.
+   * strength 0이면 끈다(레이스 중 비용 0). 품질 낮음에서는 패스가 없어 무시한다.
+   */
+  setFocus(start: number, range: number, strength: number): void {
+    this.focus?.set(start, range, strength);
+  }
+
+  /** 피사계 심도를 끄고 그 버퍼 메모리도 내놓는다(메뉴에서 레이스로 넘어갈 때). */
+  clearFocus(): void {
+    const f = this.focus;
+    if (!f) return;
+    f.set(1, 1, 0);
+    f.release();
   }
 
   /**
