@@ -1,13 +1,16 @@
 import { Color, Group, Object3D, PerspectiveCamera, Scene, SpotLight, Timer, Vector3, type Mesh, type WebGLRenderer } from 'three';
 import { AudioEngine, EngineVoice, RoadVoice } from '../audio/AudioEngine';
+import { EngineLoopBank } from '../audio/engineLoops';
 import { PassBySounds, wallJoints, type PassByListener, type WhooshShape } from '../audio/passBy';
 import { DriftVoice } from '../audio/driftVoice';
 import { ExhaustEvents, ExhaustVoice, type ExhaustFrame } from '../audio/exhaustVoice';
 import { launchCue } from '../audio/launchCue';
 import { RewardVoice } from '../audio/rewardVoice';
 import { ScrapeVoice } from '../audio/scrapeVoice';
+import { REFERENCE_VOLUME } from '../audio/volume';
 import { clamp, damp, smoothstep } from '../core/math';
 import { CARS } from '../data/cars';
+import { shortName } from '../data/drivers';
 import type { MenuScreen } from '../ui/menu/Menu';
 import type { RaceInfo } from '../ui/menu/types';
 import { resolveConditions, type Conditions, type TimeOfDay, type Weather } from '../data/conditions';
@@ -19,7 +22,8 @@ import { ChaseCamera, DEFAULT_CHASE } from '../render/camera/chase';
 import { finishPose, introPose, newPose, type CamPose, type CarPose, type StartLine } from '../render/camera/cinematic';
 import { buildCar, type CarModel } from '../render/car/buildCar';
 import { lodPolicy } from '../render/car/carLod';
-import { modelFitFor, upgradeCarView } from '../render/car/carModels';
+import { modelFitFor } from '../render/car/carModels';
+import { loadModelCar } from '../render/car/modelCar';
 import { CarView, type Pose } from '../render/car/carView';
 import { DynamicResolution } from '../render/core/dynamicResolution';
 import { RenderPipeline } from '../render/core/pipeline';
@@ -48,18 +52,24 @@ import { slipstreamFactor, slipstreamFrom } from '../sim/race/slipstream';
 import { SlipstreamScore } from '../sim/race/slipstreamScore';
 import { SURFACES } from '../sim/track/surfaces';
 import { buildTrack, type Track } from '../sim/track/track';
+import type { AssistLevel } from '../sim/vehicle/assistLevels';
 import { calibrate } from '../sim/vehicle/calibrate';
-import { FULL_ASSISTS, NO_ASSISTS, emptyInput, type Assists, type CarSpec } from '../sim/vehicle/types';
+import { emptyInput, type CarSpec } from '../sim/vehicle/types';
 import { Vehicle } from '../sim/vehicle/vehicle';
 import { CinemaOverlay } from '../ui/hud/Cinema';
 import { ControlsHint } from '../ui/hud/ControlsHint';
 import { formatLapTime } from '../ui/hud/format';
 import { Hud, type HudState, type MinimapMarker, type ResultRow, type SectorColor, type StandingRow } from '../ui/hud/Hud';
+import { ModelCache, ModelSwap } from './carSwap';
 import { DebugOverlay, type ResolutionInfo } from './DebugOverlay';
+import { devKeysActive } from './devKeys';
+import { DriveAssist } from './driveAssist';
 import { FixedStepper } from './fixedStep';
 import type { LaunchParams } from './launchParams';
+import { rivalLineup, type RivalEntry } from './lineup';
 import { MenuStage, STAGE, Settled, inCameraZone, isStageScreen, openSide, stageCar, stageToWorld, type StageRoom } from './menuStage';
-import { Rivals, rivalSpecs } from './Rivals';
+import { raceInfo } from './raceInfo';
+import { Rivals } from './Rivals';
 import { ShiftKick } from './shiftKick';
 import { Showtime, cooldownPedals, hintVisible, showOptionsFor, type ShowEvent } from './showtime';
 import { comfortFromQuery, SPEED_FEEL, SpeedFeel } from './speedFeel';
@@ -90,19 +100,20 @@ export interface RaceSetup {
   laps: number;
   opponents: number;
 }
+/** 셰이더 미리 컴파일을 기다리는 상한(ms): 넘으면 그냥 끼운다(처음 그릴 때 컴파일된다). */
+const WARM_TIMEOUT_MS = 2000;
+/** 방금 보던 플레이어 차 모델을 몇 개까지 보관하는지(차고에서 둘러보다 되돌아갈 때 다시 받아 손보지 않는다). */
+const KEPT_CAR_MODELS = 3;
+/** 메뉴 배경 그리드의 차종 원본을 받을 때, 하나 받고 다음 것까지 쉬는 시간(ms): 긴 프레임이 줄줄이 붙지 않게. */
+const TEMPLATE_GAP_MS = 250;
 /** AI 상대 수와 플레이어 출발 칸(0부터, 5번째). */
 const RIVAL_COUNT = 7;
 const PLAYER_GRID = 4;
 /** 메뉴 배경의 AI 상대 수: 레이스 설정과 무관하게 늘 가득 찬 그리드(플레이어가 같은 칸에 서야 구도·배경이 같다). */
 const MENU_RIVALS = RIVAL_COUNT;
-/** 메뉴 배경에서 전조등이 노면에 떨구는 빛(레이스는 320): 낮은 카메라 바로 앞이라 세면 빛 웅덩이가 하얗게 뜬다. */
-const MENU_HEADLIGHT = 130;
 
-const ASSIST_LEVELS: { label: string; assists: Assists }[] = [
-  { label: '주행 보조: 전체', assists: FULL_ASSISTS },
-  { label: '주행 보조: 드리프트만', assists: { ...NO_ASSISTS, abs: true, drift: true } },
-  { label: '주행 보조: 없음', assists: NO_ASSISTS },
-];
+/** 주행 보조 단계를 바꿨을 때 알림 글(단계 구성은 src/sim/vehicle/assistLevels.ts, 이름은 설정 화면과 같게). */
+const ASSIST_LABEL: Record<AssistLevel, string> = { 0: '주행 보조: 전체', 1: '주행 보조: 드리프트만', 2: '주행 보조: 끔' };
 
 const TIME_KEYS: Record<string, TimeOfDay> = { Digit1: 'day', Digit2: 'sunset', Digit3: 'night' };
 const WEATHER_KEYS: Record<string, Weather> = { Digit4: 'clear', Digit5: 'rain', Digit6: 'fog', Digit7: 'snow' };
@@ -156,6 +167,11 @@ export class Game {
   private readonly slipLeadPose: SlipLead = { x: 0, y: 0, z: 0, yaw: 0, halfLength: 2.2 };
   private vehicle!: Vehicle;
   private carView!: CarView;
+  /** 플레이어 차의 화면 모델 교체(직접 만든 차 → 실사) 요청. */
+  private readonly carSwap = new ModelSwap();
+  /** 방금 보던 실사 모델 보관함과, 지금 모델의 보관 열쇠(직접 만든 차면 없음). */
+  private readonly carModels = new ModelCache(KEPT_CAR_MODELS);
+  private carModelKey?: string;
   private carIndex: number;
   private readonly keyboard = new KeyboardInput(window);
   private readonly stepper: FixedStepper;
@@ -213,6 +229,8 @@ export class Game {
   private readonly stageProbeCars: ProbeCar[] = [];
   /** 레이스 설정의 시간대·날씨 미리보기: 빠르게 넘기면 마지막 값만 적용한다. */
   private readonly preview = new Settled<{ time: TimeOfDay; weather: Weather }>(STAGE.previewDelay);
+  /** 차고에서 고른 차에 맞춰 배경의 상대 그리드를 바꾸기: 차를 죽 넘기면 멈춘 뒤 한 번만 한다. */
+  private readonly gridRefresh = new Settled<number>(STAGE.gridDelay);
   private paint?: number;
   /** 플레이어가 완주했을 때(결과표가 뜬 뒤) 한 번 부른다. */
   onRaceFinished?: (r: RaceSummary) => void;
@@ -241,9 +259,14 @@ export class Game {
   private weather: Weather;
   private conditions!: Conditions;
   private audio?: AudioEngine;
+  /** 엔진 루프(차마다 수십 ms 걸리는 합성)를 조각내어 미리 만들어 두는 곳. */
+  private readonly engineLoops = new EngineLoopBank();
   private engineVoice?: EngineVoice;
   private roadVoice?: RoadVoice;
-  private assistLevel = 0;
+  /** 주행 보조 단계: 설정에서 고른 값(개발 키 T로 넘긴 단계는 그 레이스 동안만). */
+  private readonly assist = new DriveAssist();
+  /** 설정의 소리 크기(0~1). 소리는 첫 입력 뒤에 켜지므로 그때까지 들고 있는다. */
+  private volume = REFERENCE_VOLUME;
   private cameraMode: CameraMode = 'chase';
   private shake = 0;
   /** 속도감 세기(표는 speedFeel.ts, ?comfort=0~1로 번짐·흔들림만 줄일 수 있음). */
@@ -340,7 +363,7 @@ export class Game {
     this.hud = new Hud(uiRoot);
     this.hud.setTrack({ xs: this.track.px, zs: this.track.pz }, Math.round(this.def.startS / this.track.spacing) % this.track.count);
     this.hudState.totalLaps = this.laps;
-    this.rivals = new Rivals(this.scene, this.track, this.line, lodPolicy(this.quality.level), (m) => this.prewarm(m));
+    this.rivals = new Rivals(this.scene, this.track, this.line, lodPolicy(this.quality.level), (m) => this.warm(m));
     this.debug = new DebugOverlay(uiRoot, params.debug);
     this.hint = new ControlsHint(uiRoot);
     this.cinema = new CinemaOverlay(uiRoot);
@@ -358,6 +381,11 @@ export class Game {
     this.spawnCar(CARS[this.carIndex]!);
     this.startRace();
     this.beginShow(true);
+
+    // 움직임 줄이기 설정: 메뉴 카메라가 화면 전환 때 미끄러지지 않고, 머무는 동안에도 멈춰 있는다.
+    const still = window.matchMedia('(prefers-reduced-motion: reduce)');
+    this.stage.setReducedMotion(still.matches);
+    still.addEventListener('change', (e) => this.stage.setReducedMotion(e.matches));
 
     this.timer.connect(document);
     window.addEventListener('resize', () => this.resize());
@@ -379,7 +407,12 @@ export class Game {
     if (announce) this.flash(`${TIME_LABEL[this.time]} · ${WEATHER_LABEL[this.weather]}`);
   }
 
-  private spawnCar(spec: CarSpec): void {
+  /**
+   * 플레이어 차를 바꾼다(물리는 바로, 화면 모델은 준비되는 대로).
+   * hold = 메뉴 미리보기: 지금 보이는 차를 그대로 두었다가 새 차의 실사 모델이 그릴 준비까지 끝나면 바꾼다(직접 만든 차를 거치지 않는다).
+   * 새 모델이 아직 안 끼워졌으면(지금 차가 계속 보이면) true.
+   */
+  private spawnCar(spec: CarSpec, hold = false): boolean {
     let s = this.def.startS;
     let lateral = 0;
     let speed = 0;
@@ -389,8 +422,6 @@ export class Game {
       lateral = this.vehicle.q.lateral;
       speed = this.vehicle.speed;
       yawRate = this.vehicle.yawRate;
-      this.scene.remove(this.carView.model.root);
-      this.carView.model.dispose();
     }
     this.vehicle = new Vehicle(calibrate(spec));
     this.vehicle.placeAt(this.track, s, lateral);
@@ -398,34 +429,114 @@ export class Game {
       this.vehicle.setSpeed(speed);
       this.vehicle.yawRate = yawRate;
     }
-    if (this.audio) {
-      this.engineVoice?.dispose();
-      this.engineVoice = new EngineVoice(this.audio, spec);
-    }
-    // 배기 소리는 차마다(실린더 수·터보) 다르고 새 엔진 소리 문에 붙어야 하므로 다음 프레임에 다시 만든다.
+    this.requestEngineVoice(spec);
+    // 배기 소리는 차마다(실린더 수·터보) 다르고 새 엔진 소리 문에 붙어야 하므로 엔진 소리가 선 뒤에 다시 만든다.
     this.exhaustVoice?.dispose();
     this.exhaustVoice = undefined;
-    const model = buildCar(spec, this.paint);
-    this.scene.add(model.root);
     // 새 차 셰이더 컴파일·모델 받기로 튀는 프레임은 해상도 자동 조절이 보지 않게.
     this.drs.reset();
-    this.carView = new CarView(model);
-    void upgradeCarView(this.carView, this.scene, spec, modelFitFor(spec, this.devModel), this.paint);
+    const held = this.showCarModel(spec, hold);
     this.savePrev();
     this.chase.snap(this.cameraTarget());
     this.far.snap(this.cameraTarget());
     this.flash(`${spec.brand} ${spec.model}`);
+    return held;
   }
 
-  /** 그리드에 줄 세우고 신호등부터 다시 시작한다. rivalCount = AI 상대 수(메뉴 배경은 늘 가득 찬 그리드). */
-  private startRace(rivalCount = this.rivalCount): void {
+  /**
+   * 플레이어 차의 화면 모델을 spec·지금 색에 맞춘다.
+   * - 방금 보던 차면 보관해 둔 실사 모델을 바로 끼운다(다시 받아 손보지 않는다).
+   * - 아니면 직접 만든 차로 먼저 세우고(hold면 지금 차를 그대로 두고), 실사 모델을 받아 셰이더 컴파일까지 마친 뒤 바꿔 끼운다.
+   */
+  private showCarModel(spec: CarSpec, hold: boolean): boolean {
+    const fit = modelFitFor(spec, this.devModel);
+    const paint = this.paint;
+    const key = this.carKey();
+    const kept = key ? this.carModels.take(key) : undefined;
+    if (kept) {
+      this.carSwap.cancel();
+      this.setCarModel(kept, key);
+      return false;
+    }
+    const held = hold && fit !== undefined && this.carView !== undefined;
+    if (!held) this.setCarModel(buildCar(spec, paint), undefined);
+    if (!fit) {
+      this.carSwap.cancel();
+      return false;
+    }
+    // 못 받으면 직접 만든 차로 달린다(hold 중이었다면 그때 직접 만든 차로 바꾼다).
+    let loaded = key;
+    void this.carSwap
+      .request(this.carView, this.scene, {
+        load: () =>
+          loadModelCar(spec, fit, paint).catch((e: unknown) => {
+            console.warn(`실사 모델을 못 불러와 기본 차로 달립니다: ${spec.id}`, e);
+            if (!held) throw e;
+            loaded = undefined;
+            return buildCar(spec, paint);
+          }),
+        warm: (m) => this.warm(m),
+        retire: (old) => {
+          this.retireCarModel(old, this.carModelKey);
+          this.carModelKey = loaded;
+        },
+      })
+      .then((swapped) => {
+        // 메뉴에서 기다렸다 바꾼 차: 구도를 새 차 치수에 맞춘다.
+        if (swapped && held && this.mode === 'menu') this.setStage(false);
+      });
+    return held;
+  }
+
+  /** 플레이어 차의 화면 모델을 지금 바로 바꾼다(같은 자리·같은 방향). key = 실사 모델의 보관 열쇠(직접 만든 차면 없음). */
+  private setCarModel(next: CarModel, key: string | undefined): void {
+    if (this.carView) {
+      const old = this.carView.model;
+      next.root.position.copy(old.root.position);
+      next.root.quaternion.copy(old.root.quaternion);
+      this.scene.remove(old.root);
+      this.retireCarModel(old, this.carModelKey);
+      this.carView.model = next;
+    } else this.carView = new CarView(next);
+    this.scene.add(next.root);
+    this.carModelKey = key;
+  }
+
+  /** 밀려난 플레이어 차 모델: 실사 모델은 잠깐 보관하고(되돌아올 때 바로 쓴다), 직접 만든 차는 버린다. */
+  private retireCarModel(model: CarModel, key: string | undefined): void {
+    if (key) this.carModels.put(key, model);
+    else model.dispose();
+  }
+
+  /**
+   * 엔진 소리를 그 차 것으로 (다시) 만든다. 루프 합성(수십 ms)은 조각내어 뒤에서 하고, 다 되면 소리를 붙인다.
+   * 소리가 아직 안 켜졌어도(첫 입력 전) 루프는 미리 만들어 둔다.
+   */
+  private requestEngineVoice(spec: CarSpec): void {
+    this.engineVoice?.dispose();
+    this.engineVoice = undefined;
+    void this.engineLoops.prepare(spec.engine).then((loops) => {
+      const audio = this.audio;
+      // 그 사이 차가 또 바뀌었으면 그 차의 요청이 따로 와 있다.
+      if (!audio || this.engineVoice || CARS[this.carIndex] !== spec) return;
+      this.engineVoice = new EngineVoice(audio, spec, loops);
+    });
+  }
+
+  /**
+   * 그리드에 줄 세우고 신호등부터 다시 시작한다. rivalCount = AI 상대 수(메뉴 배경은 늘 가득 찬 그리드).
+   * lineup = 상대 그리드(기본: 지금 플레이어 차에 맞춘 것). 서 있던 차와 같은 차종·같은 색이면 화면 모델을 다시 쓴다.
+   */
+  private startRace(rivalCount = this.rivalCount, lineup: readonly RivalEntry[] = rivalLineup(CARS[this.carIndex]!, rivalCount, this.raceSeed)): void {
     const total = 1 + rivalCount;
     const slots = gridSlots(total, this.def.startS, this.track.length);
     const mine = Math.min(PLAYER_GRID, total - 1);
     const v = this.vehicle;
     v.placeAt(this.track, slots[mine]!.s, slots[mine]!.lateral);
     v.nitro = 1;
-    this.rivals.spawn(rivalSpecs(CARS[this.carIndex]!, rivalCount, this.raceSeed), slots.filter((_, i) => i !== mine), this.raceSeed, this.conditions.grip, this.devModel);
+    // 주행 보조는 설정값으로(직전 레이스에서 개발 키로 넘긴 단계는 버린다).
+    this.assist.begin();
+    this.rivals.spawn(lineup, slots.filter((_, i) => i !== mine), this.raceSeed, this.conditions.grip, this.devModel);
     this.allVehicles.length = 0;
     this.allVehicles.push(v, ...this.rivals.list.map((r) => r.vehicle));
     this.probeCars = this.rivals.list.map((r) => ({
@@ -464,10 +575,14 @@ export class Game {
     const lapLen = this.track.length * this.laps;
     const rows: ResultRow[] = session.standings().map((r) => {
       const e = session.entrants.find((x) => x.id === r.id)!;
-      const spec = r.id === 'player' ? CARS[this.carIndex]! : this.rivals.list.find((x) => x.id === r.id)!.spec;
+      // 상대 차는 드라이버(짧은 이름·약칭)와 팀 색을 같이 싣는다. 내 줄은 차 이름만.
+      const rival = this.rivals.list.find((x) => x.id === r.id);
+      const spec = rival?.spec ?? CARS[this.carIndex]!;
       let timeMs = e.finishedAtMs;
       if (timeMs === undefined && e.progress.distance > 0) timeMs = t + ((lapLen - e.progress.distance) / Math.max(1, e.progress.distance / (t / 1000))) * 1000;
-      return { position: r.position, name: `${spec.brand} ${spec.model}`, timeMs, bestLapMs: e.progress.bestLapMs, isPlayer: e.isPlayer };
+      const row: ResultRow = { position: r.position, name: `${spec.brand} ${spec.model}`, timeMs, bestLapMs: e.progress.bestLapMs, isPlayer: e.isPlayer };
+      if (rival) Object.assign(row, { driver: shortName(rival.driver), tag: rival.driver.tag, color: rival.color });
+      return row;
     });
     rows.sort((a, b) => (a.timeMs ?? Infinity) - (b.timeMs ?? Infinity));
     rows.forEach((r, i) => (r.position = i + 1));
@@ -475,7 +590,7 @@ export class Game {
     this.cinema.hideFinish();
     // 결과표만 남기고 주행 HUD는 걷는다(연출을 끈 시험 모드에서도 같은 화면).
     this.hud.setCinema(true);
-    this.hud.showResults(rows, 'RACE RESULT', {
+    this.hud.showResults(rows, '레이스 결과', {
       position: me.position,
       total: rows.length,
       subtitle: `${this.def.name.ko} · ${this.laps}랩 · ${TIME_LABEL[this.time]} · ${WEATHER_LABEL[this.weather]}`,
@@ -731,17 +846,24 @@ export class Game {
     if (kb.wasPressed('camera')) {
       this.cameraMode = this.cameraMode === 'chase' ? 'far' : this.cameraMode === 'far' ? 'hood' : 'chase';
     }
+    // 개발 키([ ] 차 변경 · T 주행 보조): 개발 서버에서 달리는 중에만(devKeys.ts).
+    if (!this.devKeys) return;
     const delta = (kb.wasPressed('devCarNext') ? 1 : 0) - (kb.wasPressed('devCarPrev') ? 1 : 0);
     if (delta !== 0) {
       this.carIndex = (this.carIndex + delta + CARS.length) % CARS.length;
       this.spawnCar(CARS[this.carIndex]!);
     }
     if (kb.wasPressed('devAssist')) {
-      this.assistLevel = (this.assistLevel + 1) % ASSIST_LEVELS.length;
-      this.flash(ASSIST_LEVELS[this.assistLevel]!.label);
+      this.flash(ASSIST_LABEL[this.assist.cycle()]);
     }
   }
 
+  /** 개발 키를 지금 받는지: 개발 서버에서, 달리는 중(카운트다운·경주)에만. 일시정지·메뉴·결승 뒤에는 무시한다. */
+  private get devKeys(): boolean {
+    return devKeysActive({ dev: import.meta.env.DEV, mode: this.mode, paused: this.paused, phase: this.show.phase });
+  }
+
+  /** 개발 키 1~3 시간대 · 4~7 날씨. */
   private onConditionKey(code: string): void {
     const t = TIME_KEYS[code];
     const w = WEATHER_KEYS[code];
@@ -757,9 +879,25 @@ export class Game {
       this.audio.resume();
       return;
     }
-    this.audio = new AudioEngine();
-    this.roadVoice = new RoadVoice(this.audio);
-    this.engineVoice = new EngineVoice(this.audio, CARS[this.carIndex]!);
+    // 입력 처리 안에서는 오디오 컨텍스트만 연다(여기서 열어야 소리가 풀리고, 여는 데 걸리는 시간은 나눌 수 없다).
+    const audio = new AudioEngine(undefined, this.volume);
+    this.audio = audio;
+    // 나머지(노면·바람 소리 그래프, 엔진 소리)는 입력 처리가 끝난 뒤에 만든다. 엔진 루프는 미리 조각내어 만들어 둔 것을 쓴다.
+    setTimeout(() => {
+      this.roadVoice = new RoadVoice(audio);
+      this.requestEngineVoice(CARS[this.carIndex]!);
+    }, 0);
+  }
+
+  /** 설정의 소리 크기(0~1)를 바로 적용한다. 0이면 무음. */
+  setVolume(volume: number): void {
+    this.volume = volume;
+    this.audio?.setVolume(volume);
+  }
+
+  /** 설정의 주행 보조 단계를 적용한다(레이스를 시작·다시 시작할 때마다 이 값으로 돌아간다). */
+  setAssistLevel(level: AssistLevel): void {
+    this.assist.set(level);
   }
 
   /** 메뉴 화면 뒤 배경으로: 레이스를 멈추고 HUD를 숨기고, 출발 그리드에 선 차를 화면별 구도로 비춘다. */
@@ -772,6 +910,7 @@ export class Game {
     this.cinema.clear();
     this.hint.setVisible(false);
     this.preview.cancel();
+    this.gridRefresh.cancel();
     // 직전 레이스가 어디서 끝났든(상대가 몇 대였든) 가득 찬 출발 그리드로 되돌린다.
     if (this.session.phase !== 'countdown' || this.rivals.list.length !== MENU_RIVALS) this.startRace(MENU_RIVALS);
     this.setStage(true);
@@ -782,11 +921,35 @@ export class Game {
     const i = CARS.findIndex((c) => c.id === carId);
     if (i < 0) return;
     if (i === this.carIndex && paint === this.paint) return;
+    const sameCar = i === this.carIndex;
     this.carIndex = i;
     this.paint = paint;
-    this.spawnCar(CARS[i]!);
-    this.startRace(MENU_RIVALS);
-    this.setStage(false);
+    // 지금 차를 보여 주다가 새 차가 그릴 준비까지 끝나면 바꾼다(그때 구도도 새 치수에 맞춘다).
+    const held = this.spawnCar(CARS[i]!, true);
+    // 상대 그리드는 서 있는 그대로 두고(화면 모델을 다시 쓴다) 플레이어 차만 제자리에 세운다.
+    // 차를 넘길 때마다 일곱 대를 새로 만들지 않고, 고르기가 멈춘 뒤 한 번만 그 차에 맞춘다(menuFrame → refreshGrid).
+    this.startRace(MENU_RIVALS, this.rivals.lineup);
+    if (!sameCar) this.gridRefresh.push(i);
+    if (!held) this.setStage(false);
+  }
+
+  /**
+   * 메뉴 배경의 상대 그리드를 지금 고른 차에 맞춘다(같은 등급의 다른 차들).
+   * 필요한 차종 원본을 먼저 받아 두고 한 번에 바꾼다 → 출발할 때는 서 있는 차를 그대로 쓴다.
+   */
+  private async refreshGrid(): Promise<void> {
+    const car = this.carIndex;
+    const lineup = rivalLineup(CARS[car]!, MENU_RIVALS, this.raceSeed);
+    // 받는 사이 다른 차를 골랐거나 메뉴를 떠났으면 그만둔다(그쪽에서 그리드를 다시 세운다).
+    const wanted = (): boolean => this.mode === 'menu' && car === this.carIndex && !this.gridRefresh.pending;
+    const ready = await this.rivals.prepare(lineup, this.devModel, () => new Promise((next) => setTimeout(() => next(wanted()), TEMPLATE_GAP_MS)));
+    if (ready && wanted()) this.startRace(MENU_RIVALS, lineup);
+  }
+
+  /** 지금 고른 차·색의 실사 모델 보관 열쇠(실사 모델이 없는 차면 없음). */
+  private carKey(): string | undefined {
+    const spec = CARS[this.carIndex]!;
+    return modelFitFor(spec, this.devModel) ? `${spec.id}|${this.paint ?? 'stock'}` : undefined;
   }
 
   /**
@@ -808,12 +971,14 @@ export class Game {
   /** 메뉴 화면이 바뀌었다: 배경 카메라 구도를 그 화면에 맞춘다(일시정지·결과는 레이스 장면 위라 해당 없음). */
   setMenuStage(screen: MenuScreen): void {
     this.menuStage = screen;
+    // 차고에 들어올 때 타던 차는 보관함에서 밀려나지 않게 한다: 여러 대를 둘러보다 되돌아가도 바로 나온다.
+    if (screen === 'garage') this.carModels.pin(this.carKey());
     if (isStageScreen(screen)) this.stage.setScreen(screen, this.stageFresh);
   }
 
-  /** 진행 중인 레이스 요약(일시정지 화면용). 레이스 중이 아니면 없음. */
+  /** 진행 중인 레이스 요약(일시정지 화면용): 순위·랩·이번 레이스 최고 랩. 레이스 중이 아니면 없음. */
   raceSnapshot(): RaceInfo | undefined {
-    return undefined;
+    return raceInfo({ mode: this.mode, session: this.session });
   }
 
   /** 메뉴가 지금 보여 주는 화면. */
@@ -854,6 +1019,7 @@ export class Game {
     }
     this.mode = 'race';
     this.paused = false;
+    this.gridRefresh.cancel();
     this.startRace();
     // 메뉴에서 출발: 출발 전 시네마틱부터.
     this.beginShow(true);
@@ -876,6 +1042,11 @@ export class Game {
     return this.mode === 'race' && this.session.phase !== 'finished';
   }
 
+  /** 출발 신호 뒤 달리는 중인지(멈춰 둔 것 포함): 지금 떠나면 잃을 진행이 있다. */
+  get underway(): boolean {
+    return this.mode === 'race' && this.session.phase === 'racing';
+  }
+
   setPaused(p: boolean): void {
     this.paused = p;
     if (p) this.audio?.suspend();
@@ -888,6 +1059,11 @@ export class Game {
   private menuFrame(dt: number): void {
     const next = this.preview.update(dt);
     if (next) this.setConditions(next.time, next.weather);
+    if (this.gridRefresh.update(dt) !== undefined) void this.refreshGrid();
+    // 차를 먼저 제자리에 놓는다: 방금 바꾼 모델은 아직 원점에 있어, 그 위치로 구도를 잡으면 한 프레임 엉뚱한 곳을 비춘다.
+    const lights = this.conditions.headlights ? 1 : 0;
+    this.carView.headlights = lights;
+    this.carView.update(this.vehicle, this.prev, 1);
     const root = this.carView.model.root;
     const cam = this.camera;
     const car = this.showCar;
@@ -902,18 +1078,15 @@ export class Game {
     cam.fov = p.fov;
     cam.updateProjectionMatrix();
     cam.updateMatrixWorld();
-    const lights = this.conditions.headlights ? 1 : 0;
-    this.carView.headlights = lights;
-    this.carView.update(this.vehicle, this.prev, 1);
     this.rivals.updateViews(1, lights, cam.position);
     this.hideStageRivals(car);
     this.env.update(dt, root.position, cam);
     this.lampLights.update(root.position.x, root.position.z, this.conditions.streetLights);
     this.precipitation.update(dt, cam, root.position.y, root.position.x, root.position.z);
-    // 전조등 불빛도 그리드의 차를 따라온다(직전 레이스가 끝난 자리에 남지 않게).
+    // 전조등 불빛도 그리드의 차를 따라온다(직전 레이스가 끝난 자리에 남지 않게). 메뉴에서는 노면 빛을 끈다(STAGE.roadLight).
     this.headRig.position.copy(root.position);
     this.headRig.quaternion.copy(root.quaternion);
-    for (const l of this.headLights) l.intensity = lights ? MENU_HEADLIGHT : 0;
+    for (const l of this.headLights) l.intensity = lights ? STAGE.roadLight : 0;
     // 레이스에서 남은 효과를 걷는다: 공중에 멈춘 연기·물보라는 흘려보내고, 바람 줄무늬·슬립스트림 터널은 끈다.
     this.fx.settle(dt);
     this.air.update(dt, cam, 0);
@@ -952,10 +1125,27 @@ export class Game {
     }
   }
 
-  /** 새로 온 차 모델의 셰이더(가려 둔 가까운 버전 포함)를 미리 컴파일한다: 처음 보일 때 멈칫하지 않게. */
-  private prewarm(model: CarModel): void {
+  /**
+   * 차 모델의 셰이더(가려 둔 가까운 버전 포함)를 뒤에서 미리 컴파일한다: 장면에 끼우거나 처음 보일 때 멈칫하지 않게.
+   * 실제로 그리는 곳(합성기 입력 버퍼: 선형 HDR)을 묶고 컴파일해야 한다 — 셰이더는 출력 색 공간별로 따로라,
+   * 화면 버퍼 상태로 컴파일하면 쓰이지 않는 변형만 만들고 처음 그릴 때 다시(동기로) 컴파일한다.
+   * 다 되면(또는 너무 오래 걸리면) 끝나는 약속을 돌려준다.
+   */
+  private warm(model: CarModel): Promise<void> {
     model.setEnvironment(this.probe.ready ? this.probe.texture : null, this.scene.environmentIntensity);
-    void this.renderer.compileAsync(model.root, this.camera, this.scene).catch(() => undefined);
+    const r = this.renderer;
+    const target = r.getRenderTarget();
+    let compiled: Promise<unknown>;
+    try {
+      r.setRenderTarget(this.pipeline.composer.inputBuffer);
+      compiled = r.compileAsync(model.root, this.camera, this.scene);
+    } catch {
+      compiled = Promise.resolve();
+    } finally {
+      r.setRenderTarget(target);
+    }
+    const timeout = new Promise<void>((done) => setTimeout(done, WARM_TIMEOUT_MS));
+    return Promise.race([compiled.then(() => undefined, () => undefined), timeout]);
   }
 
   /** 차 재질에 반사맵을 준다: 프로브가 준비되면 프로브, 아니면(품질 낮음 포함) 장면 기본 반사맵. */
@@ -979,21 +1169,24 @@ export class Game {
   start(): void {
     // 개발 서버에서만: 확인 스크립트가 장면을 꾸밀 수 있게(배포 빌드에서는 빠진다).
     if (import.meta.env.DEV) (window as unknown as { __apexGame?: Game }).__apexGame = this;
+    // 개발 키(개발 서버에서만 듣는다): F4 튜닝 패널, 1~7 시간대·날씨. [ ]·T는 handleKeys에서.
     if (import.meta.env.DEV) {
       window.addEventListener('keydown', (e) => {
-        if (e.code !== 'F4') return;
+        if (e.repeat) return;
+        if (e.code !== 'F4') {
+          if (this.devKeys) this.onConditionKey(e.code);
+          return;
+        }
         e.preventDefault();
         if (this.closeTuning) {
+          // 열어 둔 패널은 언제든 닫을 수 있다.
           this.closeTuning();
           this.closeTuning = undefined;
-        } else {
+        } else if (this.devKeys) {
           void openTuningPanel({ params: () => this.vehicle.params, steering: DEFAULT_STEERING, chase: this.chaseConfig }).then((close) => (this.closeTuning = close));
         }
       });
     }
-    window.addEventListener('keydown', (e) => {
-      if (this.mode === 'race') this.onConditionKey(e.code);
-    });
     const unlock = (): void => this.enableAudio();
     window.addEventListener('keydown', unlock);
     window.addEventListener('pointerdown', unlock);
@@ -1022,7 +1215,7 @@ export class Game {
     this.handleKeys();
 
     const v = this.vehicle;
-    const env = { track: this.track, gripScale: this.conditions.grip, assists: ASSIST_LEVELS[this.assistLevel]!.assists };
+    const env = { track: this.track, gripScale: this.conditions.grip, assists: this.assist.assists };
     const { steps, alpha } = this.stepper.advance(dt);
     // 이번 프레임 가장 센 충돌(벽·차), 없으면 닿은 채 긁는 접점: 불꽃용.
     let hit: Contact | null = null;
@@ -1196,8 +1389,11 @@ export class Game {
     if (this.standingsTimer <= 0) {
       this.standingsTimer = 0.25;
       const rows: StandingRow[] = session.standings().map((r) => {
-        const spec = r.id === 'player' ? CARS[this.carIndex]! : this.rivals.list.find((x) => x.id === r.id)?.spec;
-        return { position: r.position, name: spec ? spec.model : r.id, gapMs: session.gapToLeaderMs(r.id), isPlayer: r.id === 'player' };
+        // 상대 차: 드라이버 약칭 + 팀 색 띠(같은 차종이 여러 대여도 누가 누군지 보인다). 내 줄만 차 이름.
+        const rival = this.rivals.list.find((x) => x.id === r.id);
+        const row: StandingRow = { id: r.id, position: r.position, name: (rival?.spec ?? CARS[this.carIndex]!).model, gapMs: session.gapToLeaderMs(r.id), isPlayer: r.id === 'player' };
+        if (rival) Object.assign(row, { tag: rival.driver.tag, color: rival.color });
+        return row;
       });
       this.hud.setStandings(rows, this.sectorColors);
     }
@@ -1335,7 +1531,9 @@ export class Game {
         if (draft > 0) this.addSkill('slipstream', draft);
         v.nitro = Math.min(1, v.nitro + overtakeNitro(e.slipstream));
         this.addSkill(e.slipstream ? 'slipstreamPass' : 'overtake', overtakePoints(e.slipstream));
-        this.hud.overtake(this.rivals.list[e.index]?.spec.model ?? '', e.slipstream);
+        // 앞지른 상대는 드라이버 이름으로(같은 차종이 여러 대라 차 이름으로는 누구를 제쳤는지 알 수 없다. 순위표의 약칭 = 성의 앞 세 글자).
+        const passed = this.rivals.list[e.index];
+        this.hud.overtake(passed ? shortName(passed.driver) : '', e.slipstream);
         this.juiceCount(e.slipstream ? 'slipstreamPass' : 'overtake');
       }
       this.overtakeEvents.length = 0;
@@ -1359,11 +1557,12 @@ export class Game {
   private feelAudio(ef: ExhaustFrame, scrape: number, dt: number): void {
     const a = this.audio;
     if (!a) return;
-    if (!this.exhaustVoice) {
+    // 배기 소리는 엔진 소리의 문(gate)에 붙어야 하므로 엔진 소리가 선 뒤에 만든다.
+    if (!this.exhaustVoice && this.engineVoice) {
       this.exhaustVoice = new ExhaustVoice(a, CARS[this.carIndex]!.engine);
-      this.exhaustVoice.attach(this.engineVoice?.gate);
+      this.exhaustVoice.attach(this.engineVoice.gate);
     }
-    this.exhaustVoice.update(ef, this.vehicle.rpm);
+    this.exhaustVoice?.update(ef, this.vehicle.rpm);
     this.scrapeVoice ??= new ScrapeVoice(a);
     this.scrapeVoice.update(scrape, scrape > 0);
     this.rewardVoice ??= new RewardVoice(a);

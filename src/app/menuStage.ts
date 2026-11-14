@@ -7,6 +7,7 @@ import type { CamPose, CarPose } from '../render/camera/cinematic';
  * - 좌표: 차 상자 가운데의 노면 점이 원점, 앞(ahead)·왼쪽(left)·위(up). 방위각은 차 앞 0에서 왼쪽으로 +.
  * - 화면 좌표: 왼쪽 위 (0, 0) → 오른쪽 아래 (1, 1).
  * - 화면이 바뀌면 차를 중심으로 호를 그리며 새 구도로 옮겨 가고, 머무는 동안은 몇 도 범위를 아주 느리게 오간다.
+ * - 움직임 줄이기(prefers-reduced-motion)에서는 전환도 숨쉬기도 없이 화면마다 멈춘 구도로 바로 바뀐다(MenuStage.setReducedMotion).
  */
 export type StageScreen = 'title' | 'main' | 'garage' | 'setup' | 'records' | 'settings';
 
@@ -51,6 +52,13 @@ export const STAGE = {
   zone: { near: 2, along: 14, behind: 20 },
   /** 레이스 설정의 시간대·날씨 미리보기: 마지막으로 고른 뒤 이만큼(초) 지나 적용한다. */
   previewDelay: 0.15,
+  /** 차고에서 차를 고른 뒤, 더 바꾸지 않고 이만큼(초) 지나면 배경의 상대 그리드를 그 차에 맞춰 바꾼다(차를 넘길 때마다 바꾸지 않는다). */
+  gridDelay: 0.8,
+  /**
+   * 메뉴에서 전조등이 노면에 떨구는 빛(스포트라이트 세기, 레이스는 320). 끈다: 차 코가 UI 쪽(화면 왼쪽)을 향해
+   * 빛 웅덩이가 메뉴 글자·로고 바로 뒤에 고인다. 램프 자체의 발광(차 재질)은 시간대에 맞춰 그대로 켠다.
+   */
+  roadLight: 0,
 } as const;
 
 /** 구도 계산에 쓰는 차 치수(m). centerAhead = 차 원점(무게중심)에서 차체 가운데까지 앞쪽 거리. */
@@ -392,6 +400,8 @@ export class MenuStage {
   private clock = 0;
   /** 한 번이라도 자세를 냈는지(전환을 시작할 직전 자세가 있는지). */
   private drawn = false;
+  /** 움직임 줄이기: 전환·숨쉬기·차 치수 따라가기 없이 멈춘 구도. */
+  private still = false;
 
   constructor(screen: StageScreen = 'title') {
     this.current = screen;
@@ -406,9 +416,18 @@ export class MenuStage {
     return this.t < STAGE.move;
   }
 
-  /** 화면이 바뀌었다: 지금 자세에서 새 구도로 옮겨 간다. snap이면(또는 아직 그린 적이 없으면) 곧바로 새 구도. */
+  /**
+   * 움직임 줄이기 설정을 따른다: 켜면 화면 전환은 곧바로(카메라가 미끄러지지 않는다), 머무는 동안의 숨쉬기와
+   * 차를 바꿨을 때의 따라가기도 끈다. 전환 도중에 켜면 그 자리에서 끝 구도로 간다.
+   */
+  setReducedMotion(on: boolean): void {
+    this.still = on;
+    if (on) this.snap();
+  }
+
+  /** 화면이 바뀌었다: 지금 자세에서 새 구도로 옮겨 간다. snap이면(또는 아직 그린 적이 없거나 움직임 줄이기면) 곧바로 새 구도. */
   setScreen(screen: StageScreen, snap = false): void {
-    if (snap || !this.drawn) {
+    if (snap || !this.drawn || this.still) {
       this.current = screen;
       this.snap();
       return;
@@ -423,7 +442,7 @@ export class MenuStage {
   /** 차가 바뀌었다: 구도는 그대로 두고 새 치수로 부드럽게 다시 맞춘다(snap이면 곧바로). */
   setCar(car: StageCar, snap = false): void {
     Object.assign(this.carGoal, car);
-    if (snap || !this.drawn) Object.assign(this.car, car);
+    if (snap || !this.drawn || this.still) Object.assign(this.car, car);
   }
 
   setRoom(room: StageRoom): void {
@@ -439,7 +458,8 @@ export class MenuStage {
 
   /** dt초 진행한 카메라 자세(차 상자 가운데 기준). aspect = 화면 가로/세로. */
   update(dt: number, aspect: number): StagePose {
-    this.clock += dt;
+    // 움직임 줄이기: 숨쉬기 시계를 세우지 않는다(화면에 들어온 순간의 구도 그대로).
+    if (!this.still) this.clock += dt;
     const c = this.car;
     const g = this.carGoal;
     c.length = damp(c.length, g.length, STAGE.carEase, dt);

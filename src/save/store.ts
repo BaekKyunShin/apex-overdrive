@@ -1,4 +1,5 @@
 import type { TimeOfDay, Weather } from '../app/launchParams';
+import { isAssistLevel, type AssistLevel } from '../sim/vehicle/assistLevels';
 
 export const SAVE_KEY = 'apex-overdrive:save';
 const VERSION = 1;
@@ -18,8 +19,8 @@ export interface SaveData {
   version: number;
   settings: {
     quality: QualityChoice;
-    /** 주행 보조 단계: 0 전체, 1 드리프트만, 2 끔. */
-    assists: 0 | 1 | 2;
+    /** 주행 보조 단계: 0 전체, 1 드리프트만, 2 끔(`src/sim/vehicle/assistLevels.ts`). */
+    assists: AssistLevel;
     /** 0~1 */
     volume: number;
   };
@@ -74,7 +75,7 @@ function sanitize(raw: unknown): SaveData {
   const r = raw as Partial<SaveData> & Record<string, unknown>;
   const s = (r.settings ?? {}) as Partial<SaveData['settings']>;
   d.settings.quality = pick(s.quality, QUALITIES, d.settings.quality);
-  d.settings.assists = ([0, 1, 2] as const).includes(s.assists as 0) ? (s.assists as 0 | 1 | 2) : d.settings.assists;
+  d.settings.assists = isAssistLevel(s.assists) ? s.assists : d.settings.assists;
   d.settings.volume = num(s.volume, d.settings.volume, 0, 1);
   const l = (r.last ?? {}) as Partial<SaveData['last']>;
   if (typeof l.carId === 'string') d.last.carId = l.carId;
@@ -113,6 +114,7 @@ export class SaveStore {
   persistent = true;
   private readonly storage: StorageLike | null;
   private readonly key: string;
+  private readonly listeners = new Set<(d: SaveData) => void>();
 
   constructor(storage: StorageLike | null, key = SAVE_KEY) {
     this.storage = storage;
@@ -153,6 +155,18 @@ export class SaveStore {
   update(fn: (d: SaveData) => void): void {
     fn(this.data);
     this.save();
+    for (const listener of this.listeners) listener(this.data);
+  }
+
+  /**
+   * 데이터가 바뀔 때마다(update 뒤) 부른다. 돌려주는 함수를 부르면 구독을 끊는다.
+   * 메뉴 화면은 update만 부르므로, 설정을 바꾸는 즉시 게임에 적용하려면 이것으로 듣는다(`src/app/settingsLink.ts`).
+   */
+  subscribe(listener: (d: SaveData) => void): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
   }
 
   /** 랩 기록. 그 트랙 최고 기록보다 빠르면 저장하고 true. */
