@@ -1,6 +1,6 @@
 import './settings.css';
 import { h } from '../../kit/dom';
-import { panel, segmented, type Choice } from '../../kit/parts';
+import { segmented, type Choice } from '../../kit/parts';
 import { ASSIST_CHOICES, QUALITY_CHOICES, VOLUME_CHOICES } from '../model';
 import type { ScreenRender } from '../types';
 import { backPrompt, frame } from './common';
@@ -8,16 +8,11 @@ import { QUALITY_NOTE, assistDetail, qualityDetail, volumeDetail } from './setti
 
 interface Def<T> {
   key: string;
-  /** 묶음(그래픽·주행·소리)과 그 안에서의 이름. */
-  group: string;
-  name: string;
-  /** 전체 이름(설명 머리·접근성 이름). */
+  /** 항목 이름(줄의 이름표·설명 머리·접근성 이름이 모두 이 낱말이다). */
   label: string;
   choices: readonly Choice<T>[];
   value: T;
   store(value: T): void;
-  /** 설명 머리 오른쪽에 붙는 한 줄(언제 적용되는지 등). */
-  note?: string;
   /** 설명 칸을 만들고, 값이 바뀔 때마다 부를 함수를 돌려준다. */
   view(parent: HTMLElement): (value: T) => void;
 }
@@ -59,14 +54,14 @@ interface Row {
   el: HTMLElement;
   view: HTMLElement;
   label: string;
-  note: string;
   options: readonly HTMLButtonElement[];
   /** index번째 선택지를 설명 칸에 풀어 쓴다. 돌려주는 값은 그 선택지의 이름. */
   describe(index: number): string;
 }
 
 /**
- * 설정: 왼쪽 단의 한 장(패널). 위는 항목 줄(묶음 · 이름 · 값), 아래는 포커스한 값의 설명이 늘 같은 자리에 나온다.
+ * 설정: 왼쪽 단 — 가림막 위 맨 글자 + 헤어라인(차고·레이스 설정과 같은 그릇). 위는 항목 줄(이름 · 값), 아래는 포커스한 값의
+ * 설명이 늘 같은 자리에 나온다. 덩어리는 조작 안내 줄 바로 위에 붙는다.
  * 값은 ←→로 바로 바뀌고 저장된다. 화면을 다시 그리지 않고 설명 칸의 글자만 바꾼다.
  */
 export const settings: ScreenRender = (ctx, root) => {
@@ -75,21 +70,20 @@ export const settings: ScreenRender = (ctx, root) => {
   const body = frame(root, '설정');
   body.classList.add('mn-settings');
 
-  const sheet = panel(body, 'mn-set__sheet k-enter');
+  const sheet = h('div', 'mn-set__sheet k-enter', body);
   sheet.dataset.plateHost = '';
   const list = h('div', 'mn-set__list', sheet);
   const detail = h('div', 'mn-set__detail k-enter', sheet);
   const head = h('div', 'mn-set__dhead', detail);
   const headLabel = h('span', 'k-label', head);
   const headValue = h('strong', 'mn-set__dvalue', head);
-  const headNote = h('span', 'mn-set__dnote', head);
   const views = h('div', 'mn-set__views', detail);
 
   const rows: Row[] = [];
   const add = <T>(def: Def<T>): void => {
     const el = h('div', 'mn-set__row k-enter', list);
-    h('span', 'mn-set__group', el, def.group);
-    h('span', 'mn-set__name', el, def.name);
+    // 이름은 조작부(radiogroup)의 aria-label이 준다. 보이는 이름표는 읽어 주지 않는다.
+    h('span', 'mn-set__name', el, def.label).setAttribute('aria-hidden', 'true');
     const view = h('div', 'mn-set__view', views);
     view.id = `mn-set-${def.key}`;
     const update = def.view(view);
@@ -101,7 +95,6 @@ export const settings: ScreenRender = (ctx, root) => {
       el,
       view,
       label: def.label,
-      note: def.note ?? '',
       options: pick.options,
       describe(index) {
         const choice = def.choices[index] ?? def.choices[0]!;
@@ -113,15 +106,14 @@ export const settings: ScreenRender = (ctx, root) => {
 
   add({
     key: 'quality',
-    group: '그래픽',
-    name: '품질',
     label: '그래픽 품질',
     choices: QUALITY_CHOICES,
     value: s.quality,
     store: (v) => save.update((d) => (d.settings.quality = v)),
-    note: QUALITY_NOTE,
     view(parent) {
       const summary = h('p', 'mn-set__summary', parent);
+      // 언제 적용되는지는 설명 문장 바로 아래 줄에 둔다(값 이름 옆에 띄우지 않는다).
+      h('p', 'mn-set__dnote', parent, QUALITY_NOTE);
       // 그 단계의 실제 수치 네 줄.
       const first = qualityDetail(s.quality, window.devicePixelRatio).lines;
       const lines = detailTable(parent, first.map((l) => l.name), { mark: false, numeric: true });
@@ -136,8 +128,6 @@ export const settings: ScreenRender = (ctx, root) => {
 
   add({
     key: 'assists',
-    group: '주행',
-    name: '주행 보조',
     label: '주행 보조',
     choices: ASSIST_CHOICES,
     value: s.assists,
@@ -158,8 +148,6 @@ export const settings: ScreenRender = (ctx, root) => {
 
   add({
     key: 'volume',
-    group: '소리',
-    name: '크기',
     label: '소리 크기',
     choices: VOLUME_CHOICES,
     value: s.volume,
@@ -185,7 +173,6 @@ export const settings: ScreenRender = (ctx, root) => {
   const show = (row: Row, index: number): void => {
     headLabel.textContent = row.label;
     headValue.textContent = row.describe(index);
-    headNote.textContent = row.note;
     for (const r of rows) {
       r.el.classList.toggle('is-active', r === row);
       r.view.classList.toggle('is-on', r === row);

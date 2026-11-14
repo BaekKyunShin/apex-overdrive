@@ -124,14 +124,15 @@ describe('레이스 설정 — E2E가 기대는 것', () => {
 describe('레이스 설정 — 트랙 카드', () => {
   it('지도 + 한/영 이름 + 길이·코너·고저차', () => {
     open();
-    expect(text('.mn-setup__trackname')).toBe('네오 시티 서킷');
-    expect(text('.mn-setup__tracken')).toBe('Neo City Circuit');
-    expect(q('.mn-setup__map').getAttribute('aria-label')).toBe('네오 시티 서킷 지도');
-    expect(q('.mn-setup__road').getAttribute('d')).toMatch(/^M[\d. ]+L.+Z$/);
+    // 트랙 머리는 킷 부품(메인·기록과 같은 모양)이다.
+    expect(text('.mn-setup__track .k-track__name')).toBe('네오 시티 서킷');
+    expect(text('.mn-setup__track .k-track__sub')).toBe('Neo City Circuit');
+    expect(q('.mn-setup__track .k-track__map').getAttribute('aria-label')).toBe('네오 시티 서킷 지도');
+    expect(q('.mn-setup__track .k-track__road').getAttribute('d')).toMatch(/^M[\d. ]+L.+Z$/);
     expect(all('.mn-setup__facts .k-cell__k').map((e) => e.textContent)).toEqual(['길이', '코너', '고저차']);
-    expect(all('.mn-setup__facts .k-cell__v').map((e) => e.textContent)).toEqual(['3.29 km', '10', '6 m']);
+    expect(all('.mn-setup__facts .k-cell__v').map((e) => e.textContent)).toEqual(['3.3 km', '10', '6 m']);
     // 코너 정점은 코너 수만큼.
-    expect(all('.mn-setup__apex')).toHaveLength(10);
+    expect(all('.mn-setup__track .k-track__apex')).toHaveLength(10);
   });
 
   it('트랙이 하나면 고르는 줄이 없다(카드만)', () => {
@@ -150,7 +151,7 @@ describe('레이스 설정 — 트랙 카드', () => {
     expect(tiles[0]!.getAttribute('aria-checked')).toBe('true');
     expect(text('.mn-setup__best-v')).toBe('아직 없음');
     const head = q('.mn-head');
-    const road = q('.mn-setup__road');
+    const road = q('.k-track__road');
 
     // 출발에서 아래로 돌면 맨 위 줄(트랙)의 지금 값, 오른쪽으로 옮기면 바로 바뀐다.
     focus.move('down');
@@ -158,22 +159,22 @@ describe('레이스 설정 — 트랙 카드', () => {
     focus.move('right');
     expect(focus.current).toBe(tiles[1]);
     expect(save.data.last.trackId).toBe('coast');
-    expect(text('.mn-setup__trackname')).toBe('해안 순환로');
-    expect(text('.mn-setup__tracken')).toBe('Coast Loop');
-    expect(all('.mn-setup__facts .k-cell__v')[0]!.textContent).toMatch(/^2\.\d\d km$/);
+    expect(text('.k-track__name')).toBe('해안 순환로');
+    expect(text('.k-track__sub')).toBe('Coast Loop');
+    expect(all('.mn-setup__facts .k-cell__v')[0]!.textContent).toMatch(/^2\.\d km$/);
     expect(text('.mn-setup__best-v')).toBe('1:11.234');
     expect(text('.mn-setup__best-k')).toBe('최고 랩 · 낮 · 맑음');
     expect(text('.mn-setup__best-m')).toBe('RX-7 Spirit R');
     expect(q('.mn-setup__aside-v').textContent).toMatch(/^8\.\d km$/);
     // 지도는 새로 그리고(그려지는 연출이 다시 돈다) 나머지 화면은 그대로다.
-    expect(q('.mn-setup__road')).not.toBe(road);
+    expect(q('.k-track__road')).not.toBe(road);
     expect(q('.mn-head')).toBe(head);
     expect(view.querySelectorAll('.k-plate.is-on')).toHaveLength(1);
   });
 
   it('저장된 트랙이 고를 수 없는 것이면 첫 트랙을 보여 준다', () => {
     mount([CITY_CIRCUIT, COAST], (d) => (d.last.trackId = 'proving'));
-    expect(text('.mn-setup__trackname')).toBe('네오 시티 서킷');
+    expect(text('.k-track__name')).toBe('네오 시티 서킷');
   });
 
   it('트랙이 여섯이어도 고르는 줄이 단 밖으로 나가지 않는다', () => {
@@ -261,7 +262,7 @@ describe('레이스 설정 — 차 · 최고 랩', () => {
 
   it('색을 골랐으면 색 이름과 견본을 붙인다(썸네일은 원래 색이라)', () => {
     open((d) => (d.last.paint = PAINTS[1]!.color));
-    expect(text('.mn-setup__paint')).toBe('Guards Red');
+    expect(text('.mn-setup__paint')).toBe('레드');
     expect(q('.mn-setup__paintdot').style.getPropertyValue('--c')).toBe('#b5121b');
   });
 

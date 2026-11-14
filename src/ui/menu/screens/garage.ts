@@ -2,15 +2,15 @@ import './garage.css';
 import { CARS } from '../../../data/cars';
 import { h } from '../../kit/dom';
 import { cells, statBar, swatch } from '../../kit/parts';
-import { keycap, type Prompt } from '../../kit/promptBar';
+import type { Prompt } from '../../kit/promptBar';
 import { CLASS_LABEL, PAINTS, paintCss, statRows } from '../model';
 import type { ScreenRender } from '../types';
 import { backPrompt, frame, isSelectKey } from './common';
 import { type GarageFlow, type NameFit, browse, carStatus, decide, fitName, isBrowsing, jumpClass, previewDelay, primaryAction, specCells } from './garageModel';
 import { carStrip } from './garageStrip';
 
-/** 둘러보는 동안 색 이름 자리에 뜨는 안내. */
-const PAINT_LOCKED = '이 차로 바꾸면 고를 수 있다';
+/** 둘러보는 동안 색 이름 자리에 뜨는 안내(한 줄 힌트는 명사형). */
+const PAINT_LOCKED = '이 차로 바꾼 뒤 선택';
 
 /** 모델명이 쓸 수 있는 폭(왼쪽 단 폭에 대한 비율). */
 const FIT_MARGIN = 0.985;
@@ -31,9 +31,9 @@ function swapIn(el: HTMLElement): void {
  * 차고: 왼쪽 단에 보고 있는 차(브랜드·모델명·등급 → 제원·스탯·색상), 아래에 12종 옆모습 띠. 차(3D)는 오른쪽 위에 선다.
  *
  * 둘러보기와 결정을 나눈다(`garageModel.ts`).
- * - 띠에서 ←→(Q/E는 등급 건너뛰기)로 옮기는 것은 둘러보기: 배경 차와 정보만 바뀌고, 스탯에 지금 타는 차와의 차이(▲▼)가 붙는다.
+ * - 띠에서 ←→(Q/E는 등급 건너뛰기)로 옮기는 것은 둘러보기: 배경 차와 정보만 바뀌고, 스탯에 지금 타는 차와의 차이(−0.6 초)가 붙는다.
  * - Enter가 결정: 둘러보는 차면 그 차로 바꿔 저장하고, 이미 타는 차면 레이스 설정으로 간다. 무엇을 하는지는
- *   이름 아래 안내와 조작 안내 줄에 늘 쓰여 있다. 결정하지 않고 나가면 타는 차는 그대로다.
+ *   조작 안내 줄에 늘 쓰여 있다(이름 아래에는 상태만). 결정하지 않고 나가면 타는 차는 그대로다.
  * - 색상은 지금 타는 차에만 칠한다(고르는 즉시 저장). 둘러보는 동안에는 견본이 꺼져 있고, 그 차로 바꾸면 켜진다
  *   — 차를 정한 뒤 색을 고르는 한 방향 흐름이라, 둘러보다 고른 색이 타는 차에 몰래 칠해지는 일이 없다.
  * 차·색을 바꿔도 화면을 다시 그리지 않고 바뀐 곳만 고친다. 배경 차 바꾸기는 무거워서, 키를 누른 채 훑을 때는
@@ -71,7 +71,7 @@ export const garage: ScreenRender = (ctx, root) => {
   const body = frame(root, '차고');
   body.classList.add('mn-garage');
 
-  // ── 보고 있는 차: 브랜드 · 등급 → 모델명 → 상태와 Enter가 하는 일 ──
+  // ── 보고 있는 차: 브랜드 · 등급 → 모델명 → 상태 ──
   const hero = h('div', 'mn-garage__hero', body);
   const lead = h('div', 'mn-garage__lead k-enter', hero);
   const brand = h('span', 'mn-garage__brand', lead);
@@ -84,11 +84,6 @@ export const garage: ScreenRender = (ctx, root) => {
   // 결정(Enter)은 포커스를 옮기지 않으므로 바뀐 상태를 읽어 준다.
   status.setAttribute('aria-live', 'polite');
   const state = h('span', 'mn-garage__state', status);
-  const action = h('button', 'mn-garage__action k-prompt', status);
-  action.type = 'button';
-  action.tabIndex = -1;
-  keycap(h('span', 'k-prompt__keys', action), 'Enter');
-  const actionLabel = h('span', 'k-prompt__label', action);
 
   // ── 제원 · 스탯 · 색상(아래에 붙여 둔다: 모델명이 두 줄이 돼도 움직이지 않는다) ──
   const data = h('div', 'mn-garage__data', body);
@@ -179,7 +174,6 @@ export const garage: ScreenRender = (ctx, root) => {
     fitModel();
     root.classList.toggle('is-browsing', st.browsing);
     state.textContent = st.state;
-    actionLabel.textContent = st.action;
     spec.set(specCells(car));
     compare.textContent = st.compare;
     statRows(car, st.browsing ? CARS[flow.owned] : undefined).forEach((row, i) => bars[i]!.set(row));
@@ -220,7 +214,6 @@ export const garage: ScreenRender = (ctx, root) => {
     swapIn(status);
     ctx.setPrompts(prompts());
   }
-  action.addEventListener('click', primary);
 
   // 포커스가 줄을 옮기면 조작 안내 줄과 색 이름을 맞춘다(방향키·마우스 올림 모두 실제 포커스를 옮긴다).
   const onFocusIn = (e: FocusEvent): void => {

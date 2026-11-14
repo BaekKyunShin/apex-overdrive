@@ -1,12 +1,20 @@
 /*
- * 설정: 왼쪽 단의 한 장(패널). 위는 항목 줄(묶음 · 이름 · 값), 아래는 포커스한 값의 설명 칸(늘 같은 자리·같은 높이).
- * 패널을 안쪽 여백만큼 왼쪽으로 빼서, 패널 안 글자의 왼쪽 끝이 화면 제목과 같은 정렬선(96u)에 온다.
+ * 설정: 왼쪽 단 — 위는 항목 줄(이름 · 값), 아래는 포커스한 값의 설명 칸(늘 같은 자리·같은 높이).
+ * 그릇은 차고·레이스 설정과 같다: 가림막 위 맨 글자 + 헤어라인(먹색 상자를 쓰지 않는다).
+ * 덩어리는 조작 안내 줄 바로 위에 붙는다 — 위쪽(밝은 관중석)은 장면에 내준다.
  */
 .mn-settings {
-  --pad-x: var(--s-32);
-  left: calc(var(--safe-x) - var(--pad-x));
-  width: calc(684 * var(--u));
+  /* 이름표 단과 값 칸 하나의 폭: 세 줄의 값 칸이 세로로 맞는다(가장 긴 값 "드리프트만" 기준). 레이스 설정의 줄과 같은 짜임이다. */
+  --opt-w: max(82px, calc(108 * var(--u)));
+  --opt-h: max(34px, calc(52 * var(--u)));
+  --opt-gap: max(3px, calc(6 * var(--u)));
+  --name-w: calc(var(--col-w) - 4 * var(--opt-w) - 3 * var(--opt-gap));
+  /* 높이는 내용만큼(조작 안내 줄 위에 붙는다). 제목 아래까지 차면 이 안에서 스크롤된다. */
+  top: auto;
+  bottom: calc(124 * var(--u));
+  max-height: calc(100% - 280 * var(--u));
   gap: 0;
+  justify-content: flex-end;
 }
 
 .mn-set__sheet {
@@ -15,57 +23,51 @@
   min-height: 0;
   overflow-y: auto;
   scrollbar-width: none;
-  padding: 0;
-  /* 낮 장면(밝은 관중석)이 뒤에 와도 글자 대비가 남도록 패널 바탕을 한 겹 더 짙게. */
-  background: linear-gradient(rgba(var(--ink-rgb), 0.34), rgba(var(--ink-rgb), 0.34)), var(--graphite);
 }
 
-/* ── 항목 줄: 묶음 · 이름 · 값 ───────────────────────────────────────── */
+/* ── 항목 줄: 이름 │ 값 칸(왼쪽부터, 모든 줄이 같은 칸 폭). 줄을 가르는 선은 값 칸의 바닥 줄이 맡는다 ── */
 .mn-set__list {
-  padding: var(--s-8) var(--pad-x);
+  display: grid;
+  gap: var(--opt-gap);
 }
 .mn-set__row {
   display: grid;
-  grid-template-columns: calc(84 * var(--u)) calc(132 * var(--u)) minmax(0, 1fr);
+  grid-template-columns: var(--name-w) minmax(0, 1fr);
   align-items: center;
-  column-gap: var(--s-16);
-  min-height: max(52px, calc(76 * var(--u)));
-}
-.mn-set__row + .mn-set__row {
-  border-top: 1px solid var(--hair);
-}
-.mn-set__group {
-  font-size: var(--fs-14);
-  color: var(--mute);
 }
 .mn-set__name {
-  font-size: var(--fs-20);
-  font-weight: 600;
+  padding-right: var(--s-8);
+  font-size: var(--fs-14);
+  font-weight: 500;
   color: var(--mute);
   transition: color var(--t-plate) var(--ease);
 }
 .mn-set__row.is-active .mn-set__name {
   color: var(--paper);
 }
+/* 세그먼트의 모양은 킷 그대로. 여기서는 칸을 격자에 맞추는 크기만 정한다. */
 .mn-set__row .k-seg {
-  justify-self: end;
+  justify-self: start;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: var(--opt-w);
+  gap: var(--opt-gap);
+}
+.mn-set__row .k-seg__opt {
+  min-width: 0;
+  min-height: var(--opt-h);
+  padding: 0;
 }
 
 /* ── 설명 칸 ─────────────────────────────────────────────────────────── */
 .mn-set__detail {
-  padding: var(--s-24) var(--pad-x) calc(28 * var(--u));
+  margin-top: var(--s-32);
+  padding-top: var(--s-24);
   border-top: 1px solid var(--hair);
-  border-radius: 0 0 var(--r-panel) var(--r-panel);
-  background: rgba(var(--ink-rgb), 0.3);
 }
 .mn-set__dhead {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: end;
-  gap: var(--s-4) var(--s-16);
-}
-.mn-set__dhead .k-label {
-  grid-column: 1 / -1;
+  gap: var(--s-4);
 }
 .mn-set__dvalue {
   font-size: var(--fs-28);
@@ -73,11 +75,10 @@
   line-height: 1.2;
   letter-spacing: -0.02em;
 }
-/* 값 이름과 같은 줄 오른쪽: 언제 적용되는지(그래픽 품질). */
+/* 설명 문장 아래 한 줄: 언제 적용되는지(그래픽 품질). */
 .mn-set__dnote {
-  padding-bottom: calc(3 * var(--u));
+  margin: calc(-12 * var(--u)) 0 calc(20 * var(--u));
   font-size: var(--fs-14);
-  text-align: right;
   color: var(--mute);
 }
 

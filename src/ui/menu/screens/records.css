@@ -1,13 +1,15 @@
 /*
- * 기록: 왼쪽 단의 기록지 한 장(패널) — 위는 트랙별 최고 랩, 맨 아래 줄은 통산 통계.
- * 배경(출발 게이트 전광판·그리드 차)이 복잡한 자리라 글자는 모두 패널 안에 둔다.
- * 패널을 안쪽 여백만큼 왼쪽으로 빼서, 패널 안 글자의 왼쪽 끝이 화면 제목과 같은 정렬선(96u)에 온다.
+ * 기록: 왼쪽 단의 기록지 — 위는 트랙별 최고 랩, 맨 아래 줄은 통산 통계.
+ * 그릇은 차고·레이스 설정과 같다: 가림막 위 맨 글자 + 헤어라인(먹색 상자를 쓰지 않는다).
+ * 덩어리는 조작 안내 줄 바로 위에 붙는다 — 글자는 장면의 조용한 아래쪽(노면)에, 복잡한 위쪽(출발 게이트 전광판)은 비워 둔다.
  */
 .mn-records {
-  --pad-x: var(--s-32);
-  left: calc(var(--safe-x) - var(--pad-x));
-  width: calc(684 * var(--u));
+  /* 높이는 내용만큼(조작 안내 줄 위에 붙는다). 제목 아래까지 차면 목록만 스크롤된다. */
+  top: auto;
+  bottom: calc(124 * var(--u));
+  max-height: calc(100% - 280 * var(--u));
   gap: 0;
+  justify-content: flex-end;
 }
 
 .mn-rec__sheet {
@@ -15,9 +17,6 @@
   flex-direction: column;
   flex: 0 1 auto;
   min-height: 0;
-  padding: 0;
-  /* 전광판 조명이 뒤에 와도 보라 숫자의 대비가 남도록 패널 바탕을 한 겹 더 짙게. */
-  background: linear-gradient(rgba(var(--ink-rgb), 0.34), rgba(var(--ink-rgb), 0.34)), var(--graphite);
 }
 
 /* 트랙이 늘어 넘치면 이 안에서만 스크롤한다(방향키·휠). 막대는 감춘다 — 조작 안내 줄이 알려 준다. */
@@ -31,55 +30,26 @@
   mask-image: linear-gradient(to bottom, #000 calc(100% - 64 * var(--u)), transparent);
 }
 
-/* ── 트랙 한 칸 ─────────────────────────────────────────────────────── */
+/* ── 트랙 한 칸: 트랙 머리(킷) → 최고 랩 + 차 → 조건 칸 ───────────────── */
 .mn-record {
-  padding: calc(28 * var(--u)) var(--pad-x) var(--s-24);
+  padding: var(--s-32) 0;
+}
+/* 첫 칸(목록의 맨 앞 자식은 포커스 판일 수 있어 종류로 고른다). */
+.mn-record:first-of-type {
+  padding-top: 0;
 }
 .mn-record + .mn-record {
   border-top: 1px solid var(--hair);
 }
 
+/* 머리줄: 트랙 머리(왼쪽, 남는 폭을 다 쓴다) + 그 기록을 낸 차 이름(오른쪽 끝). */
 .mn-record__head {
   display: flex;
   align-items: center;
   gap: var(--s-16);
 }
-.mn-record__map {
-  flex: none;
-  width: max(63px, calc(84 * var(--u)));
-  height: max(45px, calc(60 * var(--u)));
-  overflow: visible;
-}
-.mn-record__road {
-  fill: none;
-  stroke: var(--paper);
-  stroke-width: 2.6;
-  stroke-linejoin: round;
-  /* 진입 때 한 번 그려진다(출발선에서 한 바퀴). */
-  stroke-dasharray: 1;
-  stroke-dashoffset: 1;
-  animation: mn-rec-draw 900ms cubic-bezier(0.6, 0, 0.2, 1) 260ms forwards;
-}
-.mn-record__start {
-  fill: var(--ink);
-  stroke: var(--paper);
-  stroke-width: 2.2;
-  animation: k-fade 240ms linear 1000ms both;
-}
-.mn-record__names {
+.mn-record__head .k-track {
   flex: 1 1 auto;
-  min-width: 0;
-}
-.mn-record__k {
-  font-size: var(--fs-28);
-  font-weight: 700;
-  line-height: 1.2;
-  letter-spacing: -0.02em;
-}
-.mn-record__sub {
-  margin-top: var(--s-4);
-  font-size: var(--fs-14);
-  color: var(--mute);
 }
 
 /* 최고 랩(이 화면에서 가장 큰 숫자) + 그 기록을 낸 차. 숫자의 밑선과 바퀴의 접지선이 한 줄에 선다. */
@@ -144,11 +114,12 @@
 .mn-record__cells .k-cell {
   flex: 1 1 0;
 }
+/* 값 뒤의 작은 단위. 띄어쓰기는 글자에 들어 있다(라틴 단위 앞 한 칸, %는 붙임 — records.ts). */
 .mn-rec__unit {
-  margin-left: 0.28em;
   font-family: var(--font-ui);
   font-size: var(--fs-12);
   font-weight: 500;
+  white-space: pre;
   color: var(--mute);
 }
 
@@ -180,13 +151,12 @@
   flex: none;
 }
 
-/* ── 통산 통계(기록지의 맨 아래 줄) ─────────────────────────────────── */
+/* ── 통산 통계(기록지의 맨 아래 줄: 위아래 헤어라인 사이) ─────────────── */
 .mn-rec__career {
   flex: none;
-  padding: var(--s-16) var(--pad-x) calc(20 * var(--u));
+  padding: var(--s-16) 0;
   border-top: 1px solid var(--hair);
-  background: rgba(var(--ink-rgb), 0.3);
-  border-radius: 0 0 var(--r-panel) var(--r-panel);
+  border-bottom: 1px solid var(--hair);
 }
 .mn-rec__careerhead {
   margin-bottom: var(--s-12);
@@ -204,21 +174,4 @@
 .mn-rec__warn {
   flex: none;
   margin: var(--s-16) 0 0;
-  padding: 0 var(--pad-x);
-}
-
-@keyframes mn-rec-draw {
-  to {
-    stroke-dashoffset: 0;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .mn-record__road {
-    stroke-dashoffset: 0;
-    animation: k-fade 400ms linear both;
-  }
-  .mn-record__start {
-    animation: k-fade 400ms linear both;
-  }
 }

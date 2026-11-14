@@ -16,28 +16,30 @@
 
 .mn-screen--garage {
   /* 띠의 한 칸(썸네일 폭)과 이름표 높이, 조작 안내 줄 높이. */
-  --strip-cell: calc(184 * var(--u));
+  /* 바닥 152px: 본문 글꼴(작은 창에서 12px)의 가장 긴 이름("Mustang Shelby GT500" + 타는 차 점)이 잘리지 않는 폭. */
+  --strip-cell: max(152px, calc(184 * var(--u)));
   --strip-label: max(24px, calc(28 * var(--u)));
   --bar-h: max(22px, calc(28 * var(--u)));
 }
 
-/* 가림막 보강: 이름이 놓이는 왼쪽 단(뒤에 광고판·관중석)과 썸네일이 서는 아래 띠. */
+/* 가림막 보강: 썸네일이 서는 아래 띠만. 왼쪽 가림막은 menu.css 한 곳에서만 깐다(여기서 더하면 차 앞코가 눌린다). */
 .mn-screen--garage::before {
   content: '';
   position: absolute;
   inset: 0;
   pointer-events: none;
-  background:
-    linear-gradient(90deg, rgba(var(--ink-rgb), 0.62) 0%, rgba(var(--ink-rgb), 0.58) 24%, rgba(var(--ink-rgb), 0.38) 36%, rgba(var(--ink-rgb), 0) 48%),
-    linear-gradient(0deg, rgba(var(--ink-rgb), 0.7) 0%, rgba(var(--ink-rgb), 0.56) 12%, rgba(var(--ink-rgb), 0.3) 22%, rgba(var(--ink-rgb), 0) 30%);
+  background: linear-gradient(0deg, rgba(var(--ink-rgb), 0.7) 0%, rgba(var(--ink-rgb), 0.56) 12%, rgba(var(--ink-rgb), 0.3) 22%, rgba(var(--ink-rgb), 0) 30%);
   animation: k-fade var(--t-enter) linear both;
 }
 
 /* ── 왼쪽 단: 이름 → 제원·스탯·색상이 한 덩어리로 띠 바로 위에 붙는다(이름이 두 줄이 되면 위로 자라고 아래는 움직이지 않는다) ── */
 .mn-body.mn-garage {
-  top: calc(124 * var(--u));
+  /* 단의 폭: 좁은 창에서도 차(화면 40%~)를 넘지 않게 바닥 없이 38% 안에 둔다. */
+  --col-w: min(calc(540 * var(--u)), calc(38vw - var(--safe-x)));
+  /* 높이는 내용만큼(띠 위에 붙는다). 위쪽 한계는 제목 아래(124u). */
+  top: auto;
   bottom: calc(22% + var(--s-24));
-  width: min(calc(600 * var(--u)), calc(38% - var(--safe-x)));
+  max-height: calc(78% - var(--s-24) - 124 * var(--u));
   gap: var(--s-24);
   justify-content: flex-end;
 }
@@ -91,12 +93,10 @@
   pointer-events: none;
 }
 
-/* 상태(지금 타는 차 ● / 둘러보는 중 ○)와 Enter가 하는 일 */
+/* 상태(지금 타는 차 ● / 둘러보는 중 ○). Enter가 하는 일은 조작 안내 줄에만 쓴다(여기 또 쓰면 같은 키캡이 두 번 보인다). */
 .mn-garage__status {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: var(--s-8) var(--s-24);
   min-height: var(--bar-h);
   margin-top: var(--s-16);
 }
@@ -124,18 +124,18 @@
   background: none;
   box-shadow: inset 0 0 0 max(1.5px, calc(1.5 * var(--u))) currentColor;
 }
-/* 지금 타는 차면 상태가, 둘러보는 중이면 "이 차로 바꾸기"가 또렷하다. */
-.is-browsing .mn-garage__action.k-prompt {
-  font-weight: 600;
-  color: var(--paper);
-}
-
 .mn-garage__data {
   display: flex;
   flex-direction: column;
+  /* 단의 폭에 따라 제원 줄의 짜임을 바꾼다(아래 @container). */
+  container-type: inline-size;
 }
 
-/* 제원: 구동 · 엔진 · 출력 · 무게 */
+/*
+ * 제원: 출력 · 무게 · 구동 · 엔진. 앞의 세 칸은 폭이 정해져 있어(가장 긴 값 기준) 차를 바꿔도 칸이 움직이지 않고,
+ * 길이가 들쭉날쭉한 엔진 이름은 맨 뒤에서 남은 폭을 쓴다 — 줄 가운데에 구멍이 없고, 뒤에 칸이 없어 다른 값을 덮지 않는다.
+ * 단이 아주 좁으면(창 폭 1190px 아래) 엔진만 다음 줄로 내린다: 어느 차든 줄 수가 같아 둘러볼 때 화면이 출렁이지 않는다.
+ */
 .mn-garage__spec {
   flex-wrap: nowrap;
   padding: var(--s-16) 0;
@@ -144,17 +144,43 @@
 }
 .mn-garage__spec .k-cell {
   flex: none;
-  padding: 0 var(--s-16);
+  padding: 0 max(9px, calc(14 * var(--u)));
 }
 .mn-garage__spec .k-cell:first-child {
   padding-left: 0;
 }
-.mn-garage__spec .k-cell:nth-child(2) {
-  flex: 1 1 auto;
-  min-width: 0;
-}
 .mn-garage__spec .k-cell__v {
   font-size: var(--fs-16);
+}
+/* 가장 긴 값("1578마력" · "2220 kg" · "MR · AWD")이 들어가는 폭. */
+.mn-garage__spec .k-cell:nth-child(1) .k-cell__v {
+  min-width: 4.3em;
+}
+.mn-garage__spec .k-cell:nth-child(2) .k-cell__v {
+  min-width: 3.9em;
+}
+.mn-garage__spec .k-cell:nth-child(3) .k-cell__v {
+  min-width: 4.9em;
+}
+.mn-garage__spec .k-cell:last-child {
+  flex: 1 1 0;
+  min-width: 0;
+  padding-right: 0;
+}
+.mn-garage__spec .k-cell:last-child .k-cell__v {
+  white-space: normal;
+  text-wrap: balance;
+}
+@container (max-width: 380px) {
+  .mn-garage__spec {
+    flex-wrap: wrap;
+    row-gap: max(8px, var(--s-12));
+  }
+  .mn-garage__spec .k-cell:last-child {
+    flex: 1 0 100%;
+    padding-left: 0;
+    border-left: 0;
+  }
 }
 
 /* 스탯: 둘러보는 동안 비교 기준이 오른쪽 위에 뜬다(자리는 늘 비워 둔다). */
@@ -167,7 +193,7 @@
   white-space: nowrap;
   color: var(--mute);
 }
-/* 수치는 오른쪽 끝에 한 줄로 서고(단위 칸 폭 고정), 차이(▲▼)는 막대와 수치 사이에 뜬다 → 비교가 없을 때도 오른쪽 끝이 비지 않는다. */
+/* 수치는 오른쪽 끝에 한 줄로 서고(단위 칸 폭 고정), 차이("−0.6 초")는 막대와 수치 사이에 뜬다 → 비교가 없을 때도 오른쪽 끝이 비지 않는다. */
 .mn-garage__stats .k-stat__n {
   min-width: 2.3em;
   text-align: right;
@@ -324,19 +350,20 @@
   background: var(--hair);
 }
 
-/* 차 이름표(포커스 대상). 좁은 숫자 글꼴이라 긴 모델명도 한 칸에 들어간다. */
+/* 차 이름표(포커스 대상). 다른 글자와 같은 본문 글꼴 — 가장 긴 이름("Mustang Shelby GT500")이 들어가게 칸 폭에 바닥을 둔다. */
 .mn-strip__car {
   display: flex;
   align-items: center;
   justify-content: center;
   width: var(--strip-cell);
   height: var(--strip-label);
-  padding: 0 var(--s-8);
+  padding: 0 max(4px, calc(6 * var(--u)));
   border-radius: var(--r-plate);
-  font-family: var(--font-num);
-  font-size: var(--fs-14);
+  font-family: var(--font-ui);
+  font-size: max(12px, calc(14 * var(--u)));
   font-weight: 600;
   line-height: 1;
+  letter-spacing: -0.01em;
   white-space: nowrap;
   color: var(--mute);
 }
