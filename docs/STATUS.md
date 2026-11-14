@@ -78,7 +78,7 @@
 | 차 모델 | AMG 바퀴 뜸·꺾임, 캘리퍼가 바퀴와 같이 돌던 것(11종), 밝은 창유리(3종), 아벤타도르 도장, 메뉴 차 색 적용. 차 옆모습 썸네일 12장 | `src/render/car/{wheelFit,modelCar,carMaterials}.ts`, `scripts/assets/car-thumbs.mjs` |
 | 멈춤 줄이기 | 출발 233 → 50ms, 차고 차 교체 250 → 67ms, 다시 시작 167 → 17ms, 하늘 미리보기 131~163 → 25~37ms(에이전트 측정) | `src/app/Game.ts`, `src/render/env/warmQueue.ts` |
 
-공유용 스크린샷 6장: [`docs/screenshots/`](screenshots/)(2560×1440. 02·03·04는 dev 전용 자유 카메라로 찍음).
+공유용 스크린샷 7장: [`docs/screenshots/`](screenshots/)(2560×1440. 02·03·04·07은 dev 전용 자유 카메라로 찍음).
 
 ## 4. 다음 할 일 (우선순위 순)
 
