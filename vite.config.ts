@@ -1,7 +1,28 @@
-import { defineConfig } from 'vite';
+import { rm } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { defineConfig, type Plugin } from 'vite';
+
+/**
+ * 라이선스를 확인하지 못한 개발 확인용 모델(public/dev-assets, gitignore)은 배포 빌드에 싣지 않는다.
+ * Vite는 public 폴더를 통째로 복사하므로 빌드가 끝난 뒤 결과물에서 지운다. dev 서버(`?devmodel`)에서는 그대로 쓴다.
+ */
+function dropDevAssets(): Plugin {
+  let outDir = '';
+  return {
+    name: 'drop-dev-assets',
+    apply: 'build',
+    configResolved(config) {
+      outDir = resolve(config.root, config.build.outDir);
+    },
+    async closeBundle() {
+      await rm(resolve(outDir, 'dev-assets'), { recursive: true, force: true });
+    },
+  };
+}
 
 // 포트를 고정해야 브라우저 저장소(localStorage)의 출처가 바뀌지 않는다.
 export default defineConfig({
+  plugins: [dropDevAssets()],
   server: { port: 5173, strictPort: true },
   preview: { port: 4173, strictPort: true },
   build: { target: 'es2022', chunkSizeWarningLimit: 2500 },
