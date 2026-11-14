@@ -2,7 +2,10 @@ import { ClassSlot, HiddenSlot, TextSlot, h } from './dom';
 import { deltaSign, formatDelta, formatLapTime } from './format';
 import type { HudState } from './types';
 
-/** 타이밍 타워 윗부분: 랩 수, 현재 랩 시간, 베스트 대비 차이, BEST·LAST. */
+/**
+ * 타이밍 타워 윗부분: 랩 수(오른쪽에 최고 랩 대비 차이), 현재 랩 시간, 최고·직전 랩.
+ * 차이 딱지는 머리 줄 오른쪽에 떠 있어 나타나고 사라져도 타워 폭·줄 자리가 바뀌지 않는다.
+ */
 export class LapPanel {
   private readonly count: TextSlot;
   private readonly total: TextSlot;
@@ -19,14 +22,14 @@ export class LapPanel {
   constructor(parent: HTMLElement) {
     const root = h('div', 'hud-lap', parent);
     const head = h('div', 'hud-lap__head', root);
-    h('span', 'hud-k', head, 'LAP');
+    h('span', 'hud-k', head, '랩');
     this.count = new TextSlot(h('span', 'hud-lap__count hud-num', head));
     this.total = new TextSlot(h('span', 'hud-lap__total hud-num', head));
+    const delta = h('span', 'hud-delta hud-num', head);
+    delta.hidden = true;
 
     const main = h('div', 'hud-lap__main', root);
     this.time = new TextSlot(h('span', 'hud-lap__time hud-num', main));
-    const delta = h('span', 'hud-delta hud-num', main);
-    delta.hidden = true;
     this.delta = new TextSlot(delta);
     this.deltaHidden = new HiddenSlot(delta);
     this.ahead = new ClassSlot(delta, 'is-ahead');
@@ -34,12 +37,12 @@ export class LapPanel {
 
     const splits = h('div', 'hud-lap__splits', root);
     const best = h('div', 'hud-lap__split is-best', splits);
-    h('span', 'hud-k', best, 'BEST');
+    h('span', 'hud-k', best, '최고');
     const bestValue = h('span', 'hud-lap__best hud-num is-empty', best);
     this.best = new TextSlot(bestValue);
     this.bestEmpty = new ClassSlot(bestValue, 'is-empty');
     const last = h('div', 'hud-lap__split', splits);
-    h('span', 'hud-k', last, 'LAST');
+    h('span', 'hud-k', last, '직전');
     const lastValue = h('span', 'hud-lap__last hud-num is-empty', last);
     this.last = new TextSlot(lastValue);
     this.lastEmpty = new ClassSlot(lastValue, 'is-empty');

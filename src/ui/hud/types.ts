@@ -12,7 +12,7 @@ export interface HudState {
   /** 남은 니트로 0..1 */
   nitro: number;
   nitroActive: boolean;
-  /** g 단위. +gLong = 가속, +gLat = 오른쪽으로 쏠림(왼쪽 선회). */
+  /** g 단위. +gLong = 가속, +gLat = 오른쪽으로 쏠림(왼쪽 선회). 기본 HUD는 그리지 않는다(G 미터를 계기에서 뺐다). */
   gLong: number;
   gLat: number;
   drifting: boolean;
