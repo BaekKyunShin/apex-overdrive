@@ -247,6 +247,26 @@ describe('차고 — 둘러보기와 결정', () => {
     expect(focused()).toBe(carButton('mercedes-amg-gt-black-series'));
   });
 
+  it('방향키로 잇달아 옮겨도 이름 아래 버튼은 "이 차로 바꾸기" 그대로다(조작 안내 줄과 같은 말)', async () => {
+    open();
+    const actionText = (): string => q('.mn-garage__action').textContent ?? '';
+    const enterCell = (): string => all('.mn-bar button.k-prompt').find((b) => b.textContent?.startsWith('Enter'))?.textContent ?? '';
+    // → 네 번, 등급 건너뛰기, ← — 둘러보는 내내 두 곳이 같은 말이다.
+    for (const keys of ['{ArrowRight}', '{ArrowRight}', '{ArrowRight}', '{ArrowRight}', 'q', '{ArrowLeft}', 'e']) {
+      await press(keys);
+      await Promise.resolve();
+      expect(stateText()).toBe('둘러보는 중');
+      expect(actionText(), keys).toBe('Enter이 차로 바꾸기');
+      expect(enterCell(), keys).toBe('Enter이 차로 바꾸기');
+    }
+    // 꾹 눌러 훑어도(반복 입력) 같다.
+    const left = (): boolean => window.dispatchEvent(new KeyboardEvent('keydown', { code: 'ArrowLeft', repeat: true, bubbles: true, cancelable: true }));
+    for (let i = 0; i < 3; i++) left();
+    await Promise.resolve();
+    expect(actionText()).toBe('Enter이 차로 바꾸기');
+    expect(enterCell()).toBe('Enter이 차로 바꾸기');
+  });
+
   it('지금 타는 차에서 Enter는 레이스 설정으로 간다(안내에 그렇게 쓰여 있다)', async () => {
     open();
     expect(barText()).toContain('레이스 설정');
@@ -374,19 +394,32 @@ describe('차고 — 마우스', () => {
     expect(screen()).toBe('setup');
   });
 
-  it('보지 않은 차에 올려 두면 Enter 안내가 "이 차 보기"로 바뀐다(조작 안내 줄 · 화면의 안내 모두)', async () => {
+  it('보지 않은 차에 올려 두면 조작 안내 줄만 "이 차 보기"로 바뀐다 — 이름 아래 버튼은 위에 적힌 차의 행동 그대로', async () => {
     open();
     expect(barText()).toContain('Enter레이스 설정');
     await userEvent.hover(carButton('nissan-gtr-nismo'));
     expect(barText()).toContain('Enter이 차 보기');
     expect(barText()).not.toContain('레이스 설정');
-    expect(q('.mn-garage__action').textContent).toBe('Enter이 차 보기');
-    // 둘러보는 중에도 같다.
+    // 지금 타는 차를 보는 동안 버튼은 숨어 있고, 글자도 그 차의 행동이다.
+    expect(q('.mn-garage__action').textContent).toBe('Enter레이스 설정');
+    expect(getComputedStyle(q('.mn-garage__action')).display).toBe('none');
+    // 둘러보는 중: 다른 차에 올려 두어도 버튼은 "이 차로 바꾸기"(위에 적힌 차를 가리킨다), 조작 안내 줄만 "이 차 보기".
     await press('{Enter}');
+    expect(modelName()).toBe('GT-R NISMO');
     expect(barText()).toContain('Enter이 차로 바꾸기');
+    expect(q('.mn-garage__action').textContent).toBe('Enter이 차로 바꾸기');
     await userEvent.hover(carButton('audi-r8-v10'));
     expect(barText()).toContain('Enter이 차 보기');
     expect(barText()).not.toContain('이 차로 바꾸기');
+    expect(q('.mn-garage__action').textContent).toBe('Enter이 차로 바꾸기');
+    // 올려 둔 채 방향키로 옮기면 그 차를 보게 되고, 두 곳 모두 "이 차로 바꾸기"로 돌아온다.
+    await press('{ArrowRight}');
+    await Promise.resolve();
+    expect(modelName()).toBe('911 GT3 RS');
+    await press('{ArrowRight}');
+    await Promise.resolve();
+    expect(barText()).toContain('Enter이 차로 바꾸기');
+    expect(q('.mn-garage__action').textContent).toBe('Enter이 차로 바꾸기');
   });
 
   it('포인터가 띠를 떠나면 포커스가 보고 있는 차로 돌아오고, Enter 안내도 그 차의 것으로 돌아온다', async () => {

@@ -59,11 +59,17 @@ export function carStatus(flow: GarageFlow, cars: readonly CarSpec[]): CarStatus
  */
 export type Hovered = 'car' | 'paint' | null;
 
-/** Enter가 지금 하는 일(조작 안내 줄과 화면의 Enter 안내에 같이 찍는다). */
-export function enterLabel(status: CarStatus, hovered: Hovered): string {
-  if (hovered === 'car') return '이 차 보기';
-  if (hovered === 'paint') return '이 색 고르기';
-  return status.action;
+/** Enter 안내 두 곳에 찍는 말. 한 번에 같이 받아 같이 찍는다(따로 계산하면 어긋난다). */
+export interface EnterLabels {
+  /** 이름 아래 버튼: 언제나 위에 적힌 차(보고 있는 차)에 하는 일. 포인터가 어디에 올라가 있든 바뀌지 않는다. */
+  button: string;
+  /** 조작 안내 줄의 Enter 칸: 지금 Enter 키가 하는 일. 올려 두기만 한 차·색이 있으면 그것을 먼저 고른다. */
+  bar: string;
+}
+
+export function enterLabels(status: CarStatus, hovered: Hovered): EnterLabels {
+  const bar = hovered === 'car' ? '이 차 보기' : hovered === 'paint' ? '이 색 고르기' : status.action;
+  return { button: status.action, bar };
 }
 
 /** 띠의 차 이름표를 읽어 주는 이름: 브랜드 모델, 등급(, 지금 타는 차). */

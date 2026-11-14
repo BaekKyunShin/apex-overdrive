@@ -7,13 +7,14 @@ import { CLASS_LABEL, PAINTS, paintCss, statRows } from '../model';
 import type { ScreenRender } from '../types';
 import { backPrompt, frame, isSelectKey } from './common';
 import {
+  type EnterLabels,
   type GarageFlow,
   type Hovered,
   type NameFit,
   browse,
   carStatus,
   decide,
-  enterLabel,
+  enterLabels,
   fitName,
   isBrowsing,
   jumpClass,
@@ -50,8 +51,10 @@ function swapIn(el: HTMLElement): void {
  *   조작 안내 줄에 늘 쓰여 있다. 결정하지 않고 나가면 타는 차는 그대로다.
  * - 마우스: 띠의 차를 누르는 것은 둘러보기뿐이다(같은 차를 거듭 눌러도 바꾸거나 떠나지 않는다). 결정은 Enter 안내로 한다
  *   — 조작 안내 줄의 Enter 칸, 그리고 둘러보는 동안 이름 아래에 뜨는 버튼("이 차로 바꾸기"). 지금 타는 차를 볼 때는
- *   이름 아래에 상태 글자만 둔다. 보지 않은 차·고르지 않은 색에 올려 두기만 한 동안에는 Enter가 먼저 그것을 고르므로
- *   안내도 그렇게 바뀐다("이 차 보기"). 포인터가 떠나면 포커스는 보고 있는 차로 돌아온다.
+ *   이름 아래에 상태 글자만 둔다.
+ * - Enter 안내 두 곳의 말(`enterLabels`): 이름 아래 버튼은 언제나 위에 적힌 차에 하는 일만 적는다("이 차로 바꾸기").
+ *   보지 않은 차·고르지 않은 색에 올려 두기만 한 동안에는 Enter 키가 먼저 그것을 고르므로 조작 안내 줄만 그렇게 바뀐다
+ *   ("이 차 보기"). 포인터가 떠나면 포커스는 보고 있는 차로 돌아온다.
  * - 색상은 지금 타는 차에만 칠한다(고르는 즉시 저장). 둘러보는 동안에는 견본이 꺼져 있고, 그 차로 바꾸면 켜진다
  *   — 차를 정한 뒤 색을 고르는 한 방향 흐름이라, 둘러보다 고른 색이 타는 차에 몰래 칠해지는 일이 없다.
  * 차·색을 바꿔도 화면을 다시 그리지 않고 바뀐 곳만 고친다. 배경 차 바꾸기는 무거워서, 키를 누른 채 훑을 때는
@@ -186,11 +189,11 @@ export const garage: ScreenRender = (ctx, root) => {
     if (!cur || cur.classList.contains('is-selected')) return null;
     return swatches.contains(cur) ? 'paint' : strip.el.contains(cur) ? 'car' : null;
   };
-  /** Enter가 지금 하는 일을 적은 글자. */
-  const enterText = (): string => enterLabel(carStatus(flow, CARS), hovered());
+  /** Enter 안내 두 곳(이름 아래 버튼 · 조작 안내 줄)의 말. 띠의 표시(`strip.mark`)가 지금 상태로 고쳐진 뒤에 불러야 한다. */
+  const enterNow = (): EnterLabels => enterLabels(carStatus(flow, CARS), hovered());
 
-  const prompts = (): Prompt[] => {
-    const enter: Prompt = { keys: ['Enter'], label: enterText(), action: pressEnter };
+  const prompts = (enterText: string): Prompt[] => {
+    const enter: Prompt = { keys: ['Enter'], label: enterText, action: pressEnter };
     const jump: Prompt = { keys: ['Q', 'E'], label: '등급' };
     // 포커스가 있는 줄에 따라 ←→ · ↑↓가 하는 일이 다르다.
     if (swatches.contains(ctx.focus.current)) return [{ keys: ['←', '→'], label: '색상' }, { keys: ['↑', '↓'], label: '차' }, jump, enter, backPrompt(ctx)];
@@ -199,15 +202,22 @@ export const garage: ScreenRender = (ctx, root) => {
     return [{ keys: ['←', '→'], label: '차' }, ...toPaint, jump, enter, backPrompt(ctx)];
   };
   const promptKey = (list: readonly Prompt[]): string => list.map((p) => `${p.keys.join('')}${p.label}`).join('|');
-  /** 조작 안내 줄과 화면의 Enter 안내를 지금 상태(포커스한 줄·둘러보기·올려 둔 것)에 맞춘다. 달라졌을 때만 고친다. */
+  /**
+   * Enter 안내 두 곳을 지금 상태(포커스한 줄·둘러보기·올려 둔 것)에 맞춘다. 두 글자를 한 번에 받아 같이 찍는다.
+   * 버튼 글자는 늘 다시 적고(싸다), 조작 안내 줄은 달라졌을 때만 갈아 끼운다(돌려준 값 = 지금 줄).
+   */
   let shownPrompts = '';
-  const syncPrompts = (): void => {
-    const next = prompts();
+  const syncPrompts = (): readonly Prompt[] => {
+    const enter = enterNow();
+    actionLabel.textContent = enter.button;
+    const next = prompts(enter.bar);
     const key = promptKey(next);
-    if (key === shownPrompts) return;
-    shownPrompts = key;
-    actionLabel.textContent = enterText();
-    ctx.setPrompts(next);
+    if (key !== shownPrompts) {
+      // 처음(화면을 만드는 중)에는 메뉴가 돌려받은 줄을 직접 건다.
+      if (shownPrompts !== '') ctx.setPrompts(next);
+      shownPrompts = key;
+    }
+    return next;
   };
 
   /** 보고 있는 차·상태에 맞춰 바뀐 곳만 고친다. */
@@ -219,7 +229,6 @@ export const garage: ScreenRender = (ctx, root) => {
     fitModel();
     root.classList.toggle('is-browsing', st.browsing);
     state.textContent = st.state;
-    actionLabel.textContent = enterText();
     spec.set(specCells(car));
     compare.textContent = st.compare;
     statRows(car, st.browsing ? CARS[flow.owned] : undefined).forEach((row, i) => bars[i]!.set(row));
@@ -227,6 +236,8 @@ export const garage: ScreenRender = (ctx, root) => {
     for (const b of paintButtons) b.disabled = st.browsing;
     showPaintName();
     strip.mark(flow.viewing, flow.owned);
+    // Enter 안내는 맨 끝에: 띠의 표시가 고쳐진 뒤라야 '올려 두기만 한 차'를 바르게 가린다.
+    syncPrompts();
   };
 
   /** 둘러보기: 그 차를 배경에 띄우고 정보를 바꾼다(저장하지 않는다). */
@@ -258,15 +269,15 @@ export const garage: ScreenRender = (ctx, root) => {
     flow = decide(flow);
     draw();
     swapIn(status);
-    syncPrompts();
   }
 
-  /** Enter(키 · 조작 안내 줄의 Enter 칸 · 화면의 Enter 안내): 올려 두기만 한 차·색이 있으면 먼저 그것을 고르고, 아니면 결정. */
+  /** Enter(키 · 조작 안내 줄의 Enter 칸): 올려 두기만 한 차·색이 있으면 먼저 그것을 고르고, 아니면 결정. */
   function pressEnter(): void {
     if (hovered()) ctx.focus.activate();
     else primary();
   }
-  action.addEventListener('click', pressEnter);
+  // 이름 아래 버튼은 적힌 대로만 한다: 위에 적힌 차로 바꾼다.
+  action.addEventListener('click', primary);
 
   // 포커스가 옮겨 가면(방향키·마우스 올림 모두 실제 포커스를 옮긴다) 색 이름과 조작 안내를 맞춘다.
   // 조작 안내는 한 박자 뒤에: 방향키로 옮기면 곧바로 그 차를 보게 되므로(= 고른 칸), 그 뒤의 상태로 한 번만 고친다.
@@ -291,8 +302,7 @@ export const garage: ScreenRender = (ctx, root) => {
 
   draw();
   markPaint();
-  const firstPrompts = prompts();
-  shownPrompts = promptKey(firstPrompts);
+  const firstPrompts = syncPrompts();
 
   return {
     prompts: firstPrompts,
