@@ -1,32 +1,17 @@
 /* 메인: 왼쪽 정렬선의 큰 글자 목록 + 오른쪽 아래 "다음 레이스". 가운데·오른쪽 위는 장면(차)에 내준다. */
 
-/* 작은 상표(왼쪽 위) */
+/* 작은 상표(왼쪽 위): 가로 로고(src/core/brand/logo.ts). 다른 화면의 제목과 같은 자리·같은 정렬선. */
 .mn-brand {
   position: absolute;
   left: var(--safe-x);
   top: var(--safe-y);
-  display: flex;
-  align-items: center;
-  gap: var(--s-12);
+  line-height: 0;
 }
-.mn-brand__mark {
-  width: max(30px, calc(44 * var(--u)));
-  height: max(18px, calc(26 * var(--u)));
-  overflow: visible;
-}
-.mn-brand__line {
-  fill: none;
-  stroke: var(--paper);
-  stroke-width: 2;
-  stroke-linecap: round;
-}
-.mn-brand__dot {
-  fill: var(--redline);
-}
-.mn-brand__name {
-  font-size: var(--fs-20);
-  line-height: 1;
-  letter-spacing: 0.02em;
+.mn-brand svg {
+  display: block;
+  height: max(15px, calc(20 * var(--u)));
+  width: auto;
+  aspect-ratio: 1547 / 100;
 }
 
 /* 목록: 글자의 왼쪽 끝이 정렬선(96u)에 오도록 판의 안쪽 여백만큼 왼쪽으로 뺀다. */

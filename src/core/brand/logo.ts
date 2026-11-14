@@ -164,7 +164,7 @@ export interface LogoSvgOptions extends LogoPaint {
   pad?: number;
   /** X의 mask id. 없으면 만들 때마다 새 id(한 문서에 여럿 넣어도 겹치지 않는다). 내보내는 파일은 정해 준다. */
   id?: string;
-  /** 연출용 이름표: 줄 `lg-row`, 글자 `lg-ch`(--i = 줄 안 순번), 삼각형 `lg-tri`. */
+  /** 연출용 이름표: 줄 `lg-row`(data-row = 줄 번호), 글자 `lg-ch`(--i = 줄 안 순번), 삼각형 `lg-tri`. 이름표는 변환 없는 묶음에 붙는다(CSS transform을 걸 수 있다). */
   parts?: boolean;
   /** 읽어 줄 이름. null이면 장식(aria-hidden) — 이름을 가진 요소 안에 넣을 때. 기본 "APEX OVERDRIVE". */
   label?: string | null;
@@ -199,7 +199,7 @@ export function logoSvg(layout: LogoLayout, o: LogoSvgOptions): string {
     return k === 0 ? o.id : `${o.id}-${k}`;
   };
   let body = '';
-  for (const row of layout.rows) {
+  layout.rows.forEach((row, r) => {
     let s = '';
     row.word.letters.forEach((g, i) => {
       const at = `transform="translate(${num(g.x)},0)"`;
@@ -213,10 +213,10 @@ export function logoSvg(layout: LogoLayout, o: LogoSvgOptions): string {
       const tri = g.ch === 'A' && row.tri ? `<path ${at} d="${TRI}" fill="${o.red}"/>` : '';
       s += o.parts ? `<g class="lg-ch" style="--i:${i}">${ch}</g>${tri && `<g class="lg-tri">${tri}</g>`}` : ch + tri;
     });
-    if (o.parts) s = `<g class="lg-row">${s}</g>`;
+    if (o.parts) s = `<g class="lg-row" data-row="${r}">${s}</g>`;
     const moved = row.x !== 0 || row.y !== 0 || row.scale !== 1;
     body += moved ? `<g transform="translate(${num(row.x)},${num(row.y)})${row.scale !== 1 ? ` scale(${num(row.scale)})` : ''}">${s}</g>` : s;
-  }
+  });
   return wrapSvg(`${num(-pad)} ${num(-pad)} ${num(layout.w + pad * 2)} ${num(layout.h + pad * 2)}`, body, o.label);
 }
 

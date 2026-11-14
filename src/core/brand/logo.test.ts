@@ -148,7 +148,10 @@ describe('SVG 만들기', () => {
     const s = stackedSvg({ ...DARK, parts: true });
     expect(count(s, 'class="lg-ch"')).toBe(13);
     expect(count(s, 'class="lg-tri"')).toBe(1);
-    expect(count(s, 'class="lg-row"')).toBe(2);
+    expect([...s.matchAll(/class="lg-row" data-row="(\d)"/g)].map((m) => m[1])).toEqual(['0', '1']);
+    // 이름표가 붙은 묶음에는 변환이 없다(둘째 줄의 자리·배율은 바깥 묶음에).
+    expect(s).toContain('<g transform="translate(0,121) scale(0.37)"><g class="lg-row" data-row="1">');
+    expect(s).not.toMatch(/class="lg-[a-z]+"[^>]* transform=/);
     // 글자 순번: 줄마다 0부터.
     expect([...s.matchAll(/class="lg-ch" style="--i:(\d+)"/g)].map((m) => Number(m[1]))).toEqual([0, 1, 2, 3, 0, 1, 2, 3, 4, 5, 6, 7, 8]);
     // 삼각형은 A 글자 묶음 밖(따로 움직인다).
