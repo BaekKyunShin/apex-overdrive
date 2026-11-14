@@ -31,7 +31,7 @@
 | 조작감 | 상용 레이싱 게임식 — 아케이드 그립·빠른 조향 |
 | 진행 순서 | M1 → M3 → M2 → M4 … (그래픽 먼저, 조작감은 실제 화면에서 판단) |
 | 작업 방식 | 서브에이전트 적극 활용(독립 작업은 워크트리에서 병렬) |
-| 배포 | 웹 배포는 사용자 승인 후 |
+| 배포 | 웹 배포는 사용자 승인 후. 2026-11-15 공개 배포 승인(진행 상황은 3-3절) |
 | 우선순위(2026-10-24) | ① 디자인 사실성 ② 세련됨 ③ 플레이 중 속도감·쾌감 |
 | UI 글꼴(2026-11-12) | "기본 글꼴이 투박하다" → Wanted Sans(본문) · Zalando Sans SemiExpanded(넓은 제목) · Barlow Semi Condensed(숫자). 12가지 조합을 실제 화면으로 비교해 확정 |
 | UI 언어(2026-11-14) | 정보 라벨은 한글(랩·최고·직전·선두), 순간 알림 낱말(DRIFT·OVERTAKE 등)과 기호(P3·km/h)는 영어 그대로 |
@@ -78,7 +78,19 @@
 | 차 모델 | AMG 바퀴 뜸·꺾임, 캘리퍼가 바퀴와 같이 돌던 것(11종), 밝은 창유리(3종), 아벤타도르 도장, 메뉴 차 색 적용. 차 옆모습 썸네일 12장 | `src/render/car/{wheelFit,modelCar,carMaterials}.ts`, `scripts/assets/car-thumbs.mjs` |
 | 멈춤 줄이기 | 출발 233 → 50ms, 차고 차 교체 250 → 67ms, 다시 시작 167 → 17ms, 하늘 미리보기 131~163 → 25~37ms(에이전트 측정) | `src/app/Game.ts`, `src/render/env/warmQueue.ts` |
 
-공유용 스크린샷 7장: [`docs/screenshots/`](screenshots/)(2560×1440. 02·03·04·07은 dev 전용 자유 카메라로 찍음).
+공유용 스크린샷 7장: [`docs/screenshots/`](screenshots/)(2560×1440. 02·03·04·07은 dev 전용 자유 카메라로 찍음 — 게임 안에서는 볼 수 없는 각도다. 실제 플레이 화면은 01·05·06).
+
+### 3-3. 공개 배포 준비 (2026-11-15)
+
+사용자가 웹 배포를 승인(다른 사람도 플레이할 수 있게). 배포 전에 걸리던 두 가지를 고쳤다.
+
+| 항목 | 내용 | 주요 파일 |
+|---|---|---|
+| 크레딧 화면 | 출처 표기 라이선스(CC BY 계열) 에셋 21개의 제작자·라이선스를 게임 안에서 보여 준다. 메인의 조작 안내 줄 `C`. `credits.json`을 그대로 읽어 종류별로 묶는다 | `src/ui/menu/screens/{credits,creditsModel}.ts`, `src/data/credits.ts` |
+| 배포 빌드 | 라이선스 확인 안 된 `public/dev-assets`가 `dist`에 복사되던 것을 빌드 끝에 지운다 | `vite.config.ts`(`drop-dev-assets`), `e2e/build.spec.ts` |
+
+- **배포 상태: 아직 안 함.** 이 컴퓨터의 Vercel CLI가 로그인되어 있지 않다(`vercel login` 필요). 로그인 뒤 순서: `vercel link` → `vercel pull --yes --environment=production` → `vercel build --prod` → `vercel deploy --prebuilt --prod`. 결과물은 76MB·285파일.
+- 공개 조건: 무료 공개만 가능(차 10종이 비상업 라이선스 — 판매·광고 수익 불가). 키보드 전용이라 휴대폰에서는 조작할 수 없다.
 
 ## 4. 다음 할 일 (우선순위 순)
 
@@ -92,12 +104,12 @@
 8. 관중: 정장 차림 스캔 비중, 비 오는 날 우산·우비, 응원 도구 다양화
 9. 원 계획의 나머지 — M4(차 색상·리버리), M5(트랙 4개), M6(사운드), M8(모드), M9, M10
 
-## 5. 검증 현황 (2026-11-15, 로고 적용 뒤 `9c83c58`)
+## 5. 검증 현황 (2026-11-15, 크레딧 화면·배포 빌드 정리 뒤 `3735d1a`)
 
 | 검사 | 결과 |
 |---|---|
-| `npm test` | 1379 통과 |
-| `npm run test:browser` | 459 통과 |
+| `npm test` | 1392 통과 |
+| `npm run test:browser` | 467 통과 |
 | `npm run test:slow` | 53 통과 |
-| `npm run test:e2e` | 19 통과 |
+| `npm run test:e2e` | 20 통과 |
 | `npm run typecheck` / `npm run build` | 통과 |
