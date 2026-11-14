@@ -446,6 +446,93 @@ describe('돌아온 화면은 떠날 때의 포커스를 기억한다', () => {
   });
 });
 
+describe('Tab — 흰 판과 실제 포커스가 갈라지지 않는다', () => {
+  const tab = (): Promise<void> => press('{Tab}');
+  const shiftTab = (): Promise<void> => press('{Shift>}{Tab}{/Shift}');
+  const together = (): void => {
+    expect(document.activeElement).toBe(focused());
+    expect(root().querySelectorAll('.k-plate.is-on')).toHaveLength(1);
+    expect(root().querySelectorAll('.is-focus')).toHaveLength(1);
+  };
+
+  it('메인: Tab은 다음 항목, 마지막에서는 처음으로 돈다. Shift+Tab은 거꾸로', async () => {
+    const { menu } = make();
+    menu.show('main');
+    await press('{ArrowUp}');
+    expect(focusedText()).toContain('설정');
+    await tab();
+    expect(focusedText()).toContain('레이스 시작');
+    together();
+    await tab();
+    expect(focusedText()).toContain('차고');
+    together();
+    await shiftTab();
+    await shiftTab();
+    expect(focusedText()).toContain('설정');
+    together();
+  });
+
+  it('레이스 설정: 줄마다 지금 값 → 출발 → 차 바꾸기 순서로 돌고, 값은 바뀌지 않는다', async () => {
+    const { menu, save } = make();
+    menu.show('setup');
+    const before = JSON.stringify(save.data.last);
+    const seen: string[] = [];
+    for (let i = 0; i < 6; i++) {
+      await tab();
+      seen.push(focusedText());
+      together();
+    }
+    expect(seen).toEqual(['차 바꾸기', '노을', '맑음', '3랩', '7대', '출발']);
+    expect(JSON.stringify(save.data.last)).toBe(before);
+    await shiftTab();
+    expect(focusedText()).toBe('7대');
+  });
+
+  it('차고: 색상(고른 색) ↔ 차(보고 있는 차)를 오간다. 둘러보는 중에는 색상에 가지 않는다', async () => {
+    const { menu, save } = make();
+    menu.show('garage');
+    await tab();
+    expect(focused()?.getAttribute('aria-label')).toBe('기본 색');
+    together();
+    await tab();
+    expect(focusedText()).toBe('911 GT3 RS');
+    await press('{ArrowRight}');
+    await tab();
+    expect(focusedText()).toBe('GT Black Series');
+    together();
+    expect(save.data.last.carId).toBe('porsche-911-gt3-rs');
+  });
+
+  it('메뉴가 보이는 동안 Tab은 메뉴 밖(브라우저)으로 나가지 않는다. 숨어 있으면 건드리지 않는다', () => {
+    const { menu } = make();
+    const send = (init: KeyboardEventInit = {}): KeyboardEvent => {
+      const e = new KeyboardEvent('keydown', { code: 'Tab', key: 'Tab', bubbles: true, cancelable: true, ...init });
+      window.dispatchEvent(e);
+      return e;
+    };
+    expect(send().defaultPrevented).toBe(false);
+    // 포커스 항목이 없는 화면(타이틀·결과)에서도 삼킨다.
+    for (const s of ['title', 'main', 'results'] as const) {
+      menu.show(s);
+      expect(send().defaultPrevented).toBe(true);
+    }
+    // 브라우저 단축키(Ctrl+Tab 등)는 그대로 둔다.
+    expect(send({ ctrlKey: true }).defaultPrevented).toBe(false);
+    menu.hide();
+    expect(send().defaultPrevented).toBe(false);
+  });
+
+  it('빈 곳이나 조작 안내 줄을 눌러도 실제 포커스가 흰 판을 떠나지 않는다', async () => {
+    const { menu } = make();
+    menu.show('settings');
+    await userEvent.click(root().querySelector('.mn-head')!);
+    together();
+    expect(focusedText()).toBe('높음');
+    await userEvent.click(root().querySelector('.mn-bar .k-prompt')!);
+    together();
+  });
+});
+
 describe('레이스 설정', () => {
   it('첫 포커스는 출발이고 Enter로 출발한다(메뉴는 숨는다)', async () => {
     const { menu, calls } = make();

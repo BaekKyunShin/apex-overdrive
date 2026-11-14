@@ -61,7 +61,8 @@ const HOME: ReadonlySet<MenuScreen> = new Set<MenuScreen>(['title', 'main']);
  *   그 화면의 윗단계(PARENT)로 간다.
  *
  * ── 키 (전 화면 공통, `KeyboardEvent.code`) ──────────────────────────────
- *   ↑↓←→ / WASD 포커스 이동 · Enter/Space 선택 · Esc/Backspace 뒤로 · 마우스 올림 = 포커스, 클릭 = 선택.
+ *   ↑↓←→ / WASD 포커스 이동(위아래는 끝에서 돌고, 좌우는 끝에서 멈춘다) · Tab/Shift+Tab 다음·이전 정거장 ·
+ *   Enter/Space 선택 · Esc/Backspace 뒤로 · 마우스 올림 = 포커스, 클릭 = 선택.
  *   메뉴가 숨어 있을 때(레이스 중)는 Esc(일시정지)만 듣고 나머지는 건드리지 않는다.
  */
 export class Menu {
@@ -233,6 +234,12 @@ export class Menu {
     if (dir) {
       e.preventDefault();
       this.focus.move(dir);
+      return;
+    }
+    if (e.code === 'Tab') {
+      // 브라우저에 맡기면 실제 포커스만 판을 떠나 메뉴 밖으로 나간다: 다음(Shift면 이전) 정거장으로 직접 옮긴다.
+      e.preventDefault();
+      this.focus.tab(e.shiftKey);
       return;
     }
     if (isSelectCode(e.code)) {

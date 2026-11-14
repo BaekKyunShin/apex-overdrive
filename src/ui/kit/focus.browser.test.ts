@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { userEvent } from 'vitest/browser';
 import './tokens.css';
 import './kit.css';
 import { FocusScope } from './focus';
@@ -226,14 +227,49 @@ describe('FocusScope — 묶음(세그먼트)', () => {
     expect(picked).toEqual(['night']);
   });
 
-  it('data-nav-wrap 묶음은 줄 끝에서 반대쪽 끝으로 돈다', () => {
+  it('가로는 어떤 묶음에서도 줄 끝에서 멈춘다 — data-nav-wrap이 붙어 있어도 돌지 않는다', () => {
     const picked: string[] = [];
     const seg = segmented(screen, { label: '날씨', choices: [{ value: 'a', label: '가' }, { value: 'b', label: '나' }, { value: 'c', label: '다' }], value: 'c', onChange: (v) => picked.push(v), wrap: true });
     scope.reset(screen);
     expect(scope.current).toBe(seg.options[2]);
-    scope.move('right');
+    expect(scope.move('right')).toBe(false);
+    expect(scope.current).toBe(seg.options[2]);
+    expect(picked).toEqual([]);
+    scope.move('left');
+    scope.move('left');
+    expect(scope.move('left')).toBe(false);
     expect(scope.current).toBe(seg.options[0]);
-    expect(picked).toEqual(['a']);
+  });
+
+  it('색 견본 줄도 좌우 끝에서 멈춘다', () => {
+    const row = document.createElement('div');
+    row.dataset.navGroup = '';
+    row.dataset.navAuto = '';
+    row.style.cssText = 'display:flex;gap:8px';
+    screen.append(row);
+    const picked: string[] = [];
+    const dots = ['빨강', '파랑', '노랑'].map((name) => swatch(row, name, '#b5121b', () => picked.push(name)));
+    dots[0]!.classList.add('is-selected');
+    scope.reset(screen);
+    expect(scope.move('left')).toBe(false);
+    scope.move('right');
+    scope.move('right');
+    expect(scope.move('right')).toBe(false);
+    expect(scope.current).toBe(dots[2]);
+    expect(picked).toEqual(['파랑', '노랑']);
+  });
+
+  it('위아래는 끝에서 반대쪽 끝으로 돈다', () => {
+    const top = button(screen, '위', noop);
+    const seg = tod(noop);
+    const bottom = button(screen, '아래', noop);
+    scope.reset(screen, bottom);
+    scope.move('down');
+    expect(scope.current).toBe(top);
+    scope.move('up');
+    expect(scope.current).toBe(bottom);
+    scope.move('up');
+    expect(scope.current).toBe(seg.options[1]);
   });
 
   it('첫 항목이 묶음이면 처음 포커스는 그 묶음의 지금 값', () => {
@@ -268,6 +304,208 @@ describe('FocusScope — 묶음(세그먼트)', () => {
     expect(seg.value).toBe('day');
     expect(seg.options[0]!.classList.contains('is-selected')).toBe(true);
     expect(picked).toEqual([]);
+  });
+});
+
+describe('FocusScope — Tab(정거장 순서)', () => {
+  /** 위 버튼 · 세그먼트(지금 값 노을) · 버튼 줄(출발 · 차 바꾸기). */
+  function build(): { top: HTMLButtonElement; seg: ReturnType<typeof segmented<string>>; go: HTMLButtonElement; other: HTMLButtonElement; picked: string[] } {
+    const picked: string[] = [];
+    const top = button(screen, '위', noop);
+    const seg = segmented(screen, {
+      label: '시간대',
+      choices: [
+        { value: 'day', label: '낮' },
+        { value: 'sunset', label: '노을' },
+        { value: 'night', label: '밤' },
+      ],
+      value: 'sunset',
+      onChange: (v) => picked.push(v),
+    });
+    const row = document.createElement('div');
+    row.dataset.navGroup = '';
+    row.style.cssText = 'display:flex;gap:8px';
+    screen.append(row);
+    const go = button(row, '출발', noop, 'go');
+    go.dataset.navEntry = '';
+    const other = button(row, '차 바꾸기', noop);
+    return { top, seg, go, other, picked };
+  }
+
+  it('문서 순서로 다음 정거장: 자동 선택 묶음은 지금 값 칸 하나, 버튼은 하나씩. 끝에서는 처음으로 돈다', () => {
+    const { top, seg, go, other, picked } = build();
+    scope.reset(screen, top);
+    const seen: (HTMLElement | null)[] = [];
+    for (let i = 0; i < 5; i++) {
+      expect(scope.tab()).toBe(true);
+      seen.push(scope.current);
+    }
+    expect(seen).toEqual([seg.options[1], go, other, top, seg.options[1]]);
+    // 지나가기만 한다: 값은 바뀌지 않는다.
+    expect(picked).toEqual([]);
+    expect(seg.value).toBe('sunset');
+    expect(document.activeElement).toBe(scope.current);
+    expect(platesOn()).toHaveLength(1);
+  });
+
+  it('거꾸로(Shift+Tab)는 이전 정거장, 처음에서는 끝으로 돈다', () => {
+    const { top, seg, go, other } = build();
+    scope.reset(screen, top);
+    const seen: (HTMLElement | null)[] = [];
+    for (let i = 0; i < 4; i++) {
+      scope.tab(true);
+      seen.push(scope.current);
+    }
+    expect(seen).toEqual([other, go, seg.options[1], top]);
+  });
+
+  it('묶음 안에서 옮겨 값을 바꾼 뒤에는 그 값 칸이 정거장이다', () => {
+    const { top, seg } = build();
+    scope.reset(screen, top);
+    scope.tab();
+    scope.move('right');
+    expect(scope.current).toBe(seg.options[2]);
+    scope.tab(true);
+    expect(scope.current).toBe(top);
+    scope.tab();
+    expect(scope.current).toBe(seg.options[2]);
+  });
+
+  it('포커스가 없으면 첫 정거장(거꾸로면 마지막)으로 가고, 항목이 없으면 아무 일도 하지 않는다', () => {
+    scope.reset(screen);
+    expect(scope.current).toBeNull();
+    expect(scope.tab()).toBe(false);
+    const { top, other } = build();
+    expect(scope.tab()).toBe(true);
+    expect(scope.current).toBe(top);
+    scope.clear();
+    scope.tab(true);
+    expect(scope.current).toBe(other);
+  });
+
+  it('정거장이 하나뿐이면 그 자리에 머문다', () => {
+    const only = button(screen, '하나', noop);
+    scope.reset(screen);
+    expect(scope.tab()).toBe(false);
+    expect(scope.current).toBe(only);
+  });
+});
+
+describe('FocusScope — 마우스', () => {
+  /** el 가운데로 포인터를 옮긴다(실제 포인터를 움직이는 대신 이벤트를 직접 보낸다). */
+  const pointTo = (el: Element): void => {
+    const r = el.getBoundingClientRect();
+    el.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }));
+  };
+  /** 화면의 빈 곳(x, y)으로 포인터를 옮긴다. */
+  const pointAt = (x: number, y: number): boolean => screen.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: x, clientY: y }));
+
+  const seg3 = (onChange: (v: string) => void = noop) =>
+    segmented(screen, {
+      label: '시간대',
+      choices: [
+        { value: 'day', label: '낮' },
+        { value: 'sunset', label: '노을' },
+        { value: 'night', label: '밤' },
+      ],
+      value: 'sunset',
+      onChange,
+    });
+
+  it('올리면 포커스가 옮겨 가고(고르지는 않는다), 가만히 있는 포인터는 포커스를 뺏지 않는다', () => {
+    const picked: string[] = [];
+    const a = button(screen, '하나', noop);
+    const seg = seg3((v) => picked.push(v));
+    scope.reset(screen);
+    pointTo(seg.options[2]!);
+    expect(scope.current).toBe(seg.options[2]);
+    expect(picked).toEqual([]);
+    // 같은 자리의 이벤트(화면이 바뀌어 포인터 밑이 달라졌을 때)는 무시한다.
+    scope.focus(a);
+    pointTo(seg.options[2]!);
+    expect(scope.current).toBe(a);
+  });
+
+  it('자동 선택 묶음: 고르지 않은 칸에 올려 둔 포커스는 포인터가 묶음을 떠나면 고른 칸으로 돌아간다', () => {
+    const picked: string[] = [];
+    button(screen, '하나', noop);
+    const seg = seg3((v) => picked.push(v));
+    scope.reset(screen);
+    pointTo(seg.options[2]!);
+    expect(scope.current).toBe(seg.options[2]);
+    pointAt(700, 500);
+    expect(scope.current).toBe(seg.options[1]);
+    expect(document.activeElement).toBe(seg.options[1]);
+    expect(platesOn()).toHaveLength(1);
+    expect(picked).toEqual([]);
+  });
+
+  it('묶음 안의 틈(칸 사이)을 지나는 동안에는 올려 둔 칸에 그대로 있다', () => {
+    const seg = seg3();
+    seg.el.style.cssText = 'display:flex;gap:40px;padding:10px';
+    scope.reset(screen);
+    pointTo(seg.options[0]!);
+    const r = seg.options[0]!.getBoundingClientRect();
+    seg.el.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: r.right + 20, clientY: r.top + 2 }));
+    expect(scope.current).toBe(seg.options[0]);
+  });
+
+  it('올려 둔 칸을 Enter로 고르면 그 칸이 고른 칸이 되어, 포인터가 떠나도 그 자리에 남는다', () => {
+    const seg = seg3();
+    scope.reset(screen);
+    pointTo(seg.options[2]!);
+    scope.activate();
+    expect(seg.value).toBe('night');
+    pointAt(700, 500);
+    expect(scope.current).toBe(seg.options[2]);
+  });
+
+  it('묶음을 떠나 다른 항목 위로 가면 그 항목이 포커스를 받는다', () => {
+    const a = button(screen, '하나', noop);
+    const seg = seg3();
+    scope.reset(screen);
+    pointTo(seg.options[0]!);
+    pointTo(a);
+    expect(scope.current).toBe(a);
+  });
+
+  it('포인터가 화면 밖으로 나가도 고른 칸으로 돌아간다', () => {
+    const seg = seg3();
+    scope.reset(screen);
+    pointTo(seg.options[0]!);
+    root.dispatchEvent(new PointerEvent('pointerleave'));
+    expect(scope.current).toBe(seg.options[1]);
+  });
+
+  it('자동 선택이 아닌 목록·버튼 줄에서는 포인터가 떠나도 포커스가 남는다', () => {
+    button(screen, '하나', noop);
+    const b = button(screen, '둘', noop);
+    scope.reset(screen);
+    pointTo(b);
+    pointAt(700, 500);
+    expect(scope.current).toBe(b);
+  });
+
+  it('빈 곳이나 포커스 대상이 아닌 버튼을 눌러도 실제 포커스가 흰 판을 떠나지 않는다', async () => {
+    const a = button(screen, '하나', noop);
+    const blank = document.createElement('div');
+    blank.style.cssText = 'width:200px;height:80px';
+    screen.append(blank);
+    let pressed = 0;
+    const side = document.createElement('button');
+    side.type = 'button';
+    side.tabIndex = -1;
+    side.textContent = '안내 줄 버튼';
+    side.addEventListener('click', () => pressed++);
+    screen.append(side);
+    scope.reset(screen);
+    await userEvent.click(blank);
+    expect(scope.current).toBe(a);
+    expect(document.activeElement).toBe(a);
+    await userEvent.click(side);
+    expect(pressed).toBe(1);
+    expect(document.activeElement).toBe(a);
+    expect(platesOn()).toHaveLength(1);
   });
 });
 
