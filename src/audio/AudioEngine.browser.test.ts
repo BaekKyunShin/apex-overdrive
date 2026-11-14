@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CARS } from '../data/cars';
 import { AudioEngine, EngineVoice, RoadVoice } from './AudioEngine';
+import { EngineLoopBank } from './engineLoops';
 import { whooshShape } from './passBy';
 
 const SR = 44100;
@@ -96,6 +97,16 @@ describe('속도감 소리 크기(오프라인 렌더)', () => {
     const p = peak(buf);
     expect(Number.isFinite(p)).toBe(true);
     expect(p).toBeLessThan(1);
+  });
+});
+
+describe('엔진 소리 준비', () => {
+  it('미리 조각내어 만들어 둔 루프로 세운 엔진 소리는 그 자리에서 합성한 것과 같다', async () => {
+    const direct = rms(await render(1.6, engine), 1, 1.5);
+    const loops = await new EngineLoopBank(() => Promise.resolve()).prepare(SPEC.engine);
+    const banked = rms(await render(1.6, (a) => new EngineVoice(a, SPEC, loops).update(7200, 1, false, false, 1 / 60)), 1, 1.5);
+    expect(banked).toBeGreaterThan(0.01);
+    expect(Math.abs(db(banked, direct))).toBeLessThan(0.05);
   });
 });
 

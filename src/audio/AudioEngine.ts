@@ -1,10 +1,9 @@
 import { clamp, smoothstep } from '../core/math';
 import type { CarSpec } from '../sim/vehicle/types';
-import { ENGINE_VOICES, engineBands, synthEngineLoop } from './engineSynth';
+import { ENGINE_LOOP_RATE, engineFloorRpm, synthEngineLoops, type EngineLoop } from './engineLoops';
 import { airRush, roadRoar, windGain, type WhooshShape } from './passBy';
 import { REFERENCE_VOLUME, volumeStages } from './volume';
 
-const SYNTH_RATE = 32000;
 /** 다듬어 둔 마스터 크기(소리 크기 설정이 보통일 때). */
 const MASTER_LEVEL = 0.85;
 /** 소리 크기를 바꿀 때 옛 값에서 새 값으로 이어 붙이는 시간(초): 뚝 끊기는 소리가 나지 않게. */
@@ -244,23 +243,27 @@ export class EngineVoice {
   private boost = 0;
   private lastThrottle = 0;
 
-  constructor(audio: AudioEngine, spec: CarSpec) {
+  /**
+   * loops = 이 차의 엔진 루프 한 벌. 미리 조각내어 만들어 둔 것(EngineLoopBank)을 주면 여기서는 버퍼에 옮기기만 한다.
+   * 안 주면 지금 한꺼번에 합성한다(수십 ms).
+   */
+  constructor(audio: AudioEngine, spec: CarSpec, loops: readonly EngineLoop[] = synthEngineLoops(spec.engine)) {
     this.audio = audio;
     const ctx = audio.ctx;
     const e = spec.engine;
-    this.idle = e.electric ? 600 : e.idleRpm;
+    this.idle = engineFloorRpm(e);
     this.redline = e.redlineRpm;
     this.turbo = e.turbo;
     this.out = ctx.createGain();
     this.out.gain.value = 0;
     this.gate = ctx.createGain();
     this.out.connect(this.gate).connect(audio.engineBus);
-    const voice = ENGINE_VOICES[e.sound];
     const start = ctx.currentTime + 0.05;
-    for (const rpm of engineBands(this.idle, this.redline)) {
+    for (const loop of loops) {
+      const rpm = loop.rpm;
       const make = (load: 'on' | 'off'): [AudioBufferSourceNode, GainNode] => {
-        const data = synthEngineLoop(voice, rpm, load, SYNTH_RATE);
-        const buf = ctx.createBuffer(1, data.length, SYNTH_RATE);
+        const data = loop[load];
+        const buf = ctx.createBuffer(1, data.length, ENGINE_LOOP_RATE);
         buf.copyToChannel(data, 0);
         const src = ctx.createBufferSource();
         src.buffer = buf;
