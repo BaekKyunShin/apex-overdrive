@@ -1,6 +1,7 @@
 /*
  * 연출 층: 레터박스·타이틀 카드·건너뛰기 안내·검은 화면·결승 자막·색종이. "Pit Wall" 토큰(../kit/tokens.css).
  * 글자는 장면 위에 바로 놓이고, 왼쪽 아래 모서리의 가림막이 대비를 만든다. 기울임·skew 없음.
+ * 건너뛰기 안내는 다른 화면의 조작 안내 줄과 같은 자리(왼쪽 아래)에 선다.
  */
 .cine {
   /*
@@ -11,6 +12,9 @@
    */
   --bar: clamp(4vh, calc((100vh - 100vw / 2.39) / 2), 16vh);
   --bars: 0;
+  /* 조작 안내 줄(메뉴의 .mn-bar)의 자리: 바닥에서 --safe-y, 키캡 한 줄 높이. 건너뛰기 안내가 여기에 선다. */
+  --prompt-h: max(22px, calc(28 * var(--u)));
+  --prompt-top: calc(var(--safe-y) + var(--prompt-h));
   position: absolute;
   inset: 0;
   z-index: 10;
@@ -70,22 +74,33 @@
 /* ── 타이틀 카드·결승 자막: 왼쪽 아래(메뉴와 같은 왼쪽 정렬선), 아래 레터박스 바로 위 ── */
 .cine-title,
 .cine-cap {
+  /* --edge = 레터박스 윗변, --lift = 그 위로 띄우는 높이. */
+  --edge: calc(var(--bar) * var(--bars));
+  --lift: calc(52 * var(--u));
   position: absolute;
   left: var(--safe-x);
-  bottom: calc(var(--bar) * var(--bars) + 52 * var(--u));
+  bottom: calc(var(--edge) + var(--lift));
   isolation: isolate;
 }
 
-/* 가림막: 화면 왼쪽 아래 모서리에서 번지는 어둠(밝은 하늘·눈 위에서도 글자가 읽힌다). */
+/*
+ * 타이틀 카드 아래에는 건너뛰기 안내가 선다(조작 안내 줄 자리). 16:9에서는 그 줄이 레터박스 띠 안이라 지금 자리 그대로이고,
+ * 띠가 얇은 화면(21:9)에서는 카드를 그 줄 위로 올린다 — 겹치지 않게.
+ */
+.cine-title {
+  --lift: calc(max(var(--edge), var(--prompt-top)) - var(--edge) + 52 * var(--u));
+}
+
+/* 가림막: 화면 왼쪽 아래 모서리(레터박스 윗변)에서 번지는 어둠(밝은 하늘·눈 위에서도 글자가 읽힌다). */
 .cine-title::before,
 .cine-cap::before {
   content: '';
   position: absolute;
   left: calc(-1 * var(--safe-x));
-  bottom: calc(-52 * var(--u));
+  bottom: calc(-1 * var(--lift));
   z-index: -1;
   width: calc(1280 * var(--u));
-  height: calc(560 * var(--u));
+  height: calc(508 * var(--u) + var(--lift));
   background: radial-gradient(ellipse 100% 100% at 0% 100%, rgba(var(--ink-rgb), 0.86), rgba(var(--ink-rgb), 0.58) 42%, rgba(var(--ink-rgb), 0) 74%);
   opacity: 0;
   transition: opacity 0.6s;
@@ -230,15 +245,19 @@
   stroke-linejoin: round;
 }
 
-/* ── 건너뛰기 안내: 아래 레터박스 안 오른쪽(메뉴 조작 안내 줄과 같은 키캡) ── */
+/*
+ * ── 건너뛰기 안내: 조작 안내 줄과 같은 자리(왼쪽 정렬선, 바닥에서 --safe-y)·같은 키캡 ──
+ * 조작 안내는 모든 화면에서 왼쪽 아래 한 곳에 있다(메뉴·결과 화면의 .mn-bar). 16:9에서는 아래 레터박스 띠 안에 놓이고,
+ * 띠가 얇은 화면에서는 타이틀 카드의 가림막 위에 놓인다.
+ */
 .cine-skip {
   position: absolute;
-  right: var(--safe-x);
-  bottom: calc(var(--bar) * var(--bars) * 0.5);
+  left: var(--safe-x);
+  bottom: var(--safe-y);
   display: flex;
   align-items: center;
-  gap: calc(8 * var(--u));
-  translate: 0 50%;
+  gap: var(--s-8);
+  min-height: var(--prompt-h);
   font-size: var(--fs-14);
   font-weight: 500;
   color: var(--mute);
@@ -251,10 +270,12 @@
   transition: opacity 0.6s 0.9s;
 }
 
+/* 키캡: 메뉴 조작 안내 줄의 .k-key와 같은 모양. */
 .cine-skip kbd {
   display: inline-grid;
   place-items: center;
-  height: max(22px, calc(28 * var(--u)));
+  min-width: var(--prompt-h);
+  height: var(--prompt-h);
   padding: 0 max(6px, calc(8 * var(--u)));
   border-radius: var(--r-plate);
   background: rgba(var(--paper-rgb), 0.07);

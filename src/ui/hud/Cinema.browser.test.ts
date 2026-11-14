@@ -1,4 +1,7 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { page } from 'vitest/browser';
+import { SaveStore } from '../../save/store';
+import { Menu, type MenuHandlers } from '../menu/Menu';
 import { CinemaOverlay } from './Cinema';
 import { ControlsHint } from './ControlsHint';
 import { Hud } from './Hud';
@@ -236,5 +239,59 @@ describe('HUD 출발 신호등·결과표', () => {
     expect(q('.hud').classList.contains('is-cinema')).toBe(true);
     hud.setCinema(false);
     expect(q('.hud').classList.contains('is-cinema')).toBe(false);
+  });
+});
+
+describe('건너뛰기 안내 — 조작 안내 줄과 같은 자리', () => {
+  const initialViewport = { width: window.innerWidth, height: window.innerHeight };
+  let menu: Menu | null = null;
+
+  afterEach(() => {
+    menu?.hide();
+    menu = null;
+  });
+  afterAll(() => page.viewport(initialViewport.width, initialViewport.height));
+
+  /** 화면을 꽉 채운 연출 층 + 결과 화면의 조작 안내 줄(같은 자리인지 견줄 기준). */
+  async function stage(width: number, height: number): Promise<void> {
+    await page.viewport(width, height);
+    host.style.cssText = 'position:fixed;inset:0';
+    const c = new CinemaOverlay(host);
+    c.setTitle({ name: 'Neo City Circuit', nameKo: '네오 시티 서킷', lengthKm: 3.36, laps: 3, cars: 8, timeOfDay: 'sunset', weather: 'clear' });
+    c.update({ letterbox: 1, title: 1, fade: 0, skippable: true });
+    const noop = (): void => {};
+    const handlers: MenuHandlers = { preview: noop, start: noop, restart: noop, backToMenu: noop, resume: noop, canPause: () => false, pause: noop, stage: noop, previewConditions: noop };
+    menu = new Menu(host, new SaveStore(null), handlers);
+    menu.show('results');
+  }
+
+  it('왼쪽 정렬선, 조작 안내 줄과 같은 높이에 같은 키캡으로 선다', async () => {
+    await stage(1280, 720);
+    const key = q('.cine-skip kbd');
+    const ref = q('.mn-bar .k-key');
+    const [a, b] = [key.getBoundingClientRect(), ref.getBoundingClientRect()];
+    expect(Math.round(a.left)).toBe(Math.round(b.left));
+    expect(Math.round(a.left)).toBe(Math.round(q('.cine-title').getBoundingClientRect().left));
+    expect(Math.abs(a.bottom - b.bottom)).toBeLessThanOrEqual(1);
+    expect(Math.abs(a.height - b.height)).toBeLessThanOrEqual(0.5);
+    const look = (el: HTMLElement): string[] => {
+      const cs = getComputedStyle(el);
+      return [cs.borderRadius, cs.boxShadow, cs.backgroundColor, cs.fontSize, cs.fontWeight, cs.fontFamily, cs.minWidth, cs.paddingLeft, cs.color];
+    };
+    expect(look(key)).toEqual(look(ref));
+  });
+
+  it.each([
+    ['16:9', 1280, 720],
+    ['21:9', 1680, 720],
+    ['4:3', 1024, 768],
+  ])('타이틀 카드와 겹치지 않는다(%s)', async (_name, width, height) => {
+    await stage(width, height);
+    const skip = q('.cine-skip').getBoundingClientRect();
+    const title = q('.cine-title').getBoundingClientRect();
+    expect(skip.top - title.bottom).toBeGreaterThanOrEqual(16);
+    // 화면 밖으로 나가지 않는다.
+    expect(skip.bottom).toBeLessThan(height);
+    expect(title.top).toBeGreaterThan(0);
   });
 });
