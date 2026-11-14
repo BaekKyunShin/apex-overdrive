@@ -106,4 +106,5 @@ src/data     차 12종 스펙 · 트랙 · 시간대·날씨 · 가상 드라이
 - E2E는 `reuseExistingServer: true` — 4173에 이미 떠 있는 preview가 있으면 그걸 쓴다(낡은 빌드로 시험할 수 있음).
 - 사용자 전역 dcg 훅이 `rm -rf`·`git checkout --`를 막는다. 우회하지 말고 다른 방법을 쓴다.
 - 서브에이전트 워크트리는 `.claude/worktrees/`(gitignore). 각자 커밋하지 않는 `vite.agent.config.ts`(`mergeConfig(base, { cacheDir: '.vite-agent-cache', server: { fs: { allow: ['<저장소 루트>'] } } })`)로 캐시를 나눈다. `fs.allow`가 없으면 심볼릭 링크된 `node_modules`의 글꼴 파일이 403으로 막혀 화면이 시스템 글꼴로 찍힌다. 메인 체크아웃은 병합 전용으로 두고 작업은 워크트리에서 한다.
+- 메뉴 전용 배경 흐림 패스는 세기 0이면 합성기가 건너뛴다(레이스 중 비용 0). 메뉴에서는 하늘 사진을 띠로 나눠 미리 올려 둔다(`src/render/env/warmQueue.ts`) — 한 번에 올리면 8192×2048 한 장에 76ms 멈춘다.
 - 차 모델의 고정 부품(캘리퍼 등)을 따로 떼면 재질별 합치기에서 빠져 그리기 횟수가 폭증한다(911 한 대 1000회) → `modelCar.browser.test.ts`의 차별 그리기 횟수 상한이 지킨다.
