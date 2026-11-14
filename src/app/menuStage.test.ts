@@ -416,6 +416,67 @@ describe('메뉴 배경 화면 전환', () => {
   });
 });
 
+describe('움직임 줄이기(prefers-reduced-motion)', () => {
+  function stillStage(screen: StageScreen, car = TALL): MenuStage {
+    const s = stageOf(screen, car);
+    s.setReducedMotion(true);
+    return s;
+  }
+
+  it('화면이 바뀌면 미끄러지지 않고 다음 프레임에 곧바로 새 구도다', () => {
+    for (const from of STAGE_SCREENS)
+      for (const to of STAGE_SCREENS) {
+        if (from === to) continue;
+        const s = stillStage(from);
+        s.update(1 / 60, 16 / 9);
+        s.setScreen(to);
+        expect(s.screen).toBe(to);
+        expect(s.moving, `${from}→${to}`).toBe(false);
+        expect(close(s.update(1 / 60, 16 / 9), stageOf(to).update(0, 16 / 9)), `${from}→${to}`).toBe(true);
+      }
+  });
+
+  it('머무는 동안 숨쉬기(좌우 왕복·달리 인)가 없다: 자세가 변하지 않는다', () => {
+    for (const screen of STAGE_SCREENS) {
+      const s = stillStage(screen);
+      const first = { ...s.update(1 / 60, 16 / 9) };
+      let pose = first;
+      for (let t = 0; t < 60; t += 0.5) pose = s.update(0.5, 16 / 9);
+      expect(close(pose, first), screen).toBe(true);
+      // 멈춘 구도에서도 차는 구도 영역 안에 있다.
+      expect(inside(screenBox(pose, TALL, 16 / 9), MENU_SHOTS[screen].frame), screen).toBe(true);
+    }
+  });
+
+  it('차를 바꿔도 카메라가 따라 미끄러지지 않고 곧바로 새 치수에 맞춘다', () => {
+    const s = stillStage('garage', SMALL);
+    s.update(1 / 60, 16 / 9);
+    s.setCar(TALL);
+    expect(close(s.update(1 / 60, 16 / 9), stageOf('garage', TALL).update(0, 16 / 9))).toBe(true);
+  });
+
+  it('전환 도중에 켜면 그 자리에서 끝 구도로 간다', () => {
+    const s = stageOf('title');
+    s.setScreen('setup');
+    for (let t = 0; t < 0.3; t += 1 / 120) s.update(1 / 120, 16 / 9);
+    expect(s.moving).toBe(true);
+    s.setReducedMotion(true);
+    expect(s.moving).toBe(false);
+    expect(close(s.update(1 / 60, 16 / 9), stageOf('setup').update(0, 16 / 9))).toBe(true);
+  });
+
+  it('끄면 다시 전환하고 숨쉰다', () => {
+    const s = stillStage('main');
+    s.setReducedMotion(false);
+    const rest = { ...s.update(1 / 60, 16 / 9) };
+    let pose = rest;
+    for (let t = 0; t < 5; t += 0.1) pose = s.update(0.1, 16 / 9);
+    expect(close(pose, rest)).toBe(false);
+    s.setScreen('garage');
+    expect(s.moving).toBe(true);
+  });
+});
+
 describe('메뉴 배경 좌표·보조', () => {
   it('차 상자 가운데는 무게중심(차 원점)에서 축거 가운데 쪽으로 치우친다', () => {
     const rear = stageCar({ dims: { length: 4.5, width: 1.9, height: 1.3, wheelbase: 2.5 }, weightFront: 0.4 });

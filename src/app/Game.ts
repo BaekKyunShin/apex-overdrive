@@ -366,6 +366,11 @@ export class Game {
     this.startRace();
     this.beginShow(true);
 
+    // 움직임 줄이기 설정: 메뉴 카메라가 화면 전환 때 미끄러지지 않고, 머무는 동안에도 멈춰 있는다.
+    const still = window.matchMedia('(prefers-reduced-motion: reduce)');
+    this.stage.setReducedMotion(still.matches);
+    still.addEventListener('change', (e) => this.stage.setReducedMotion(e.matches));
+
     this.timer.connect(document);
     window.addEventListener('resize', () => this.resize());
     this.resize();
