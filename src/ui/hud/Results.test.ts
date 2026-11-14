@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { formatGap, resultDriver } from './Results';
+import { type ResultRow, formatGap, resultCells, resultDriver } from './Results';
+import { stripeColor } from './teamColor';
 
 describe('결과표 1위와의 차', () => {
   it('1분 아래는 초.밀리초', () => {
@@ -27,7 +28,43 @@ describe('결과표 이름 칸', () => {
     expect(resultDriver({ driver: '', tag: '', isPlayer: false })).toBeUndefined();
   });
 
-  it('내 줄은 지금처럼 차 이름만', () => {
-    expect(resultDriver({ driver: 'Me', tag: 'YOU', isPlayer: true })).toBeUndefined();
+  it('내 줄의 드라이버 칸은 "나"다(드라이버 정보가 와도)', () => {
+    expect(resultDriver({ driver: 'Me', tag: 'YOU', isPlayer: true })).toBe('나');
+    expect(resultDriver({ isPlayer: true })).toBe('나');
+  });
+});
+
+describe('결과표 줄의 열 — resultCells', () => {
+  const row = (over: Partial<ResultRow>): ResultRow => ({ position: 1, name: 'Nissan GT-R NISMO', isPlayer: false, ...over });
+
+  it('상대에게 드라이버 정보가 있으면 모든 줄이 같은 열 구조다: 내 줄도 드라이버 칸("나") + 차 칸', () => {
+    const cells = resultCells([
+      row({ name: 'Porsche Taycan Turbo GT', driver: 'M. Tarsik', tag: 'TAR', color: '#00a19c' }),
+      row({ name: 'Porsche 911 GT3 RS', color: '#123456', isPlayer: true }),
+    ]);
+    expect(cells).toEqual([
+      { driver: 'M. Tarsik', car: 'Porsche Taycan Turbo GT', stripe: '#00a19c' },
+      // 내 줄의 띠는 팀 색이 아니다(흰 판에 맞는 색을 CSS가 칠한다).
+      { driver: '나', car: 'Porsche 911 GT3 RS', stripe: '' },
+    ]);
+  });
+
+  it('어두운 팀 색 띠는 밝기 바닥까지 올린다', () => {
+    const [cell] = resultCells([row({ driver: 'E. Halden', color: '#0b3d91' })]);
+    expect(cell!.stripe).toBe(stripeColor('#0b3d91'));
+    expect(cell!.stripe).not.toBe('#0b3d91');
+  });
+
+  it('드라이버 정보가 없는 상대 줄도 차 이름은 차 칸에 둔다(드라이버 칸은 비운다)', () => {
+    const cells = resultCells([row({ driver: 'K. Velasco' }), row({ name: 'Audi R8 V10 performance' })]);
+    expect(cells[1]).toEqual({ driver: '', car: 'Audi R8 V10 performance', stripe: '' });
+  });
+
+  it('상대에게 드라이버 정보가 하나도 없으면(연습 주행 등) 드라이버 칸 없이 차 이름만', () => {
+    const cells = resultCells([row({ name: 'A' }), row({ name: 'Porsche 911 GT3 RS', driver: 'Me', isPlayer: true })]);
+    expect(cells).toEqual([
+      { car: 'A', stripe: '' },
+      { car: 'Porsche 911 GT3 RS', stripe: '' },
+    ]);
   });
 });

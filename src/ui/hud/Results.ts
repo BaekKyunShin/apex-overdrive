@@ -1,5 +1,6 @@
 import { formatLapTime } from './format';
 import { h } from './dom';
+import { stripeColor } from './teamColor';
 
 export interface ResultRow {
   position: number;
@@ -28,10 +29,35 @@ const PLACE = ['is-gold', 'is-silver', 'is-bronze'];
 const HEAD = ['VICTORY', 'PODIUM', 'PODIUM'];
 const DEFAULT_TITLE = '레이스 결과';
 
-/** 이름 칸에 앞세울 드라이버(이름, 없으면 약칭). 내 줄과 드라이버 정보가 없는 줄은 없음 = 지금처럼 차 이름만. */
+/** 내 줄의 드라이버 칸에 적는 말. */
+const PLAYER_DRIVER = '나';
+
+/** 드라이버 칸에 적을 이름: 상대 줄은 이름(없으면 약칭, 둘 다 없으면 없음), 내 줄은 "나". */
 export function resultDriver(r: Pick<ResultRow, 'driver' | 'tag' | 'isPlayer'>): string | undefined {
-  if (r.isPlayer) return undefined;
+  if (r.isPlayer) return PLAYER_DRIVER;
   return r.driver || r.tag || undefined;
+}
+
+/** 결과표 한 줄의 이름 쪽 열. */
+export interface ResultCells {
+  /** 드라이버 칸. 표에 드라이버 칸이 없으면(상대의 드라이버 정보가 하나도 없을 때) 없음 = 차 이름만 한 칸으로 쓴다. */
+  driver?: string;
+  /** 차 이름. */
+  car: string;
+  /** 줄 앞 띠에 칠할 팀 색(밝기 바닥 적용). 없으면 빈 글자 — 내 줄의 띠는 판에 맞는 색을 CSS가 칠한다. */
+  stripe: string;
+}
+
+/**
+ * 줄마다 이름 쪽 열에 넣을 것. 상대에게 드라이버 정보가 하나라도 있으면 모든 줄이 같은 열 구조다
+ * (띠 + 드라이버 칸 + 차 칸 — 내 줄은 드라이버 칸에 "나"). 하나도 없으면(연습 주행 등) 차 이름만 쓴다.
+ */
+export function resultCells(rows: readonly ResultRow[]): ResultCells[] {
+  const withDrivers = rows.some((r) => !r.isPlayer && resultDriver(r) !== undefined);
+  return rows.map((r) => {
+    if (!withDrivers) return { car: r.name, stripe: '' };
+    return { driver: resultDriver(r) ?? '', car: r.name, stripe: r.isPlayer || !r.color ? '' : stripeColor(r.color) };
+  });
 }
 
 /** 1위와의 차(+1.234, 1분 넘으면 +1:02.345). 랩 시간처럼 반올림 대신 버린다. */
@@ -43,7 +69,9 @@ export function formatGap(ms: number): string {
 
 /**
  * 레이스 결과표(완주 뒤 화면 오른쪽): 큰 순위 → 표(줄이 차례로 들어온다). 내 줄은 흰 판, 전체 최고 랩은 보라.
- * 상대 줄은 드라이버 정보가 오면 팀 색 띠 + 드라이버 이름 + 작은 차 이름, 내 줄은 차 이름만.
+ * 드라이버 정보가 오면 모든 줄이 같은 열 구조다: 팀 색 띠 + 드라이버 이름 + 작은 차 이름. 내 줄도 드라이버 칸("나")과
+ * 차 칸을 따로 써서 차 이름이 다른 줄과 같은 자리·같은 굵기로 선다(띠는 흰 판에 맞는 먹색).
+ * 주행 중 순위표(`Standings.ts`)는 다르다 — 거기서는 내 줄이 차 이름이다.
  */
 export class Results {
   private readonly root: HTMLElement;
@@ -70,9 +98,9 @@ export class Results {
     h('div', 'hud-results__title hud-wide', titles, podium ? HEAD[pos - 1]! : title);
     if (info.subtitle) h('div', 'hud-results__sub', titles, info.subtitle);
 
-    const drivers = rows.map(resultDriver);
+    const cells = resultCells(rows);
     const cols = h('div', 'hud-results__cols', this.root);
-    for (const c of ['순위', drivers.some((d) => d !== undefined) ? '드라이버 · 차' : '차', '기록', '최고 랩']) h('span', '', cols, c);
+    for (const c of ['순위', cells.some((c) => c.driver !== undefined) ? '드라이버 · 차' : '차', '기록', '최고 랩']) h('span', '', cols, c);
 
     const table = h('div', 'hud-results__table', this.root);
     const winner = rows.find((r) => r.timeMs !== undefined)?.timeMs;
@@ -82,15 +110,16 @@ export class Results {
       const row = h('div', `hud-results__row${r.isPlayer ? ' is-player' : ''}`, table);
       row.style.setProperty('--i', String(i));
       h('span', 'hud-results__pos hud-num', row, String(r.position));
-      const driver = drivers[i];
-      if (driver === undefined) {
-        h('span', 'hud-results__name', row, r.name);
+      const cell = cells[i]!;
+      if (cell.driver === undefined) {
+        h('span', 'hud-results__name', row, cell.car);
       } else {
         const name = h('span', 'hud-results__name is-driver', row);
-        // 팀 색 띠는 순위와 이름 사이 틈에 놓여, 띠가 없는 줄과 이름 줄이 맞는다.
-        if (r.color) h('i', 'hud-results__team', name).style.background = r.color;
-        h('span', 'hud-results__driver', name, driver);
-        h('span', 'hud-results__car', name, r.name);
+        // 띠는 순위와 이름 사이 틈에 놓인다(칸을 차지하지 않는다). 내 줄의 띠 색은 CSS가 판에 맞춰 칠한다.
+        if (cell.stripe !== '') h('i', 'hud-results__team', name).style.background = cell.stripe;
+        else if (r.isPlayer) h('i', 'hud-results__team', name);
+        h('span', 'hud-results__driver', name, cell.driver);
+        h('span', 'hud-results__car', name, cell.car);
       }
       const time = r.timeMs === undefined ? 'DNF' : i === 0 || winner === undefined ? formatLapTime(r.timeMs) : formatGap(r.timeMs - winner);
       h('span', 'hud-results__time hud-num', row, time);

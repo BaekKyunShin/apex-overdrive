@@ -147,28 +147,66 @@ describe('HUD 출발 신호등·결과표', () => {
     expect(q('.hud-results__title').textContent).toBe('레이스 결과');
   });
 
-  it('결과표 이름 칸: 상대는 팀 색 띠 + 드라이버 이름 + 작은 차 이름, 내 줄은 차 이름만', () => {
+  it('결과표 이름 칸: 모든 줄이 띠 + 드라이버 칸 + 작은 차 이름 — 내 줄은 드라이버 칸에 "나", 띠는 판에 맞는 색', () => {
     hud.showResults(
       [
         { position: 1, name: 'Nissan GT-R NISMO', driver: 'Kai Velasco', tag: 'VEL', color: 'rgb(255, 128, 0)', timeMs: 270_000, bestLapMs: 88_000, isPlayer: false },
         { position: 2, name: 'Porsche 911 GT3 RS', driver: 'Me', tag: 'YOU', color: 'rgb(1, 2, 3)', timeMs: 271_234, bestLapMs: 87_500, isPlayer: true },
-        { position: 3, name: 'Nissan GT-R NISMO', tag: 'NOV', timeMs: 272_000, isPlayer: false },
+        { position: 3, name: 'Nissan GT-R NISMO', tag: 'NOV', color: '#0b3d91', timeMs: 272_000, isPlayer: false },
         { position: 4, name: 'Audi R8 V10 performance', timeMs: 273_000, isPlayer: false },
       ],
       undefined,
       { position: 2, total: 4 },
     );
     const cells = [...host.querySelectorAll<HTMLElement>('.hud-results__name')];
-    const part = (i: number, cls: string): string | undefined => cells[i]!.querySelector(`.hud-results__${cls}`)?.textContent ?? undefined;
+    const el = (i: number, cls: string): HTMLElement | null => cells[i]!.querySelector<HTMLElement>(`.hud-results__${cls}`);
+    const part = (i: number, cls: string): string | undefined => el(i, cls)?.textContent ?? undefined;
+    expect(cells.every((c) => c.classList.contains('is-driver'))).toBe(true);
     expect([part(0, 'driver'), part(0, 'car')]).toEqual(['Kai Velasco', 'Nissan GT-R NISMO']);
-    expect(getComputedStyle(cells[0]!.querySelector<HTMLElement>('.hud-results__team')!).backgroundColor).toBe('rgb(255, 128, 0)');
-    // 내 줄은 지금처럼 차 이름만(띠·드라이버 없음)
-    expect(cells[1]!.textContent).toBe('Porsche 911 GT3 RS');
-    expect(cells[1]!.querySelector('.hud-results__team')).toBeNull();
-    // 이름이 없으면 약칭, 둘 다 없으면 차 이름만
+    expect(getComputedStyle(el(0, 'team')!).backgroundColor).toBe('rgb(255, 128, 0)');
+    // 내 줄도 같은 열 구조: 드라이버 칸에 "나", 차 이름은 차 칸에. 띠는 팀 색이 아니라 흰 판 위에서 보이는 먹색이다.
+    expect([part(1, 'driver'), part(1, 'car')]).toEqual(['나', 'Porsche 911 GT3 RS']);
+    expect(getComputedStyle(el(1, 'team')!).backgroundColor).toBe('rgb(11, 13, 17)');
+    // 이름이 없으면 약칭. 어두운 팀 색(남색)은 밝혀서 칠한다.
     expect([part(2, 'driver'), part(2, 'car')]).toEqual(['NOV', 'Nissan GT-R NISMO']);
-    expect(cells[3]!.textContent).toBe('Audi R8 V10 performance');
+    expect(getComputedStyle(el(2, 'team')!).backgroundColor).not.toBe('rgb(11, 61, 145)');
+    // 드라이버 정보가 없는 줄: 드라이버 칸은 비고 띠도 없다. 차 이름은 차 칸에.
+    expect([part(3, 'driver'), part(3, 'car')]).toEqual(['', 'Audi R8 V10 performance']);
+    expect(el(3, 'team')).toBeNull();
     expect(q('.hud-results__cols').textContent).toContain('드라이버');
+  });
+
+  it('결과표의 열이 줄마다 같은 자리에 선다: 드라이버 칸·차 칸·띠가 내 줄과 상대 줄에서 어긋나지 않는다', () => {
+    hud.showResults(
+      [
+        { position: 1, name: 'Porsche Taycan Turbo GT', driver: 'M. Tarsik', color: '#00a19c', timeMs: 81_989, bestLapMs: 81_981, isPlayer: false },
+        { position: 2, name: 'Audi R8 V10 performance', driver: 'P. Lashari', color: '#5b2a86', timeMs: 85_189, bestLapMs: 85_154, isPlayer: false },
+        { position: 3, name: 'Nissan GT-R NISMO', driver: 'O. Fairlight', color: '#1f7a3a', timeMs: 85_722, bestLapMs: 85_603, isPlayer: false },
+        { position: 4, name: 'Porsche 911 GT3 RS', timeMs: 86_256, bestLapMs: 86_243, isPlayer: true },
+      ],
+      undefined,
+      { position: 4, total: 4 },
+    );
+    // 줄이 미끄러져 들어오는 연출을 끝낸 자리에서 잰다.
+    for (const a of document.getAnimations()) a.finish();
+    const lefts = (sel: string): number[] => [...host.querySelectorAll<HTMLElement>(sel)].map((e) => Math.round(e.getBoundingClientRect().left));
+    const same = (list: number[]): boolean => list.length === 4 && new Set(list).size === 1;
+    expect(same(lefts('.hud-results__driver'))).toBe(true);
+    expect(same(lefts('.hud-results__car'))).toBe(true);
+    expect(same(lefts('.hud-results__team'))).toBe(true);
+    // 차 칸은 가장 긴 드라이버 이름 뒤에서 시작한다(겹치지 않는다).
+    const longest = Math.max(...[...host.querySelectorAll<HTMLElement>('.hud-results__driver')].map((e) => e.getBoundingClientRect().right));
+    expect(lefts('.hud-results__car')[0]!).toBeGreaterThanOrEqual(Math.round(longest));
+    // 차 이름은 줄마다 같은 크기·같은 굵기다(내 줄만 굵지 않다).
+    const cars = [...host.querySelectorAll<HTMLElement>('.hud-results__car')].map((e) => getComputedStyle(e));
+    expect(new Set(cars.map((c) => c.fontWeight)).size).toBe(1);
+    expect(new Set(cars.map((c) => c.fontSize)).size).toBe(1);
+    // 머리줄의 "드라이버 · 차"는 드라이버 칸과 같은 자리에서 시작하고, 기록·최고 랩 칸의 오른쪽 끝도 표와 맞는다.
+    const heads = [...q('.hud-results__cols').children].map((c) => c.getBoundingClientRect());
+    expect(Math.round(heads[1]!.left)).toBe(lefts('.hud-results__driver')[0]);
+    const rights = (sel: string): number[] => [...host.querySelectorAll<HTMLElement>(sel)].map((e) => Math.round(e.getBoundingClientRect().right));
+    expect(new Set([...rights('.hud-results__time'), Math.round(heads[2]!.right)]).size).toBe(1);
+    expect(new Set([...rights('.hud-results__best'), Math.round(heads[3]!.right)]).size).toBe(1);
   });
 
   it('드라이버 정보가 없는 결과표는 지금처럼 차 이름 칸', () => {
