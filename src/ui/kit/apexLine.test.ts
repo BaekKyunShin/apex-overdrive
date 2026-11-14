@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { apexCurve, apexPathD } from './apexLine';
+import { apexCurve, apexOffCorner, apexPathD, apexTailEnd } from './apexLine';
 
 const start = { x: 0, y: 0 };
 const apex = { x: 300, y: 60 };
@@ -75,5 +75,42 @@ describe('apexPathD — SVG path 글자', () => {
     expect(d.match(/C/g)).toHaveLength(2);
     expect(d).toContain(' 300 60C');
     expect(d).not.toMatch(/\.\d{3,}/);
+  });
+});
+
+describe('apexOffCorner — 정점(점)을 글자 모서리에서 띄울 자리', () => {
+  const corner = { x: 700, y: 500 };
+
+  it('점의 가장자리가 모서리에서 gap만큼 떨어진다(오른쪽 위 대각선 바깥)', () => {
+    const p = apexOffCorner(corner, 5, 14);
+    expect(Math.hypot(p.x - corner.x, p.y - corner.y) - 5).toBeCloseTo(14, 6);
+    expect(p.x).toBeGreaterThan(corner.x);
+    expect(p.y).toBeLessThan(corner.y);
+    expect(p.x - corner.x).toBeCloseTo(corner.y - p.y, 6);
+  });
+
+  it('점이 커져도 가장자리 간격은 그대로다(글자에 붙지 않는다)', () => {
+    for (const r of [3, 5.6, 9]) {
+      const p = apexOffCorner(corner, r, 12);
+      expect(Math.hypot(p.x - corner.x, p.y - corner.y) - r).toBeGreaterThanOrEqual(12 - 1e-9);
+    }
+  });
+
+  it('띄울 방향을 줄 수 있다', () => {
+    const p = apexOffCorner(corner, 4, 10, { x: 1, y: 0 });
+    expect(p).toEqual({ x: 714, y: 500 });
+  });
+});
+
+describe('apexTailEnd — 꼬리가 끝나는 자리', () => {
+  it('정점에서 탈출 방향으로 뻗어 주어진 높이에서 끝난다', () => {
+    const p = apexTailEnd({ x: 100, y: 50 }, { x: 0.4, y: 1 }, 250);
+    expect(p.y).toBe(250);
+    expect(p.x).toBeCloseTo(100 + 0.4 * 200, 6);
+  });
+
+  it('끝 높이가 정점보다 위거나 탈출 방향이 내려가지 않으면 정점에서 끝난다(거꾸로 그리지 않는다)', () => {
+    expect(apexTailEnd({ x: 100, y: 50 }, { x: 0.4, y: 1 }, 20)).toEqual({ x: 100, y: 50 });
+    expect(apexTailEnd({ x: 100, y: 50 }, { x: 1, y: 0 }, 250)).toEqual({ x: 100, y: 50 });
   });
 });

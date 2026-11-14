@@ -54,6 +54,23 @@ export function apexCurve(start: Pt, apex: Pt, end: Pt, opts: ApexOptions = {}):
   };
 }
 
+/**
+ * 정점(점)의 중심: 글자 모서리(corner)에서 dir 방향(기본 오른쪽 위 대각선)으로, 점의 가장자리가 gap만큼 떨어지는 자리.
+ * 점이 글자에 붙어 보이지 않게 한다(반지름이 커져도 가장자리 간격은 그대로).
+ */
+export function apexOffCorner(corner: Pt, radius: number, gap: number, dir: Pt = { x: 1, y: -1 }): Pt {
+  return along(corner, unit(dir), Math.max(0, gap) + Math.max(0, radius));
+}
+
+/**
+ * 꼬리가 끝나는 자리: 정점에서 탈출 방향(exit)으로 뻗어 높이 endY에서 끝난다(화면 좌표, y는 아래로).
+ * 끝 높이가 정점보다 위거나 탈출 방향이 내려가지 않으면 정점 그대로다.
+ */
+export function apexTailEnd(apex: Pt, exit: Pt, endY: number): Pt {
+  if (!(exit.y > 1e-9) || !(endY > apex.y)) return { x: apex.x, y: apex.y };
+  return { x: apex.x + ((endY - apex.y) * exit.x) / exit.y, y: endY };
+}
+
 const n2 = (v: number): string => String(Math.round(v * 100) / 100 || 0);
 const pt = (p: Pt): string => `${n2(p.x)} ${n2(p.y)}`;
 

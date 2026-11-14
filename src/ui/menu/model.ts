@@ -23,18 +23,43 @@ export interface Paint {
   color?: number;
 }
 
-/** 차 색(첫 칸 = 모델 원래 색). */
+/** 차 색(첫 칸 = 모델 원래 색). 이름은 한글로만 쓴다(정보 라벨은 한글 — 설계 8절). */
 export const PAINTS: readonly Paint[] = [
   { name: '기본 색' },
-  { name: 'Guards Red', color: 0xb5121b },
-  { name: 'Shark Blue', color: 0x2366c4 },
-  { name: 'Racing Yellow', color: 0xf2c000 },
-  { name: 'Python Green', color: 0x4f9a43 },
-  { name: 'Lava Orange', color: 0xe2531c },
-  { name: 'Carrara White', color: 0xeeeeea },
-  { name: 'GT Silver', color: 0x9ea3a8 },
-  { name: 'Jet Black', color: 0x0d0e10 },
+  { name: '레드', color: 0xb5121b },
+  { name: '블루', color: 0x2366c4 },
+  { name: '옐로', color: 0xf2c000 },
+  { name: '그린', color: 0x4f9a43 },
+  { name: '오렌지', color: 0xe2531c },
+  { name: '화이트', color: 0xeeeeea },
+  { name: '실버', color: 0x9ea3a8 },
+  { name: '블랙', color: 0x0d0e10 },
 ];
+
+// ── 숫자와 단위 표기(설계 8절) ────────────────────────────────────────────
+
+/**
+ * 숫자 + 단위를 한 글자열로: 라틴 단위는 한 칸 띄우고(1450 kg, 300 km/h, 29 m), %와 한글 단위는 붙인다(100%, 525마력, 8대).
+ * 메뉴의 모든 수치가 이 함수를 거친다 — 화면마다 띄어쓰기가 달라지지 않게.
+ */
+export function withUnit(value: number | string, unit: string): string {
+  return `${value}${unitGap(unit)}${unit}`;
+}
+
+/** 숫자와 단위 사이에 넣을 글자: 라틴 단위 앞은 한 칸, 그 밖(%·한글 단위·단위 없음)은 없음. 단위를 따로 작게 찍는 곳이 쓴다. */
+export function unitGap(unit: string): '' | ' ' {
+  return /^[A-Za-z]/.test(unit) ? ' ' : '';
+}
+
+/** 길이(km)를 화면에 보이는 값(소수 한 자리)으로 반올림한다. */
+export function roundKm(km: number): number {
+  return Math.round(km * 10) / 10;
+}
+
+/** 길이: 소수 한 자리 + km("3.3 km"). 트랙 길이·총 거리·주행 거리가 모두 이 표기다. */
+export function formatKm(km: number): string {
+  return withUnit(roundKm(km).toFixed(1), 'km');
+}
 
 export const TIME_LABEL: Readonly<Record<TimeOfDay, string>> = { day: '낮', sunset: '노을', night: '밤' };
 export const WEATHER_LABEL: Readonly<Record<Weather, string>> = { clear: '맑음', rain: '비', fog: '안개', snow: '눈' };
@@ -93,7 +118,7 @@ export function nextRace(save: SaveData, cars: readonly CarSpec[] = CARS, tracks
   return {
     track: track?.name.ko ?? last.trackId,
     trackEn: track?.name.en ?? '',
-    trackLength: track ? `${trackLengthKm(track).toFixed(1)} km` : '',
+    trackLength: track ? formatKm(trackLengthKm(track)) : '',
     cells: [
       { k: '시간대', v: TIME_LABEL[last.timeOfDay] },
       { k: '날씨', v: WEATHER_LABEL[last.weather] },
@@ -170,9 +195,9 @@ export function trackOutline(track: Pick<TrackDef, 'layout' | 'startS'>, width: 
 }
 
 export interface StatDelta {
-  /** 기준 차보다 좋아졌는가(▲) 나빠졌는가(▼). */
+  /** 기준 차보다 좋아졌는가. 방향은 부호가 말하고, 좋음·나쁨은 색과 굵기로 보여 준다(화살표를 쓰지 않는다). */
   better: boolean;
-  /** 부호 붙은 수치 차이("+15", "−0.6"). */
+  /** 부호 붙은 수치 차이("+15", "−0.6"). 단위는 줄의 unit. */
   text: string;
 }
 
@@ -243,14 +268,17 @@ export function statRows(car: CarSpec, baseline?: CarSpec): StatRow[] {
   });
 }
 
-/** 차 제원 칸: 등급·구동·엔진·출력·무게. */
+/**
+ * 차 제원 칸: 등급 · 출력 · 무게 · 구동 · 엔진.
+ * 숫자 칸(폭이 거의 같다)을 앞에 두고, 길이가 들쭉날쭉한 엔진 이름을 맨 뒤에 둔다 — 줄 가운데에 빈 구멍이 생기지 않는다.
+ */
 export function carSpecCells(car: CarSpec): Cell[] {
   return [
     { k: '등급', v: car.carClass },
+    { k: '출력', v: withUnit(car.engine.powerHp, '마력') },
+    { k: '무게', v: withUnit(car.massKg, 'kg') },
     { k: '구동', v: `${car.layout} · ${car.drivetrain}` },
     { k: '엔진', v: car.engine.label },
-    { k: '출력', v: `${car.engine.powerHp}마력` },
-    { k: '무게', v: `${car.massKg}kg` },
   ];
 }
 
@@ -311,6 +339,6 @@ export function careerCells(stats: SaveData['stats']): Cell[] {
   return [
     { k: '레이스', v: String(stats.races) },
     { k: '우승', v: String(stats.wins) },
-    { k: '주행 거리', v: `${stats.distanceKm.toFixed(1)} km` },
+    { k: '주행 거리', v: formatKm(stats.distanceKm) },
   ];
 }
