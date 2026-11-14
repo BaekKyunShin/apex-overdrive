@@ -35,8 +35,13 @@
   grid-template-columns: var(--name-w) minmax(0, 1fr);
   align-items: center;
 }
+/*
+ * 이름은 늘 한 줄이다. 좁은 화면(1280×720)에서는 이름 단이 가장 긴 이름("그래픽 품질")보다 몇 픽셀 좁아지는데,
+ * 꺾는 대신 값 칸의 빈 가장자리로 조금 넘긴다(값 글자는 칸 가운데에 있어 닿지 않는다).
+ */
 .mn-set__name {
   padding-right: var(--s-8);
+  white-space: nowrap;
   font-size: var(--fs-14);
   font-weight: 500;
   color: var(--mute);

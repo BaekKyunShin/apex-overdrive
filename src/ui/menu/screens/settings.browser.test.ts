@@ -1,5 +1,6 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { page, userEvent } from 'vitest/browser';
+import '../../styles/fonts';
 import { mount, press, type Mounted } from './screenTestKit';
 
 let m: Mounted;
@@ -32,6 +33,28 @@ describe('설정 — 항목 줄', () => {
   it('조작 안내 줄: ↑↓ 항목 · ←→ 값 바꾸기 · Esc 뒤로', () => {
     m.menu.show('settings');
     expect(m.prompts()).toBe('↑↓항목←→값 바꾸기Esc뒤로');
+  });
+});
+
+describe('설정 — 좁은 화면', () => {
+  const initialViewport = { width: window.innerWidth, height: window.innerHeight };
+  afterAll(() => page.viewport(initialViewport.width, initialViewport.height));
+
+  it('1280×720에서도 항목 이름이 한 줄이다("그래픽 품질"이 두 줄로 꺾이지 않는다)', async () => {
+    await page.viewport(1280, 720);
+    await document.fonts.ready;
+    m.menu.show('settings');
+    const names = m.$$('.mn-set__name');
+    expect(names).toHaveLength(3);
+    const heights = names.map((n) => Math.round(n.getBoundingClientRect().height));
+    expect(new Set(heights).size).toBe(1);
+    expect(heights[0]!).toBeLessThan(parseFloat(getComputedStyle(names[0]!).fontSize) * 2);
+    // 이름이 첫 값의 글자를 덮지 않는다.
+    const nameText = document.createRange();
+    nameText.selectNodeContents(names[0]!);
+    const valueText = document.createRange();
+    valueText.selectNodeContents(m.$('.mn-set__row .k-seg__opt')!);
+    expect(nameText.getBoundingClientRect().right).toBeLessThan(valueText.getBoundingClientRect().left);
   });
 });
 
