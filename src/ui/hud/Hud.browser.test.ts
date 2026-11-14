@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Hud } from './Hud';
+import { Hud, type StandingRow } from './Hud';
 import { rpmFraction, tachScale } from './gauge';
 import type { HudState, MinimapMarker } from './types';
 
@@ -124,6 +124,99 @@ describe('Hud readouts', () => {
     expect(q('.hud-nitro__fill').getAttribute('stroke-dasharray')).toBe('250 1000');
     expect(has('.hud-nitro', 'is-active')).toBe(false);
   });
+});
+
+describe('Hud 글자 규칙(정보 라벨은 한글, 관례 기호는 영어)', () => {
+  it('랩·최고·직전 라벨은 한글이고 자간이 없다', () => {
+    hud.update(state(), [], DT);
+    const labels = [...host.querySelectorAll<HTMLElement>('.hud-lap .hud-k')];
+    expect(labels.map((l) => l.textContent)).toEqual(['랩', '최고', '직전']);
+    for (const l of labels) expect(parseFloat(getComputedStyle(l).letterSpacing) || 0).toBe(0);
+  });
+
+  it('단위 km/h는 영어 그대로', () => {
+    expect(text('.hud-speed__unit')).toBe('km/h');
+  });
+});
+
+describe('Hud 타이밍 타워', () => {
+  it('첫 랩 기록과 차이 딱지가 들어와도 타워 폭과 기록 칸 자리가 그대로다', () => {
+    const box = (sel: string): number[] => {
+      const r = q(sel).getBoundingClientRect();
+      return [r.left, r.top, r.width].map((v) => Math.round(v * 10) / 10);
+    };
+    const boxes = (): number[][] => ['.hud-tower', '.hud-lap__time', '.hud-lap__best', '.hud-lap__last', '.hud-stand'].map(box);
+    hud.update(state({ lapTimeMs: 4321 }), [], DT);
+    const before = boxes();
+    hud.update(state({ lapTimeMs: 4321, bestLapMs: 81002, lastLapMs: 82410, deltaMs: -420 }), [], DT);
+    expect(q('.hud-delta').hidden).toBe(false);
+    expect(boxes()).toEqual(before);
+  });
+});
+
+describe('Hud 순위표', () => {
+  const rows = (over: Partial<StandingRow>[] = []): StandingRow[] =>
+    [
+      { id: 'r0', position: 1, name: 'GT-R NISMO', gapMs: 0, isPlayer: false },
+      { id: 'player', position: 2, name: '911 GT3 RS', gapMs: 1432, isPlayer: true },
+      { id: 'r1', position: 3, name: 'GT-R NISMO', gapMs: 2710, isPlayer: false },
+    ].map((r, i) => ({ ...r, ...over[i] }));
+  const names = (): (string | null)[] => [...host.querySelectorAll('.hud-stand__name')].map((e) => e.textContent);
+  const gaps = (): (string | null)[] => [...host.querySelectorAll('.hud-stand__gap')].map((e) => e.textContent);
+  const stripe = (i: number): HTMLElement => host.querySelectorAll<HTMLElement>('.hud-stand__row')[i]!.querySelector<HTMLElement>('.hud-stand__team')!;
+
+  it('선두 줄의 격차 칸은 한글 "선두", 나머지는 +초', () => {
+    hud.setStandings(rows(), [null, null, null]);
+    expect(gaps()).toEqual(['선두', '+1.4', '+2.7']);
+  });
+
+  it('약칭이 없으면 지금처럼 차 이름을 쓰고 팀 색 띠는 없다', () => {
+    hud.setStandings(rows(), [null, null, null]);
+    expect(names()).toEqual(['GT-R NISMO', '911 GT3 RS', 'GT-R NISMO']);
+    expect(host.querySelectorAll('.hud-stand__row.is-tag')).toHaveLength(0);
+    expect(stripe(0).hidden).toBe(true);
+  });
+
+  it('약칭·팀 색이 오면 상대 줄은 팀 색 띠 + 약칭, 내 줄만 차 이름(흰 판)', () => {
+    hud.setStandings(rows([{ tag: 'VEL', color: 'rgb(255, 128, 0)' }, { tag: 'YOU', color: 'rgb(1, 2, 3)' }, { tag: 'NOV', color: 'rgb(0, 210, 190)' }]), [null, null, null]);
+    expect(names()).toEqual(['VEL', '911 GT3 RS', 'NOV']);
+    expect([...host.querySelectorAll('.hud-stand__row')].map((r) => r.classList.contains('is-tag'))).toEqual([true, false, true]);
+    expect(stripe(0).hidden).toBe(false);
+    expect(getComputedStyle(stripe(0)).backgroundColor).toBe('rgb(255, 128, 0)');
+    expect(getComputedStyle(stripe(2)).backgroundColor).toBe('rgb(0, 210, 190)');
+    expect(stripe(1).hidden).toBe(true);
+    expect(host.querySelector('.hud-stand__row.is-player .hud-stand__name')!.textContent).toBe('911 GT3 RS');
+  });
+
+  it('약칭 줄이 되면 타이밍 타워가 차 이름 줄일 때보다 좁다', () => {
+    const tower = q('.hud-tower');
+    hud.setStandings(rows([{ name: 'Mustang Shelby GT500' }, {}, { name: 'Chiron Super Sport' }]), [null, null, null]);
+    const wide = tower.getBoundingClientRect().width;
+    hud.setStandings(rows([{ name: 'Mustang Shelby GT500', tag: 'VEL' }, {}, { name: 'Chiron Super Sport', tag: 'NOV' }]), [null, null, null]);
+    // 얼마나 좁아지는지는 글꼴에 달렸다(아래 한계는 랩 시간·기록 줄 폭) — 줄어드는 것만 본다.
+    expect(tower.getBoundingClientRect().width).toBeLessThan(wide);
+  });
+
+  it('줄은 차를 따라간다: 순위가 바뀌면 같은 줄 요소가 자리를 옮긴다', () => {
+    const tagged = rows([{ tag: 'VEL' }, {}, { tag: 'NOV' }]);
+    hud.setStandings(tagged, [null, null, null]);
+    const mine = host.querySelector('.hud-stand__row.is-player')!;
+    const swapped = [tagged[1]!, tagged[0]!, tagged[2]!].map((r, i) => ({ ...r, position: i + 1 }));
+    hud.setStandings(swapped, [null, null, null]);
+    expect(host.querySelectorAll('.hud-stand__row')[0]).toBe(mine);
+    expect(names()).toEqual(['911 GT3 RS', 'VEL', 'NOV']);
+  });
+
+  it('같은 순위표를 다시 넘기면 DOM을 건드리지 않는다', () => {
+    const tagged = rows([{ tag: 'VEL', color: '#ff8000' }, {}, { tag: 'NOV', color: '#00d2be' }]);
+    hud.setStandings(tagged, ['purple', null, null]);
+    const observer = new MutationObserver(() => {});
+    observer.observe(host, { subtree: true, childList: true, attributes: true, characterData: true });
+    hud.setStandings(tagged, ['purple', null, null]);
+    expect(observer.takeRecords()).toHaveLength(0);
+    observer.disconnect();
+  });
+
 });
 
 describe('Hud tachometer', () => {
