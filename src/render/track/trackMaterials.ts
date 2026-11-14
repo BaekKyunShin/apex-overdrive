@@ -21,6 +21,7 @@ import { clamp } from '../../core/math';
 import { patchMaterial } from '../core/materialPatch';
 import { ROAD_SSR_UNIFORMS, SSR_RECEIVER_GLSL, ssrAlphaGlsl, ssrRadianceGlsl } from '../core/ssrState';
 import { WET_GLSL, WET_UNIFORMS } from '../weather/wetSurface';
+import { SIGN_FONT, SPONSORS, drawLockup, tileZoom, whenSignFontsReady } from './signage';
 import { makeAsphaltTexture } from './textures';
 
 /** 실사 텍스처(public/assets/textures). 그림이 오기 전에도 재질 구성이 같도록 바로 Texture를 만든다. */
@@ -386,29 +387,26 @@ float cSsr = uWetness * 0.62 * (1.0 - cSnow);
   });
 }
 
-const SPONSORS: { text: string; bg: string; fg: string; accent?: string }[] = [
-  { text: 'APEX', bg: '#e10b1f', fg: '#ffffff' },
-  { text: 'NEON CORE', bg: '#0b0d12', fg: '#34e0ff' },
-  { text: 'VOLTA', bg: '#f5f5f2', fg: '#101318', accent: '#ffc542' },
-  { text: 'HELIX TYRES', bg: '#ffc800', fg: '#111111' },
-  { text: 'KAIROS', bg: '#1a2a6c', fg: '#ffffff' },
-  { text: 'ORBITAL', bg: '#111418', fg: '#ff2a3c' },
-  { text: 'TURBO-X', bg: '#2fe07a', fg: '#0b0d12' },
-  { text: 'SKYWAY', bg: '#ffffff', fg: '#1d4ed8' },
-];
+/** 방호벽 광고판: 진행 방향 12m마다 한 장(roadMesh의 벽 uv), 벽(0.95m) 높이의 12~90%에 붙는다. */
+const WALL_BOARD = { pitch: 12, height: 0.95 * 0.78 } as const;
+
+/**
+ * 자사 판(0번 칸): 남의 상표처럼 한 장에 맞춰 늘이지 않고, 한 장을 tiles구획으로 나눠 구획마다 상표를 제 비율로 놓는다.
+ * aspect = 칸을 그리는 기준 판 비율(가로 ÷ 세로), inset = 구획의 남는 자리를 채우는 칸 가장자리(먹색) 위치.
+ */
+const HOUSE_WALL = { tiles: 2, aspect: 4.8, inset: 0.02 } as const;
+const HOUSE_WALL_ZOOM = tileZoom(WALL_BOARD.pitch / WALL_BOARD.height, HOUSE_WALL.aspect, HOUSE_WALL.tiles);
 
 let bannerAtlas: Texture | undefined;
 
-/** 방호벽 광고판 아틀라스: 2열 × 4행(가상의 후원사). */
-export function makeBannerAtlas(): Texture {
-  if (bannerAtlas) return bannerAtlas;
-  const c = document.createElement('canvas');
-  c.width = 1024;
-  c.height = 512;
-  const ctx = c.getContext('2d')!;
+function drawBanners(ctx: CanvasRenderingContext2D): void {
   SPONSORS.forEach((sp, i) => {
     const x = (i % 2) * 512;
     const y = Math.floor(i / 2) * 128;
+    if (sp.house) {
+      drawLockup(ctx, [x, y, 512, 128], sp.text, { aspect: HOUSE_WALL.aspect, cap: 0.5 });
+      return;
+    }
     ctx.fillStyle = sp.bg;
     ctx.fillRect(x, y, 512, 128);
     if (sp.accent) {
@@ -416,14 +414,28 @@ export function makeBannerAtlas(): Texture {
       ctx.fillRect(x, y + 104, 512, 24);
     }
     ctx.fillStyle = sp.fg;
-    ctx.font = `italic 800 ${sp.text.length > 8 ? 66 : 80}px "Saira Variable", "Arial Black", sans-serif`;
+    ctx.font = `italic 800 ${sp.text.length > 8 ? 66 : 80}px ${SIGN_FONT}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(sp.text, x + 256, y + 64);
   });
+}
+
+/** 방호벽 광고판 아틀라스: 2열 × 4행(가상의 후원사). 글꼴이 늦게 오면 다시 그린다. */
+export function makeBannerAtlas(): Texture {
+  if (bannerAtlas) return bannerAtlas;
+  const c = document.createElement('canvas');
+  c.width = 1024;
+  c.height = 512;
+  const ctx = c.getContext('2d')!;
+  drawBanners(ctx);
   const t = new CanvasTexture(c);
   t.colorSpace = SRGBColorSpace;
   t.anisotropy = 8;
+  whenSignFontsReady(() => {
+    drawBanners(ctx);
+    t.needsUpdate = true;
+  });
   bannerAtlas = t;
   return t;
 }
@@ -448,9 +460,13 @@ float wh = fract(sin(wb * 12.9898 + 4.1) * 43758.5453);
 float wt = floor(wh * 8.0);
 vec2 wo = vec2(mod(wt, 2.0) * 0.5, 0.75 - floor(wt / 2.0) * 0.25);
 float wIn = step(0.12, vWallUv.y) * step(vWallUv.y, 0.9) * step(0.015, wu) * step(wu, 0.985);
-// 아틀라스 칸 경계에서 밉맵이 튀지 않게 연속 좌표의 미분으로 샘플링한다.
+// 자사 판(0번 칸): 한 장을 ${HOUSE_WALL.tiles}구획으로 나눠 구획 가운데에 상표를 제 비율로 놓는다(남는 자리는 칸 가장자리의 먹색, signage.tileU와 같은 식).
+float wHouse = step(wt, 0.5);
+float wcu = mix(wu, clamp((fract(wu * ${HOUSE_WALL.tiles.toFixed(1)}) - 0.5) * ${HOUSE_WALL_ZOOM.toFixed(4)} + 0.5, ${HOUSE_WALL.inset.toFixed(3)}, ${(1 - HOUSE_WALL.inset).toFixed(3)}), wHouse);
+// 아틀라스 칸 경계에서 밉맵이 튀지 않게 연속 좌표의 미분으로 샘플링한다(자사 판은 확대한 만큼 미분도 키운다).
 vec2 wBase = vec2(vWallUv.x * 0.5, vWallUv.y / 0.78 * 0.25);
-vec3 wBanner = textureGrad(uBanner, wo + vec2(wu * 0.5, (vWallUv.y - 0.12) / 0.78 * 0.25), dFdx(wBase), dFdy(wBase)).rgb;
+vec2 wGrad = vec2(mix(1.0, ${(HOUSE_WALL.tiles * HOUSE_WALL_ZOOM).toFixed(4)}, wHouse), 1.0);
+vec3 wBanner = textureGrad(uBanner, wo + vec2(wcu * 0.5, (vWallUv.y - 0.12) / 0.78 * 0.25), dFdx(wBase) * wGrad, dFdy(wBase) * wGrad).rgb;
 // 실사 콘크리트(벽 길이 12m = u 1, 텍스처 한 장 ≈ 2m)
 vec3 wConcrete = uConcreteOn > 0.5 ? texture2D(uConcrete, vec2(vWallUv.x * 6.0, vWallUv.y * 0.48)).rgb * 1.25 : vec3(1.0);
 diffuseColor.rgb = mix(diffuseColor.rgb * wConcrete * (0.92 + 0.08 * step(0.5, fract(vWallUv.x * 4.0))), wBanner, wIn);

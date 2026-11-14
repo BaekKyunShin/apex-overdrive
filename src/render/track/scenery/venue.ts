@@ -25,7 +25,7 @@ import {
   type Frame,
 } from './venueLayout';
 import { LAYER, createVenueMaterial } from './venueMaterial';
-import { TEAMS, createSignAtlas, signUv, sponsorUv, teamUv, type UvRect } from './venueSigns';
+import { TEAMS, createSignAtlas, signUv, sponsorTiles, teamUv, type UvRect } from './venueSigns';
 
 /**
  * 서킷 구조물: 관중석(계단식 좌석·통로·지붕 트러스·대형 화면·관중), 피트 건물(차고·유리 라운지·관제탑),
@@ -106,6 +106,12 @@ function signQuad(b: GeoBuilder, x0: number, x1: number, y0: number, y1: number,
       [c, v1],
       [a, v1],
     ]);
+}
+
+/** 후원사 판 i: 남의 상표는 판에 맞춰 늘이고, 자사 판은 워드마크 비율을 지키는 조각으로 나눠 붙인다(sponsorTiles). */
+function sponsorBoard(b: GeoBuilder, x0: number, x1: number, y0: number, y1: number, z: number, i: number, facing: 1 | -1): void {
+  const [w, h] = [x1 - x0, y1 - y0];
+  for (const t of sponsorTiles(i, w / h)) signQuad(b, x0 + w * t.x0, x0 + w * t.x1, y0 + h * t.y0, y0 + h * t.y1, z, t.uv, facing);
 }
 
 const INTERIORS = ['lounge', 'loungeBlinds', 'lounge', 'loungeBar'] as const;
@@ -221,7 +227,8 @@ function buildStand(S: GeoBuilder, D: GeoBuilder, track: Track, st: StandSpot, s
   for (let x = 6, k = 0; x + 9 < L - 2; x += 12, k++) {
     const name = Math.abs(x + 4.5 - xStart) < 6;
     D.paint(P.sign);
-    signQuad(D, x, x + (name ? 9 : 8.6), fy0 + 0.55, fy1 - 0.12, zB - 0.33, name ? signUv('standName') : sponsorUv(k + 3), -1);
+    if (name) signQuad(D, x, x + 9, fy0 + 0.55, fy1 - 0.12, zB - 0.33, signUv('standName'), -1);
+    else sponsorBoard(D, x, x + 8.6, fy0 + 0.55, fy1 - 0.12, zB - 0.33, k + 3, -1);
   }
   for (let x = 1.2; x + 4.2 < L - 1; x += 4.4) {
     D.paint(P.screen);
@@ -247,7 +254,7 @@ function buildStand(S: GeoBuilder, D: GeoBuilder, track: Track, st: StandSpot, s
     D.paint(P.screen);
     signQuad(D, -w, w, y0, y0 + h, -0.26, signUv('screen'), -1);
     D.paint(P.sign);
-    signQuad(D, -w, w, y0 + 2, y0 + h - 2, 0.46, sponsorUv(0), 1);
+    sponsorBoard(D, -w, w, y0 + 2, y0 + h - 2, 0.46, 0, 1);
     S.setFrame(f);
     D.setFrame(f);
   }
@@ -307,7 +314,7 @@ function buildStand(S: GeoBuilder, D: GeoBuilder, track: Track, st: StandSpot, s
   for (let x = 0.4; x < L; x += 4.8) D.beam([x, Y(STAND.podium + 0.6), pz + 0.12], [x, Y(STAND.podium + 1.12), pz + 0.12], 0.05, 0.05, false);
   // 앞벽 광고판.
   D.paint(P.sign);
-  for (let x = 3, k = 0; x + 10 < L - 2; x += 13, k++) signQuad(D, x, x + 10, Y(0.75), Y(2.15), pz - 0.01, sponsorUv(k), -1);
+  for (let x = 3, k = 0; x + 10 < L - 2; x += 13, k++) sponsorBoard(D, x, x + 10, Y(0.75), Y(2.15), pz - 0.01, k, -1);
 
   // 관중: 좌석 앞쪽(등받이에 기대어) 트랙을 본다.
   const yaw = Math.atan2(-f.vx, -f.vz);
@@ -384,7 +391,7 @@ function buildPit(S: GeoBuilder, D: GeoBuilder, track: Track, spot: BuildingSpot
   // 지붕 처마 띠 + 후원사 판.
   S.paint(P.steelWhite).box(-0.2, L + 0.2, uT, rT, -0.3, 0.6, FACE.all & ~FACE.pz);
   D.paint(P.sign);
-  for (let x = 4, k = 0; x + 8 < L - 3; x += 12, k++) signQuad(D, x, x + 5.4, uT + 0.2, rT - 0.2, -0.31, sponsorUv(k + 1), -1);
+  for (let x = 4, k = 0; x + 8 < L - 3; x += 12, k++) sponsorBoard(D, x, x + 5.4, uT + 0.2, rT - 0.2, -0.31, k + 1, -1);
   // 관제탑(출발선 위).
   const si = Math.round(startS / track.spacing) % track.count;
   const xs = Math.min(L - 12, Math.max(12, alongOf(f, track.px[si]!, track.pz[si]!)));
@@ -450,7 +457,7 @@ function buildGantry(S: GeoBuilder, D: GeoBuilder, track: Track, startS: number)
   D.paint(P.screen);
   signQuad(D, -9, 9, yT + 0.2, yT + 1.95, -0.39, signUv('banner'), -1);
   D.paint(P.sign);
-  signQuad(D, -9, 9, yT + 0.2, yT + 1.95, 0.39, sponsorUv(4), 1);
+  sponsorBoard(D, -9, 9, yT + 0.2, yT + 1.95, 0.39, 4, 1);
   // 출발 신호등 판: 렌즈 자리에 카운트다운과 함께 켜지는 등은 gantryLights.ts가 같은 사각형 위에 얹는다.
   const lp = LIGHT_PANEL;
   S.paint(P.steelDark).box(lp.x0 - 0.1, lp.x1 + 0.1, yB + lp.y0 - 0.05, yB + lp.y1 + 0.05, lp.z + 0.01, 0.22, FACE.all);
@@ -460,8 +467,8 @@ function buildGantry(S: GeoBuilder, D: GeoBuilder, track: Track, startS: number)
   for (const sx of [-1, 1]) {
     const a = sx * 10.2;
     const b = sx * Math.min(half - 2, 16.6);
-    signQuad(D, Math.min(a, b), Math.max(a, b), yB + 0.18, yT - 0.18, -w - 0.12, sponsorUv(sx > 0 ? 3 : 2), -1);
-    signQuad(D, Math.min(a, b), Math.max(a, b), yB + 0.18, yT - 0.18, w + 0.12, sponsorUv(sx > 0 ? 5 : 6), 1);
+    sponsorBoard(D, Math.min(a, b), Math.max(a, b), yB + 0.18, yT - 0.18, -w - 0.12, sx > 0 ? 3 : 2, -1);
+    sponsorBoard(D, Math.min(a, b), Math.max(a, b), yB + 0.18, yT - 0.18, w + 0.12, sx > 0 ? 5 : 6, 1);
   }
 }
 
@@ -576,8 +583,8 @@ function buildOverpass(B: GeoBuilder, D: GeoBuilder, track: Track, plan: CityPla
     D.paint(P.sign);
     for (let b = -2; b < 2; b++) {
       const x0 = xc + b * 3.3 + 0.1;
-      signQuad(D, x0, x0 + 3.1, top + 0.1, top + DECK.parapetH - 0.12, hw + 0.012, sponsorUv(k + b + 2), 1);
-      signQuad(D, x0, x0 + 3.1, top + 0.1, top + DECK.parapetH - 0.12, -hw - 0.012, sponsorUv(k - b + 5), -1);
+      sponsorBoard(D, x0, x0 + 3.1, top + 0.1, top + DECK.parapetH - 0.12, hw + 0.012, k + b + 2, 1);
+      sponsorBoard(D, x0, x0 + 3.1, top + 0.1, top + DECK.parapetH - 0.12, -hw - 0.012, k - b + 5, -1);
     }
     k += 3;
   }
