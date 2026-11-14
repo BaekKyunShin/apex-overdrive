@@ -93,7 +93,7 @@ export function qualityDetail(level: QualityChoice, devicePixelRatio: number): Q
   // 자동 조절이 실제로 낮추는 것: 해상도 단계가 있으면 해상도, MSAA 단계뿐이면(화면 배율 1) 계단 제거.
   const follow = !auto
     ? '해상도는 자동으로 바뀌지 않습니다.'
-    : `프레임이 떨어지면 ${top > bottom ? '해상도' : '계단 제거'}를 자동으로 낮춰 60fps를 지킵니다.`;
+    : `프레임이 떨어지면 ${top > bottom ? '해상도' : '계단 제거'}를 자동으로 낮춰 60 fps를 지킵니다.`;
   return {
     summary: `${QUALITY_LEAD[level]} ${follow}`,
     lines: [

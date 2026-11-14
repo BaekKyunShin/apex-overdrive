@@ -225,13 +225,23 @@ describe('차고 — 둘러보기와 결정', () => {
     const { menu, save } = open();
     await press('{ArrowRight}');
     expect(barText()).toContain('이 차로 바꾸기');
-    expect(q('.mn-garage__action').textContent).toContain('이 차로 바꾸기');
+    // 둘러보는 동안에는 이름 아래에 결정 버튼이 뜬다: 킷 버튼 모양(테두리)이고 눌리는 것으로 보인다. 포커스 판 대상은 아니다.
+    const action = q<HTMLButtonElement>('.mn-garage__action');
+    expect(stateText()).toBe('둘러보는 중');
+    expect(action.textContent).toBe('Enter이 차로 바꾸기');
+    expect(getComputedStyle(action).display).not.toBe('none');
+    expect(action.classList.contains('k-btn')).toBe(true);
+    expect(getComputedStyle(action).boxShadow).not.toBe('none');
+    expect(getComputedStyle(action).cursor).toBe('pointer');
+    expect(action.classList.contains('k-f')).toBe(false);
     await press('{Enter}');
     expect(screen()).toBe('garage');
     expect(save.data.last.carId).toBe('mercedes-amg-gt-black-series');
     expect(menu.car.id).toBe('mercedes-amg-gt-black-series');
     expect(all('.mn-strip__car.is-owned')).toEqual([carButton('mercedes-amg-gt-black-series')]);
     expect(stateText()).toBe('지금 타는 차');
+    // 지금 타는 차를 볼 때는 이름 아래에 상태 글자만 남는다(버튼은 숨는다 — Enter 안내는 조작 안내 줄에 있다).
+    expect(getComputedStyle(action).display).toBe('none');
     expect(barText()).toContain('레이스 설정');
     expect(barText()).not.toContain('이 차로 바꾸기');
     expect(focused()).toBe(carButton('mercedes-amg-gt-black-series'));
@@ -240,7 +250,6 @@ describe('차고 — 둘러보기와 결정', () => {
   it('지금 타는 차에서 Enter는 레이스 설정으로 간다(안내에 그렇게 쓰여 있다)', async () => {
     open();
     expect(barText()).toContain('레이스 설정');
-    expect(q('.mn-garage__action').textContent).toContain('레이스 설정');
     await press('{Enter}');
     expect(screen()).toBe('setup');
   });
@@ -274,12 +283,18 @@ describe('차고 — 둘러보기와 결정', () => {
     expect(previews.at(-1)).toEqual([P911, undefined]);
   });
 
-  it('둘러보는 동안에만 지금 타는 차와의 차이(▲▼)와 비교 기준이 보인다', async () => {
+  it('둘러보는 동안에만 지금 타는 차와의 차이(부호 숫자 + 단위, 화살표 없음)와 비교 기준이 보인다', async () => {
     open();
     expect(deltas().every((d) => d === '')).toBe(true);
     expect(q('.mn-garage__compare').textContent).toBe('');
     await press('{ArrowRight}');
-    expect(deltas().some((d) => /^[▲▼] [+−]/.test(d))).toBe(true);
+    // GT Black Series(330 km/h · 3.2초 · 1.32 g · 31 m) 대 911 GT3 RS(300 · 3.6 · 1.42 · 29).
+    expect(deltas()).toEqual(['+30 km/h', '−0.4 초', '−0.10 g', '+2 m']);
+    // 좋음·나쁨은 색과 굵기로: 빨라진 가속(−0.4 초)은 좋음, 길어진 제동(+2 m)은 나쁨.
+    const marks = all('.k-stat__d').map((d) => (d.classList.contains('is-better') ? 'better' : d.classList.contains('is-worse') ? 'worse' : ''));
+    expect(marks).toEqual(['better', 'better', 'worse', 'worse']);
+    const weight = (i: number): number => Number(getComputedStyle(all('.k-stat__d')[i]!).fontWeight);
+    expect(weight(1)).toBeGreaterThan(weight(3));
     expect(q('.mn-garage__compare').textContent).toBe('지금 타는 911 GT3 RS 대비');
     await press('{Enter}');
     expect(deltas().every((d) => d === '')).toBe(true);
@@ -300,10 +315,10 @@ describe('차고 — 둘러보기와 결정', () => {
     expect(q('.mn-garage__model')).toBe(name);
   });
 
-  it('조작 안내 줄의 Enter 칸과 화면의 안내를 눌러도 같은 일을 한다', async () => {
+  it('조작 안내 줄의 Enter 칸을 눌러도 같은 일을 한다', async () => {
     const { save } = open();
     await press('{ArrowRight}');
-    await userEvent.click(q('.mn-garage__action'));
+    await userEvent.click(all<HTMLButtonElement>('.mn-bar button').find((b) => b.textContent?.includes('이 차로 바꾸기'))!);
     expect(save.data.last.carId).toBe('mercedes-amg-gt-black-series');
     expect(screen()).toBe('garage');
     const enter = all<HTMLButtonElement>('.mn-bar button').find((b) => b.textContent?.includes('레이스 설정'))!;
@@ -417,9 +432,10 @@ describe('차고 — 마우스', () => {
 
   it('등급 이름표를 누르면 그 등급의 첫 차로 간다', async () => {
     open();
-    await userEvent.click(all('.mn-strip__tag')[0]!);
-    expect(focused()).toBe(carButton('mazda-rx7'));
-    expect(modelName()).toBe('RX-7 Spirit R');
+    // 911(A 등급)을 보고 있을 때 화면 안에 있는 이름표(S)를 누른다 — 띠가 화면보다 길어 B는 밀려나 있다.
+    await userEvent.click(all('.mn-strip__tag')[2]!);
+    expect(focused()).toBe(carButton('mercedes-amg-gt-black-series'));
+    expect(modelName()).toBe('GT Black Series');
   });
 });
 
@@ -438,21 +454,21 @@ describe('차고 — 색상', () => {
     const { menu, save, previews } = open();
     await press('{ArrowUp}');
     await press('{ArrowRight}');
-    expect(focused()!.getAttribute('aria-label')).toBe('Guards Red');
-    expect(q('.mn-garage__paint').textContent).toBe('Guards Red');
+    expect(focused()!.getAttribute('aria-label')).toBe('레드');
+    expect(q('.mn-garage__paint').textContent).toBe('레드');
     expect(save.data.last.paint).toBe(GUARDS_RED);
     expect(menu.paint).toBe(GUARDS_RED);
     // 배경 차는 한 번만 다시 띄운다.
     expect(previews).toEqual([[P911, GUARDS_RED]]);
-    // 왼쪽 끝: 반대쪽 끝(Jet Black)으로 돌지 않는다.
+    // 왼쪽 끝: 반대쪽 끝(블랙)으로 돌지 않는다.
     await press('{ArrowLeft}');
     await press('{ArrowLeft}');
     expect(focused()!.getAttribute('aria-label')).toBe('기본 색');
     expect(save.data.last.paint).toBeUndefined();
     // 오른쪽 끝에서도 멈춘다.
     for (let i = 0; i < 12; i++) await press('{ArrowRight}');
-    expect(focused()!.getAttribute('aria-label')).toBe('Jet Black');
-    expect(q('.mn-garage__paint').textContent).toBe('Jet Black');
+    expect(focused()!.getAttribute('aria-label')).toBe('블랙');
+    expect(q('.mn-garage__paint').textContent).toBe('블랙');
     // 위아래는 돈다: 색상 줄 ↑ → 띠.
     await press('{ArrowUp}');
     expect(focused()).toBe(carButton(P911));
@@ -464,7 +480,7 @@ describe('차고 — 색상', () => {
     await press('{ArrowRight}');
     expect(swatches().every((b) => b.disabled)).toBe(true);
     expect(q('.mn-garage__paints').classList.contains('is-locked')).toBe(true);
-    expect(q('.mn-garage__paint').textContent).toBe('이 차로 바꾸면 고를 수 있다');
+    expect(q('.mn-garage__paint').textContent).toBe('이 차로 바꾼 뒤 선택');
     expect(barText()).not.toContain('색상');
     await press('{ArrowUp}');
     expect(focused()).toBe(carButton('mercedes-amg-gt-black-series'));
@@ -522,14 +538,14 @@ describe('차고 — 색상', () => {
     expect(save.data.last.paint).toBe(GUARDS_RED);
     expect(screen()).toBe('garage');
     expect(barText()).toContain('Enter레이스 설정');
-    expect(focused()!.getAttribute('aria-label')).toBe('Guards Red');
+    expect(focused()!.getAttribute('aria-label')).toBe('레드');
   });
 
   it('마우스를 올린 색은 이름만 미리 보이고, 떠나면 고른 색 이름으로 돌아온다', async () => {
     const { save } = open();
     const swatches = all('.k-swatch');
     await userEvent.hover(swatches[3]!);
-    expect(q('.mn-garage__paint').textContent).toBe('Racing Yellow');
+    expect(q('.mn-garage__paint').textContent).toBe('옐로');
     expect(save.data.last.paint).toBeUndefined();
     await userEvent.hover(carButton(P911));
     expect(q('.mn-garage__paint').textContent).toBe('기본 색');
@@ -582,7 +598,7 @@ describe('차고 — 접근성 역할(레이스 설정·설정의 세그먼트�
     expect(checked()).toEqual(['기본 색']);
     await press('{ArrowUp}');
     await press('{ArrowRight}');
-    expect(checked()).toEqual(['Guards Red']);
+    expect(checked()).toEqual(['레드']);
   });
 });
 

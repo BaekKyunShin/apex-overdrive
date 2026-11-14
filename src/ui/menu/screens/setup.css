@@ -4,28 +4,12 @@
  * 세 덩어리 사이의 간격은 화면 높이에 따라 늘고 줄어, 출발 줄은 언제나 조작 안내 줄 바로 위에 있다.
  */
 
-/* 가림막: 낮 안개처럼 장면이 하얗게 뜨는 조건에서도 보조 글자가 4.5:1을 넘도록 왼쪽 단만 더 짙게 덮는다. */
-.mn-screen--setup::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background: linear-gradient(
-    90deg,
-    rgba(var(--ink-rgb), 0.7) 0%,
-    rgba(var(--ink-rgb), 0.7) 36%,
-    rgba(var(--ink-rgb), 0.58) 41%,
-    rgba(var(--ink-rgb), 0.2) 47%,
-    rgba(var(--ink-rgb), 0) 52%
-  );
-  animation: k-fade 320ms linear both;
-}
+/* 왼쪽 가림막은 menu.css 한 곳에서만 깐다(화면별로 더하지 않는다 — 겹치면 장막처럼 보인다). */
 
 .mn-body.mn-setup {
   /* 상자 크기용 단위: --u와 같지만 작은 창에서도 화면에 그대로 비례한다(--u는 0.75px에서 멈춘다). 글자는 --fs-* 그대로. */
   --pu: min(0.0521vw, 0.0926vh, 2px);
-  /* 단의 폭: 화면의 38% 안(정렬선부터). 지원 범위보다 좁은 창에서도 무너지지 않게 바닥을 둔다. */
-  --col-w: max(400px, min(calc(604 * var(--u)), calc(38vw - var(--safe-x))));
+  /* 단의 폭(--col-w)은 왼쪽 단 화면이 같이 쓰는 값이다(menu.css). */
   --k-w: max(58px, calc(88 * var(--u))); /* 이름표 단 */
   --aside-w: max(78px, calc(104 * var(--u))); /* 줄 오른쪽 끝의 수치 */
   --cell-gap: max(3px, calc(6 * var(--pu)));
@@ -36,7 +20,6 @@
   --map-h: max(104px, calc(184 * var(--pu)));
   top: calc(140 * var(--u));
   bottom: calc(120 * var(--u));
-  width: var(--col-w);
   justify-content: space-between;
   gap: max(8px, calc(12 * var(--pu)));
 }
@@ -57,85 +40,13 @@
   white-space: nowrap;
 }
 
-/* ── 트랙 카드 ────────────────────────────────────────────────────────── */
-.mn-setup__track {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-}
+/* ── 트랙 카드: 킷의 트랙 머리(큰 지도). 여기서는 크기와 칸 맞춤만 정한다 ───────────── */
 /* 지도 칸: 이름표 단 + 격자 한 칸(옆으로 긴 트랙은 두 칸). 그래서 이름·수치가 격자의 칸 줄에서 시작한다. */
-.mn-setup__mapbox {
-  flex: none;
-  display: flex;
-  align-items: center;
-  width: calc(var(--k-w) + var(--cols, 1) * (var(--cell-w) + var(--cell-gap)));
-}
-.mn-setup__map {
-  flex: none;
-  height: var(--map-h);
-  width: auto;
-  aspect-ratio: var(--ar, 1);
-  /* 지도 안쪽 여백만큼 당겨 노면의 왼쪽 끝이 화면 정렬선에 닿게 한다. */
-  margin-left: calc(var(--map-h) * -0.05);
-  overflow: visible;
-}
-.mn-setup__bed {
-  fill: none;
-  stroke: rgba(var(--paper-rgb), 0.16);
-  stroke-width: 7;
-  stroke-linejoin: round;
-}
-/* 주행선: 들어올 때(그리고 트랙을 바꿀 때) 한 번 그려진다. */
-.mn-setup__road {
-  fill: none;
-  stroke: var(--paper);
-  stroke-width: 1.8;
-  stroke-linejoin: round;
-  stroke-linecap: round;
-  stroke-dasharray: 1;
-  stroke-dashoffset: 1;
-  animation: mn-setup-draw 900ms cubic-bezier(0.6, 0, 0.2, 1) 140ms forwards;
-}
-.mn-setup__apex {
-  fill: var(--ink);
-  stroke: var(--paper);
-  stroke-width: 1.2;
-  animation: k-fade 260ms linear 860ms both;
-}
-.mn-setup__startmark {
-  fill: none;
-  stroke: var(--paper);
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  animation: k-fade 260ms linear 140ms both;
-}
-.mn-setup__startline {
-  stroke-width: 2.4;
-}
-.mn-setup__arrow {
-  stroke-width: 1.6;
-}
-@keyframes mn-setup-draw {
-  to {
-    stroke-dashoffset: 0;
-  }
-}
-
-.mn-setup__trackinfo {
+.mn-setup__track {
+  --track-map-h: var(--map-h);
   display: grid;
-  min-width: 0;
-}
-.mn-setup__trackname {
-  font-size: var(--fs-28);
-  font-weight: 700;
-  line-height: 1.2;
-  letter-spacing: -0.02em;
-}
-.mn-setup__tracken {
-  margin-top: calc(2 * var(--u));
-  font-size: var(--fs-14);
-  font-weight: 600;
-  color: var(--mute);
+  grid-template-columns: calc(var(--k-w) + var(--cols, 1) * (var(--cell-w) + var(--cell-gap))) minmax(0, 1fr);
+  gap: 0;
 }
 .mn-setup__facts {
   margin-top: max(10px, calc(24 * var(--pu)));
@@ -171,6 +82,7 @@
   color: var(--mute);
 }
 
+/* 세그먼트의 모양(고른 값 = 밝은 글자 + 바닥 흰 막대)은 킷 그대로. 여기서는 칸을 격자에 맞추는 크기만 정한다. */
 .mn-setup .k-seg {
   grid-column: 2;
   justify-self: start;
@@ -178,37 +90,11 @@
   grid-auto-flow: column;
   grid-auto-columns: var(--cell-w);
   gap: var(--cell-gap);
-  padding: 0;
-  box-shadow: none;
 }
 .mn-setup .k-seg__opt {
   min-width: 0;
   min-height: var(--cell-h);
   padding: 0;
-  background-color: rgba(var(--paper-rgb), 0.06);
-}
-.mn-setup .k-seg__opt.is-selected {
-  background-color: rgba(var(--paper-rgb), 0.2);
-}
-/* 고른 칸: 오른쪽 위 모서리의 작은 불빛(누름 버튼의 표시등). 판 위에서는 검게. */
-.mn-setup .k-seg__opt::after {
-  content: '';
-  position: absolute;
-  top: max(5px, calc(7 * var(--pu)));
-  right: max(5px, calc(7 * var(--pu)));
-  width: max(4px, calc(5 * var(--pu)));
-  height: max(4px, calc(5 * var(--pu)));
-  border-radius: 50%;
-  background: currentColor;
-  opacity: 0;
-  transition: opacity var(--t-plate) linear;
-}
-.mn-setup .k-seg__opt.is-selected::after {
-  opacity: 1;
-}
-/* 판이 받치는 동안에는 바탕을 비운다(판의 흰색이 그대로 보이게). */
-.mn-setup .k-seg__opt.is-focus {
-  background-color: transparent;
 }
 
 /* 시간대·날씨: 아이콘 위, 글자 아래. */
@@ -278,7 +164,7 @@
   display: none;
 }
 
-/* 날씨가 주행에 주는 영향: 접지력 막대 + 한 줄. */
+/* 날씨가 주행에 주는 영향 한 줄: 노면 · 접지력 + 막대 + 값. 막대는 제 이름("접지력") 바로 뒤에 온다. */
 .mn-setup__effect {
   grid-column: 2 / -1;
   display: flex;
@@ -293,7 +179,7 @@
   flex: none;
   width: max(40px, calc(56 * var(--u)));
   height: max(3px, calc(4 * var(--u)));
-  margin-right: var(--s-12);
+  margin: 0 max(6px, var(--s-8)) 0 max(3px, var(--s-4));
   border-radius: 99px;
   background: var(--hair);
   overflow: hidden;
@@ -416,14 +302,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .mn-setup__road {
-    stroke-dashoffset: 0;
-    animation: k-fade 300ms linear both;
-  }
-  .mn-setup__apex,
-  .mn-setup__startmark {
-    animation: k-fade 300ms linear both;
-  }
   .mn-setup__gripfill {
     transition: none;
   }

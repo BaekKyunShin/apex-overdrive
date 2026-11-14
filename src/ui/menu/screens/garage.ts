@@ -23,8 +23,8 @@ import {
 } from './garageModel';
 import { carStrip } from './garageStrip';
 
-/** 둘러보는 동안 색 이름 자리에 뜨는 안내. */
-const PAINT_LOCKED = '이 차로 바꾸면 고를 수 있다';
+/** 둘러보는 동안 색 이름 자리에 뜨는 안내(한 줄 힌트는 명사형). */
+const PAINT_LOCKED = '이 차로 바꾼 뒤 선택';
 
 /** 모델명이 쓸 수 있는 폭(왼쪽 단 폭에 대한 비율). */
 const FIT_MARGIN = 0.985;
@@ -45,12 +45,13 @@ function swapIn(el: HTMLElement): void {
  * 차고: 왼쪽 단에 보고 있는 차(브랜드·모델명·등급 → 제원·스탯·색상), 아래에 12종 옆모습 띠. 차(3D)는 오른쪽 위에 선다.
  *
  * 둘러보기와 결정을 나눈다(`garageModel.ts`).
- * - 띠에서 ←→(Q/E는 등급 건너뛰기)로 옮기는 것은 둘러보기: 배경 차와 정보만 바뀌고, 스탯에 지금 타는 차와의 차이(▲▼)가 붙는다.
+ * - 띠에서 ←→(Q/E는 등급 건너뛰기)로 옮기는 것은 둘러보기: 배경 차와 정보만 바뀌고, 스탯에 지금 타는 차와의 차이(−0.6 초)가 붙는다.
  * - Enter가 결정: 둘러보는 차면 그 차로 바꿔 저장하고, 이미 타는 차면 레이스 설정으로 간다. 무엇을 하는지는
- *   이름 아래 안내와 조작 안내 줄에 늘 쓰여 있다. 결정하지 않고 나가면 타는 차는 그대로다.
- * - 마우스: 띠의 차를 누르는 것은 둘러보기뿐이다(같은 차를 거듭 눌러도 바꾸거나 떠나지 않는다). 결정은 Enter 안내
- *   (이름 아래 · 조작 안내 줄, 둘 다 누를 수 있다)로 한다. 보지 않은 차·고르지 않은 색에 올려 두기만 한 동안에는
- *   Enter가 먼저 그것을 고르므로 안내도 그렇게 바뀐다("이 차 보기"). 포인터가 떠나면 포커스는 보고 있는 차로 돌아온다.
+ *   조작 안내 줄에 늘 쓰여 있다. 결정하지 않고 나가면 타는 차는 그대로다.
+ * - 마우스: 띠의 차를 누르는 것은 둘러보기뿐이다(같은 차를 거듭 눌러도 바꾸거나 떠나지 않는다). 결정은 Enter 안내로 한다
+ *   — 조작 안내 줄의 Enter 칸, 그리고 둘러보는 동안 이름 아래에 뜨는 버튼("이 차로 바꾸기"). 지금 타는 차를 볼 때는
+ *   이름 아래에 상태 글자만 둔다. 보지 않은 차·고르지 않은 색에 올려 두기만 한 동안에는 Enter가 먼저 그것을 고르므로
+ *   안내도 그렇게 바뀐다("이 차 보기"). 포인터가 떠나면 포커스는 보고 있는 차로 돌아온다.
  * - 색상은 지금 타는 차에만 칠한다(고르는 즉시 저장). 둘러보는 동안에는 견본이 꺼져 있고, 그 차로 바꾸면 켜진다
  *   — 차를 정한 뒤 색을 고르는 한 방향 흐름이라, 둘러보다 고른 색이 타는 차에 몰래 칠해지는 일이 없다.
  * 차·색을 바꿔도 화면을 다시 그리지 않고 바뀐 곳만 고친다. 배경 차 바꾸기는 무거워서, 키를 누른 채 훑을 때는
@@ -86,7 +87,7 @@ export const garage: ScreenRender = (ctx, root) => {
   const body = frame(root, '차고');
   body.classList.add('mn-garage');
 
-  // ── 보고 있는 차: 브랜드 · 등급 → 모델명 → 상태와 Enter가 하는 일 ──
+  // ── 보고 있는 차: 브랜드 · 등급 → 모델명 → 상태(둘러보는 중이면 결정 버튼) ──
   const hero = h('div', 'mn-garage__hero', body);
   const lead = h('div', 'mn-garage__lead k-enter', hero);
   const brand = h('span', 'mn-garage__brand', lead);
@@ -99,7 +100,9 @@ export const garage: ScreenRender = (ctx, root) => {
   // 결정(Enter)은 포커스를 옮기지 않으므로 바뀐 상태를 읽어 준다.
   status.setAttribute('aria-live', 'polite');
   const state = h('span', 'mn-garage__state', status);
-  const action = h('button', 'mn-garage__action k-prompt', status);
+  // 결정 버튼: 둘러보는 동안에만 보인다(garage.css) — 띠를 누르는 것은 둘러보기뿐이라 마우스로 결정할 곳이 필요하다.
+  // 킷 버튼 모양이지만 방향키 포커스 대상은 아니다(Enter가 같은 일을 한다. 흰 판은 띠·색 견본에만 온다).
+  const action = h('button', 'mn-garage__action k-btn k-prompt', status);
   action.type = 'button';
   action.tabIndex = -1;
   keycap(h('span', 'k-prompt__keys', action), 'Enter');

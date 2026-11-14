@@ -22,10 +22,10 @@ const lineValues = (): string[] => [...view().querySelectorAll('.mn-set__lvalue'
 const option = (name: string): HTMLElement => m.$$('.k-seg__opt').find((b) => b.textContent === name)!;
 
 describe('설정 — 항목 줄', () => {
-  it('묶음(그래픽 · 주행 · 소리)마다 한 줄, 값은 세그먼트', () => {
+  it('항목마다 한 줄(이름 · 값), 값은 세그먼트 — 묶음 이름 칸은 따로 두지 않는다', () => {
     m.menu.show('settings');
-    expect(m.texts('.mn-set__group')).toEqual(['그래픽', '주행', '소리']);
-    expect(m.texts('.mn-set__name')).toEqual(['품질', '주행 보조', '크기']);
+    expect(m.$$('.mn-set__group')).toHaveLength(0);
+    expect(m.texts('.mn-set__name')).toEqual(['그래픽 품질', '주행 보조', '소리 크기']);
     expect(m.$$('[role="radiogroup"]').map((g) => g.getAttribute('aria-label'))).toEqual(['그래픽 품질', '주행 보조', '소리 크기']);
   });
 
@@ -41,10 +41,13 @@ describe('설정 — 포커스한 값의 설명', () => {
     expect(head()).toEqual(['그래픽 품질', '높음']);
     expect(view().id).toBe('mn-set-quality');
     expect(view().textContent).toContain('가장 선명합니다');
-    // 그래픽 품질은 다음 실행부터 적용된다는 것을 설명 머리에 알린다.
-    expect(m.$('.mn-set__dnote')!.textContent).toContain('다시 열면 적용');
+    // 그래픽 품질은 다음 실행부터 적용된다는 것을 설명 문장 바로 아래 줄에 알린다(값 이름 옆이 아니다).
+    const note = view().querySelector('.mn-set__dnote')!;
+    expect(note.textContent).toContain('다시 열면 적용');
+    expect(note.previousElementSibling?.classList.contains('mn-set__summary')).toBe(true);
+    expect(m.$('.mn-set__dhead .mn-set__dnote')).toBeNull();
     expect(lineNames()).toEqual(['해상도', '계단 제거', '그림자', '장식 밀도']);
-    expect(m.texts('.mn-set__row.is-active .mn-set__name')).toEqual(['품질']);
+    expect(m.texts('.mn-set__row.is-active .mn-set__name')).toEqual(['그래픽 품질']);
   });
 
   it('↑↓로 줄을 옮기면 그 항목의 설명으로 바뀐다 — 화면은 다시 그리지 않는다', async () => {
@@ -54,7 +57,7 @@ describe('설정 — 포커스한 값의 설명', () => {
     await press('{ArrowDown}');
     expect(head()).toEqual(['주행 보조', '전체']);
     expect(view().id).toBe('mn-set-assists');
-    expect(m.$('.mn-set__dnote')!.textContent).toBe('');
+    expect(view().querySelector('.mn-set__dnote')).toBeNull();
     expect(m.texts('.mn-set__row.is-active .mn-set__name')).toEqual(['주행 보조']);
     await press('{ArrowDown}');
     expect(head()).toEqual(['소리 크기', '보통']);
@@ -90,7 +93,7 @@ describe('설정 — 포커스한 값의 설명', () => {
     expect(m.save.data.settings.quality).toBe('low');
     expect(head()).toEqual(['그래픽 품질', '낮음']);
     expect(lineValues()).toEqual(['1×', '끔', '1024', '55%']);
-    expect(view().textContent).not.toContain('60fps');
+    expect(view().textContent).not.toContain('60 fps');
   });
 
   it('소리 크기: 단계마다 한 줄(크기 막대 + 백분율), 지금 단계만 켜진다', async () => {

@@ -4,7 +4,7 @@ import type { TrackDef } from '../../../data/tracks/types';
 import type { SaveData } from '../../../save/store';
 import type { CarSpec } from '../../../sim/vehicle/types';
 import { formatLapTime } from '../../hud/format';
-import { TIME_LABEL, WEATHER_LABEL, formatRecordDate, trackLengthKm } from '../model';
+import { TIME_LABEL, WEATHER_LABEL, formatKm, formatRecordDate, trackLengthKm } from '../model';
 import { selectableTracks } from './setupModel';
 
 /**
@@ -54,7 +54,7 @@ export function recordEntries(save: SaveData, tracks: readonly TrackDef[] = TRAC
       trackId: t.id,
       track: t.name.ko,
       trackEn: t.name.en,
-      length: `${lengthKm.toFixed(1)} km`,
+      length: formatKm(lengthKm),
       has: r !== undefined,
       time: formatLapTime(r?.bestLapMs),
       car: null,

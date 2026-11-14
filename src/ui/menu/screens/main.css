@@ -45,42 +45,9 @@
   min-width: 400px;
   padding: var(--s-24) var(--s-32);
 }
-.mn-next__head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--s-24);
-}
-.mn-next__sub {
-  margin-top: var(--s-4);
-  font-size: var(--fs-14);
-  color: var(--mute);
-}
-.mn-next__map {
-  flex: none;
-  width: calc(132 * var(--u));
-  height: calc(96 * var(--u));
-  min-width: 99px;
-  min-height: 72px;
-  overflow: visible;
-}
-.mn-next__road {
-  fill: none;
-  stroke: var(--paper);
-  stroke-width: 2.4;
-  stroke-linejoin: round;
-}
-.mn-next__start {
-  fill: var(--ink);
-  stroke: var(--paper);
-  stroke-width: 2;
-}
-.mn-next__track {
-  margin-top: var(--s-4);
-  font-size: var(--fs-28);
-  font-weight: 700;
-  line-height: 1.2;
-  letter-spacing: -0.01em;
+/* 이름표 아래에 트랙 머리(킷: 지도 + 이름 + 영문·길이)가 온다. */
+.mn-next__label {
+  margin-bottom: var(--s-12);
 }
 .mn-next__cells {
   margin-top: var(--s-16);

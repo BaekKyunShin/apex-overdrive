@@ -148,10 +148,11 @@
   margin-left: var(--s-24);
   translate: 0 -50%;
   font-size: var(--fs-14);
-  font-weight: 500;
+  /* 장면 위에 맨 글자로 놓인다: 밝은 장면(낮·눈)에서도 4.5:1이 남도록 보조 글자(--mute)보다 밝고 굵게. */
+  font-weight: 600;
   letter-spacing: 0;
   white-space: nowrap;
-  color: var(--mute);
+  color: rgba(var(--paper-rgb), 0.86);
   pointer-events: none;
   opacity: 0;
   transition: opacity var(--t-plate) linear;
@@ -194,18 +195,20 @@
 .k-btn.is-focus {
   box-shadow: inset 0 0 0 1px transparent;
 }
-/* 주 행동(출발): 화면에서 유일한 빨강. 포커스되면 판이 받치고 빨강은 왼쪽 띠로 남는다. */
+/*
+ * 주 행동(출발): 옅은 판 + 왼쪽 빨간 띠(화면에서 유일한 빨강). 포커스되면 흰 판이 받치고 띠는 그대로 남는다.
+ * 꽉 찬 빨강 판은 쓰지 않는다 — 흰 포커스 판보다 세면 눈이 포커스가 아닌 곳으로 간다.
+ */
 .k-btn--go {
-  background-color: var(--redline);
+  background-color: rgba(var(--paper-rgb), 0.06);
   box-shadow: none;
-  color: var(--ink);
   overflow: hidden;
 }
 .k-btn--go::before {
   content: '';
   position: absolute;
   inset: 0 auto 0 0;
-  width: calc(6 * var(--u));
+  width: max(4px, calc(6 * var(--u)));
   background: var(--redline);
 }
 .k-btn--go.is-focus {
@@ -213,13 +216,14 @@
   box-shadow: none;
 }
 
-/* ── 세그먼트(여러 값 중 하나) ────────────────────────────────────────── */
+/*
+ * ── 세그먼트(여러 값 중 하나) ──────────────────────────────────────────
+ * 선택 표현은 이것 하나다: 고른 값 = 밝은 글자 + 바닥의 흰 막대, 나머지 = 보조 글자, 포커스 = 흰 판(막대는 판에 묻힌다).
+ * 테두리·바탕 칩·표시등 점은 쓰지 않는다. 화면 CSS는 칸의 크기와 배치(가로 폭·아이콘 세로 쌓기)만 바꾼다.
+ */
 .k-seg {
   display: inline-flex;
   gap: var(--s-4);
-  padding: var(--s-4);
-  border-radius: calc(7 * var(--u));
-  box-shadow: inset 0 0 0 1px var(--hair);
 }
 .k-seg__opt {
   display: inline-flex;
@@ -233,13 +237,36 @@
   font-weight: 600;
   white-space: nowrap;
   color: var(--mute);
-  transition:
-    color var(--t-plate) var(--ease),
-    background-color var(--t-plate) var(--ease);
+}
+/* 바닥 줄: 칸마다 헤어라인(값이 놓이는 자리 — 칸의 폭이 보인다), 고른 칸은 그 위에 2u 흰 막대가 자란다. */
+.k-seg__opt::before,
+.k-seg__opt::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+}
+.k-seg__opt::before {
+  height: 1px;
+  background: var(--hair);
+}
+.k-seg__opt::after {
+  height: max(2px, calc(2 * var(--u)));
+  background: var(--paper);
+  transform: scaleX(0);
+  transition: transform var(--t-plate) var(--ease);
 }
 .k-seg__opt.is-selected {
-  background-color: var(--hair);
   color: var(--paper);
+}
+.k-seg__opt.is-selected::after {
+  transform: scaleX(1);
+}
+/* 판이 받치는 동안에는 줄을 지운다(흰 판 위에서는 보이지 않는다). */
+.k-seg__opt.is-focus::before,
+.k-seg__opt.is-focus::after {
+  opacity: 0;
 }
 
 /* ── 탭 ───────────────────────────────────────────────────────────────── */
@@ -362,17 +389,101 @@
   font-size: var(--fs-12);
   color: var(--faint);
 }
+/* 비교 차이: 부호 숫자 + 단위("−0.6 초"). 좋음·나쁨은 색과 굵기로만(좋음이 더 굵다) — 화살표는 쓰지 않는다. */
 .k-stat__d {
   min-width: calc(64 * var(--u));
   margin-left: var(--s-8);
-  font-size: var(--fs-12);
+  font-size: var(--fs-14);
+  font-weight: 500;
   text-align: right;
+  white-space: nowrap;
 }
 .k-stat__d.is-better {
+  font-weight: 600;
   color: var(--gain);
 }
 .k-stat__d.is-worse {
+  font-weight: 500;
   color: var(--caution);
+}
+
+/*
+ * ── 트랙 머리: 지도(왼쪽) + 이름 + "영문 · 길이" ─────────────────────────
+ * 메인(다음 레이스)·기록·레이스 설정이 같이 쓴다. 크기는 --track-map-h 하나로 바꾼다(sm 60u · lg는 화면이 정한다).
+ * 선 굵기는 지도 크기와 상관없이 같다(non-scaling-stroke).
+ */
+.k-track {
+  --track-map-h: max(45px, calc(60 * var(--u)));
+  --track-stroke: max(1.5px, calc(2 * var(--u)));
+  display: flex;
+  align-items: center;
+  gap: var(--s-16);
+  min-width: 0;
+}
+.k-track__map {
+  flex: none;
+  height: var(--track-map-h);
+  width: auto;
+  aspect-ratio: var(--ar, 1);
+  /* 지도 안쪽 여백만큼 당겨 길의 왼쪽 끝이 정렬선에 닿게 한다. */
+  margin-left: calc(var(--track-map-h) * var(--inset, 0) * -1);
+  overflow: visible;
+  fill: none;
+  stroke: var(--paper);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.k-track__map * {
+  vector-effect: non-scaling-stroke;
+}
+/* 큰 지도는 노면(넓은 선)까지가 그림이다: 노면의 왼쪽 끝을 정렬선에 맞춘다. */
+.k-track--lg .k-track__map {
+  margin-left: calc(var(--track-map-h) * var(--inset, 0) * -1 + var(--track-stroke) * 2.25);
+}
+/* 노면(큰 지도만): 주행선 밑의 넓고 옅은 선. */
+.k-track__bed {
+  stroke: rgba(var(--paper-rgb), 0.16);
+  stroke-width: calc(var(--track-stroke) * 4.5);
+}
+/* 주행선: 들어올 때(그리고 트랙을 바꿀 때) 출발선에서 한 바퀴 그려진다. */
+.k-track__road {
+  stroke-width: var(--track-stroke);
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: k-track-draw 900ms cubic-bezier(0.6, 0, 0.2, 1) 140ms forwards;
+}
+.k-track__apex {
+  fill: var(--ink);
+  stroke-width: max(1px, calc(1.4 * var(--u)));
+  animation: k-fade 260ms linear 860ms both;
+}
+.k-track__start {
+  stroke-width: calc(var(--track-stroke) * 1.25);
+  animation: k-fade 260ms linear 140ms both;
+}
+.k-track__arrow {
+  stroke-width: var(--track-stroke);
+}
+@keyframes k-track-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+.k-track__info {
+  display: grid;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.k-track__name {
+  font-size: var(--fs-28);
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+}
+.k-track__sub {
+  margin-top: var(--s-4);
+  font-size: var(--fs-14);
+  color: var(--mute);
 }
 
 /* ── 패널 ─────────────────────────────────────────────────────────────── */
@@ -525,7 +636,16 @@ button.k-prompt:focus-visible {
     transition: opacity 120ms linear;
   }
   .k-stat__fill,
+  .k-seg__opt::after,
   .k-tab::after {
     transition: none;
+  }
+  .k-track__road {
+    stroke-dashoffset: 0;
+    animation: k-fade 300ms linear both;
+  }
+  .k-track__apex,
+  .k-track__start {
+    animation: k-fade 300ms linear both;
   }
 }

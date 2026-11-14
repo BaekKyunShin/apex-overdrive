@@ -6,7 +6,8 @@ import type { SaveData } from '../../../save/store';
 import { buildTrack, type Track } from '../../../sim/track/track';
 import type { CarSpec } from '../../../sim/vehicle/types';
 import { formatLapTime } from '../../hud/format';
-import { TIME_LABEL, WEATHER_LABEL, outlinePath, type Cell } from '../model';
+import type { TrackHeadData } from '../../kit/parts';
+import { TIME_LABEL, WEATHER_LABEL, formatKm, outlinePath, roundKm, withUnit, type Cell } from '../model';
 
 /**
  * 레이스 설정 화면의 순수 뷰모델: 트랙 수치(길이·코너 수·고저차)와 지도, 날씨가 주행에 주는 영향,
@@ -156,9 +157,9 @@ export function trackFacts(def: Pick<TrackDef, 'layout'>): TrackFacts {
 export function trackFactCells(def: Pick<TrackDef, 'layout'>): Cell[] {
   const f = trackFacts(def);
   return [
-    { k: '길이', v: `${f.lengthKm.toFixed(2)} km` },
+    { k: '길이', v: formatKm(f.lengthKm) },
     { k: '코너', v: String(f.corners) },
-    { k: '고저차', v: `${Math.round(f.elevationM)} m` },
+    { k: '고저차', v: withUnit(Math.round(f.elevationM), 'm') },
   ];
 }
 
@@ -225,6 +226,27 @@ export function trackMap(def: Pick<TrackDef, 'layout' | 'startS'>, width: number
   };
 }
 
+/** 트랙 머리 지도의 가장자리 여백(높이에 대한 비율): 선 굵기와 출발선 표시가 잘리지 않을 만큼. */
+const HEAD_MAP_PAD = 0.075;
+/** 지도 폭의 범위(높이에 대한 배수): 아주 길쭉한 트랙도 머리의 글자 자리를 밀어내지 않는다. */
+const HEAD_MAP_ASPECT_MIN = 0.6;
+const HEAD_MAP_ASPECT_MAX = 1.6;
+
+/**
+ * 트랙 머리(킷 `trackHead`)에 넣을 값: 이름 · "영문 · 길이" · 지도. 메인·기록·레이스 설정이 같이 쓴다.
+ * 지도 높이(mapHeight, SVG 좌표)는 화면이 정하고 폭은 트랙 모양에 맞춘다 — 그래야 길의 왼쪽 끝이 정렬선에 닿는다.
+ */
+export function trackHeadData(def: Pick<TrackDef, 'layout' | 'startS' | 'name'>, mapHeight: number): TrackHeadData {
+  const pad = Math.round(mapHeight * HEAD_MAP_PAD * 10) / 10;
+  const fitted = Math.round((mapHeight - pad * 2) * trackAspect(def) + pad * 2);
+  const width = Math.min(Math.round(mapHeight * HEAD_MAP_ASPECT_MAX), Math.max(Math.round(mapHeight * HEAD_MAP_ASPECT_MIN), fitted));
+  return {
+    name: def.name.ko,
+    sub: `${def.name.en} · ${formatKm(trackFacts(def).lengthKm)}`,
+    map: { width, height: mapHeight, pad, ...trackMap(def, width, mapHeight, pad) },
+  };
+}
+
 // ── 날씨 ─────────────────────────────────────────────────────────────────
 
 export interface WeatherEffect {
@@ -252,21 +274,24 @@ export function weatherEffect(weather: Weather, time: TimeOfDay = 'day'): Weathe
   const loss = Math.round((1 - c.grip) * 100);
   const reduced = loss > 0;
   const surface = c.snowCover >= 0.5 ? '눈 덮인 노면' : c.wetness >= 0.5 ? '젖은 노면' : foggy ? '시야 짧음' : '마른 노면';
-  const gripValue = reduced ? `${MINUS}${loss}%` : foggy ? '그대로' : '최대';
+  const gripValue = reduced ? withUnit(`${MINUS}${loss}`, '%') : foggy ? '그대로' : '최대';
   const gripText = `접지력 ${gripValue}`;
   return { grip: c.grip, reduced, surface, gripValue, gripText, text: `${surface} · ${gripText}` };
 }
 
 // ── 랩·상대 ──────────────────────────────────────────────────────────────
 
-/** 총 거리: 랩 × 한 바퀴 길이. */
+/**
+ * 총 거리: 랩 × 한 바퀴 길이. 화면에 보이는 길이(소수 한 자리)로 곱한다 —
+ * "2.8 km × 5랩"이 14.2 km로 찍혀 길이 칸과 어긋나 보이지 않게.
+ */
 export function distanceCell(laps: number, lengthKm: number): Cell {
-  return { k: '총', v: `${(laps * lengthKm).toFixed(1)} km` };
+  return { k: '총', v: formatKm(laps * roundKm(lengthKm)) };
 }
 
 /** 출발선에 서는 차 수(상대 + 나). 상대가 없으면 혼자 달리는 연습 주행이라 수치가 없다. */
 export function gridCell(opponents: number): Cell {
-  return opponents <= 0 ? { k: '연습 주행', v: '' } : { k: '그리드', v: `${opponents + 1}대` };
+  return opponents <= 0 ? { k: '연습 주행', v: '' } : { k: '그리드', v: withUnit(opponents + 1, '대') };
 }
 
 // ── 최고 랩 ──────────────────────────────────────────────────────────────

@@ -1,30 +1,27 @@
 import './records.css';
 import { carThumbBox, carThumbUrl } from '../../../data/carThumbs';
 import { TRACKS } from '../../../data/tracks';
-import { h, svg } from '../../kit/dom';
+import { h } from '../../kit/dom';
 import { dirFromCode } from '../../kit/focusNav';
-import { button, panel } from '../../kit/parts';
+import { TRACK_MAP_H, button, trackHead } from '../../kit/parts';
 import type { Prompt } from '../../kit/promptBar';
-import { trackOutline } from '../model';
+import { unitGap } from '../model';
 import type { ScreenRender } from '../types';
 import { backPrompt, frame, isSelectKey } from './common';
 import { careerStats, recordEntries, type RecordEntry, type Stat } from './recordsModel';
-
-/** 트랙 지도 크기(SVG 단위). */
-const MAP_W = 112;
-const MAP_H = 80;
+import { trackHeadData } from './setupModel';
 
 /** 방향키 한 번에 목록이 움직이는 거리(px) — 트랙이 많아 넘칠 때만 쓴다. */
 const SCROLL_STEP = 96;
 
-/** 이름표 + 값(+ 작은 단위) 칸 줄. */
+/** 이름표 + 값(+ 작은 단위) 칸 줄. 단위 띄어쓰기는 메뉴 공통 규칙(라틴 단위는 한 칸, %는 붙임). */
 function statCells(parent: Element, stats: readonly Stat[], cls: string): HTMLElement {
   const row = h('div', `k-cells ${cls}`, parent);
   for (const s of stats) {
     const cell = h('div', 'k-cell', row);
     h('span', 'k-cell__k', cell, s.k);
     const v = h('span', 'k-cell__v k-num', cell, s.v);
-    if (s.unit) h('span', 'mn-rec__unit', v, s.unit);
+    if (s.unit) h('span', 'mn-rec__unit', v, `${unitGap(s.unit)}${s.unit}`);
   }
   return row;
 }
@@ -38,16 +35,10 @@ function recordSection(parent: Element, e: RecordEntry, race: () => void): void 
   sec.setAttribute('aria-label', `${e.track} 최고 랩`);
 
   const head = h('div', 'mn-record__head', sec);
+  // 트랙 머리(지도 + 이름 + 영문·길이): 메인·레이스 설정과 같은 부품.
   const track = TRACKS.find((t) => t.id === e.trackId);
-  if (track) {
-    const outline = trackOutline(track, MAP_W, MAP_H, 6);
-    const map = svg('svg', { class: 'mn-record__map', viewBox: `0 0 ${MAP_W} ${MAP_H}`, 'aria-hidden': 'true' }, head);
-    svg('path', { class: 'mn-record__road', d: outline.d, pathLength: 1 }, map);
-    svg('circle', { class: 'mn-record__start', cx: outline.start.x, cy: outline.start.y, r: 3.4 }, map);
-  }
-  const names = h('div', 'mn-record__names', head);
-  h('div', 'mn-record__k', names, e.track);
-  h('div', 'mn-record__sub', names, [e.trackEn, e.length].filter(Boolean).join('  ·  '));
+  if (track) trackHead(head).set(trackHeadData(track, TRACK_MAP_H.sm));
+  else h('div', 'k-track__name', head, e.track);
   // 머리줄 오른쪽: 그 기록을 낸 차 이름(바로 아래 차 그림과 한 단을 이룬다).
   if (e.car) {
     const name = h('div', 'mn-record__carname', head);
@@ -82,7 +73,8 @@ function recordSection(parent: Element, e: RecordEntry, race: () => void): void 
 }
 
 /**
- * 기록: 왼쪽 단의 기록지 한 장(패널 — 배경 전광판 글자를 가린다). 위는 트랙별 최고 랩, 맨 아래 줄은 통산 통계.
+ * 기록: 왼쪽 단의 기록지 — 가림막 위 맨 글자 + 헤어라인(차고와 같은 그릇). 위는 트랙별 최고 랩, 맨 아래 줄은 통산 통계.
+ * 덩어리는 조작 안내 줄 바로 위에 붙는다: 글자가 장면의 조용한 아래쪽(노면)에 놓이고, 복잡한 위쪽(전광판)은 비운다.
  * 읽는 화면이라 기록이 있으면 포커스 판이 없다. Enter는 언제나 레이스 설정으로(기록을 세우거나 깨러), Esc는 뒤로.
  */
 export const records: ScreenRender = (ctx, root) => {
@@ -90,7 +82,7 @@ export const records: ScreenRender = (ctx, root) => {
   const body = frame(root, '기록');
   body.classList.add('mn-records');
 
-  const sheet = panel(body, 'mn-rec__sheet k-enter');
+  const sheet = h('div', 'mn-rec__sheet k-enter', body);
   const list = h('div', 'mn-rec__list k-scroll', sheet);
   // 포커스 판은 스크롤되는 목록 안에 둔다(빈 트랙의 버튼과 함께 움직이게).
   list.dataset.plateHost = '';

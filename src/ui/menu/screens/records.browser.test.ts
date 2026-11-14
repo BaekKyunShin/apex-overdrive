@@ -12,7 +12,10 @@ const lap = { carId: 'porsche-911-gt3-rs', timeOfDay: 'sunset', weather: 'rain' 
 describe('기록 — 빈 상태', () => {
   it('메뉴에서 고를 수 있는 트랙만, 빈 시간과 무엇을 하면 채워지는지를 보여 준다', () => {
     m.menu.show('records');
-    expect(m.texts('.mn-record__k')).toEqual(['네오 시티 서킷']);
+    // 트랙 머리는 킷 부품(메인·레이스 설정과 같은 모양): 지도 + 이름 + 영문·길이.
+    expect(m.texts('.mn-record .k-track__name')).toEqual(['네오 시티 서킷']);
+    expect(m.texts('.mn-record .k-track__sub')).toEqual(['Neo City Circuit · 3.3 km']);
+    expect(m.$$('.mn-record .k-track__map')).toHaveLength(1);
     const time = m.$('.mn-record__v')!;
     expect(time.textContent).toBe('--:--.---');
     expect(time.classList.contains('is-empty')).toBe(true);
@@ -71,7 +74,8 @@ describe('기록 — 기록이 있을 때', () => {
   it('통산 통계에 실제 값으로 계산한 승률이 들어간다', () => {
     m.menu.show('records');
     expect(m.texts('.mn-rec__totals .k-cell__k')).toEqual(['레이스', '우승', '승률', '주행 거리']);
-    expect(m.texts('.mn-rec__totals .k-cell__v')).toEqual(['2', '1', '50%', '19.8km']);
+    // 단위 띄어쓰기: %는 붙이고 라틴 단위는 한 칸 띄운다.
+    expect(m.texts('.mn-rec__totals .k-cell__v')).toEqual(['2', '1', '50%', '19.8 km']);
   });
 
   it('읽는 화면이라 포커스 판이 없고, Enter는 레이스 설정으로 · Esc는 메인으로', async () => {
@@ -101,7 +105,7 @@ describe('기록 — 기록이 있을 때', () => {
   it('메뉴에서 고를 수 없는 트랙도 기록이 있으면 한 칸 더 나온다', () => {
     m.save.recordLap('proving', 61240, { carId: 'bugatti-chiron-super-sport', timeOfDay: 'night', weather: 'clear' });
     m.menu.show('records');
-    expect(m.texts('.mn-record__k')).toEqual(['네오 시티 서킷', '프루빙 그라운드']);
+    expect(m.texts('.mn-record .k-track__name')).toEqual(['네오 시티 서킷', '프루빙 그라운드']);
     expect(m.texts('.mn-record__v')).toEqual(['1:23.184', '1:01.240']);
   });
 });

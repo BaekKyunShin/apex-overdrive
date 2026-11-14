@@ -1,4 +1,4 @@
-import { h } from './dom';
+import { h, svg } from './dom';
 
 /**
  * 킷 부품 만들기 함수. 모양은 kit.css, 포커스 이동·흰 판은 focus.ts(FocusScope)가 맡는다.
@@ -9,6 +9,7 @@ import { h } from './dom';
  *   const row = field(body, '시간대', 'k-enter');
  *   segmented(row, { label: '시간대', choices: TIME_CHOICES, value: last.timeOfDay, onChange: (v) => … });
  *   const bar = statBar(card); bar.set({ label: '가속', value: 0.6, text: '3.6', unit: '초', delta: { better: true, text: '−0.6' }, base: 0.4 });
+ *   const head = trackHead(card); head.set(trackHeadData(track, TRACK_MAP_H.sm)); // 지도 왼쪽 + 이름 + 영문·길이
  *   button(actions, '출발', () => ctx.startRace(), 'go');
  * 직접 만든 요소를 포커스 대상으로 넣으려면 focusable(parent, '내-클래스', 이름, onClick).
  */
@@ -33,7 +34,7 @@ export function focusable(parent: Element, cls: string, label: string, onClick: 
   return b;
 }
 
-/** 버튼. variant 'go' = 주 행동(출발, 화면에서 유일한 빨강). */
+/** 버튼. variant 'go' = 주 행동(출발): 옅은 판 + 왼쪽 빨간 띠(화면에서 유일한 빨강), 포커스되면 흰 판이 받친다. */
 export function button(parent: Element, label: string, onClick: () => void, variant?: 'go'): HTMLButtonElement {
   return focusable(parent, variant === 'go' ? 'k-btn k-btn--go' : 'k-btn', label, onClick);
 }
@@ -77,8 +78,6 @@ export interface PickOptions<T> {
   value: T;
   /** 값이 실제로 바뀌었을 때만 불린다. */
   onChange: (value: T) => void;
-  /** 좌우 끝에서 반대쪽 끝으로 돈다. */
-  wrap?: boolean;
   cls?: string;
 }
 
@@ -95,10 +94,9 @@ function picker<T>(kind: 'seg' | 'tabs', parent: Element, opts: PickOptions<T>):
   const el = h('div', `${tabs ? 'k-tabs' : 'k-seg'} ${opts.cls ?? ''}`.trim(), parent);
   el.setAttribute('role', tabs ? 'tablist' : 'radiogroup');
   el.setAttribute('aria-label', opts.label);
-  // 묶음: 밖에서 들어오면 지금 값으로, 방향키로 안에서 옮기면 바로 고른다.
+  // 묶음: 밖에서 들어오면 지금 값으로, 방향키로 안에서 옮기면 바로 고른다. 좌우 끝에서는 돌지 않고 멈춘다(모든 화면 공통).
   el.dataset.navGroup = '';
   el.dataset.navAuto = '';
-  if (opts.wrap) el.dataset.navWrap = '';
   let value = opts.value;
   const options: HTMLButtonElement[] = [];
   const paint = (): void => {
@@ -134,7 +132,7 @@ function picker<T>(kind: 'seg' | 'tabs', parent: Element, opts: PickOptions<T>):
   };
 }
 
-/** 세그먼트 선택: 여러 값 중 하나. 고른 값은 옅은 칩, 포커스는 흰 판. */
+/** 세그먼트 선택: 여러 값 중 하나. 고른 값은 밝은 글자 + 바닥의 흰 막대, 포커스는 흰 판. 모든 화면이 이 모양 하나를 쓴다. */
 export function segmented<T>(parent: Element, opts: PickOptions<T>): PickHandle<T> {
   return picker('seg', parent, opts);
 }
@@ -162,7 +160,7 @@ export interface StatData {
   /** 실제 수치와 단위. */
   text: string;
   unit: string;
-  /** 비교 차이: better면 ▲(초록), 아니면 ▼(노랑). */
+  /** 비교 차이: 부호 붙은 수치("−0.6"). 단위는 unit을 붙여 찍고, 좋음·나쁨은 색과 굵기로만 보여 준다(화살표 없음). */
   delta?: { better: boolean; text: string };
   /** 비교 기준의 막대 위치 0~1(눈금으로 표시). */
   base?: number;
@@ -173,7 +171,7 @@ export interface StatHandle {
   set(data: StatData): void;
 }
 
-/** 스탯 막대 한 줄: 이름 · 헤어라인 막대 · 수치(+ 비교 차이 ▲▼). set()으로 값만 바꾼다. */
+/** 스탯 막대 한 줄: 이름 · 헤어라인 막대 · 수치(+ 비교 차이 "−0.6 초"). set()으로 값만 바꾼다. */
 export function statBar(parent: Element, cls = ''): StatHandle {
   const el = h('div', `k-stat ${cls}`.trim(), parent);
   const k = h('span', 'k-stat__k', el);
@@ -192,7 +190,8 @@ export function statBar(parent: Element, cls = ''): StatHandle {
       fill.style.setProperty('--v', String(Math.min(1, Math.max(0, data.value))));
       n.textContent = data.text;
       u.textContent = data.unit;
-      d.textContent = data.delta ? `${data.delta.better ? '▲' : '▼'} ${data.delta.text}` : '';
+      // 부호가 방향을 말한다(가속 −0.6 초 = 빨라짐). 화살표를 같이 쓰면 "▲ −0.6"처럼 서로 반대를 가리킨다.
+      d.textContent = data.delta ? `${data.delta.text} ${data.unit}`.trim() : '';
       d.className = `k-stat__d k-num${data.delta ? (data.delta.better ? ' is-better' : ' is-worse') : ''}`;
       base.hidden = data.base === undefined || !data.delta;
       if (data.base !== undefined) base.style.setProperty('--b', String(Math.min(1, Math.max(0, data.base))));
@@ -223,6 +222,97 @@ export function cells(parent: Element, list: readonly Cell[], cls = ''): CellsHa
   };
   set(list);
   return { el, set };
+}
+
+/** 트랙 지도(SVG 좌표). 폭·높이·여백 안에 길(d)과 출발선·달리는 방향·코너 정점이 놓인다. */
+export interface TrackMapData {
+  width: number;
+  height: number;
+  /** 가장자리 여백(길은 이 안쪽에만 있다). */
+  pad: number;
+  /** 닫힌 길("M…L…Z"). 출발선에서 시작해 달리는 방향으로 이어진다. */
+  d: string;
+  start: { x: number; y: number };
+  /** 출발선에서 달려 나가는 방향(단위 벡터). */
+  heading: { x: number; y: number };
+  /** 코너 정점들(큰 지도에만 찍는다). */
+  apexes: readonly { x: number; y: number }[];
+}
+
+export interface TrackHeadData {
+  /** 트랙 이름(한글). */
+  name: string;
+  /** 이름 아래 한 줄: "Neo City Circuit · 3.3 km". */
+  sub: string;
+  map: TrackMapData;
+}
+
+/** 트랙 머리 지도의 SVG 높이(크기별). 화면에 찍히는 높이는 kit.css의 `--track-map-h`가 정한다. */
+export const TRACK_MAP_H = { sm: 60, lg: 150 } as const;
+
+export interface TrackHeadOptions {
+  /** sm = 요약 카드·목록(기본), lg = 트랙을 고르는 화면(노면·코너 정점까지 그린다). */
+  size?: keyof typeof TRACK_MAP_H;
+  cls?: string;
+}
+
+export interface TrackHeadHandle {
+  el: HTMLElement;
+  /** 이름·영문 줄이 들어 있는 단: 화면이 그 아래에 자기 내용(수치 칸 등)을 덧붙인다. */
+  info: HTMLElement;
+  /** 이름·영문 줄·지도를 채운다. 다시 부르면 지도를 새로 그린다. */
+  set(data: TrackHeadData): void;
+}
+
+const n1 = (v: number): string => String(Math.round(v * 10) / 10 || 0);
+
+/**
+ * 트랙 머리: 지도(왼쪽) + 이름 + "영문 · 길이". 메인(다음 레이스)·기록·레이스 설정이 같이 쓰는 하나뿐인 모양이다.
+ * 지도는 길 한 줄 + 출발선(길을 가로지르는 짧은 선)과 달리는 방향(화살촉). 선 굵기는 크기와 상관없이 같다.
+ * set()을 다시 부르면 길이 새로 그려진다(그려지는 연출이 처음부터 다시 돈다).
+ */
+export function trackHead(parent: Element, opts: TrackHeadOptions = {}): TrackHeadHandle {
+  const size = opts.size ?? 'sm';
+  const el = h('div', `k-track k-track--${size} ${opts.cls ?? ''}`.trim(), parent);
+  const map = svg('svg', { class: 'k-track__map', role: 'img' }, el);
+  const info = h('div', 'k-track__info', el);
+  const name = h('div', 'k-track__name', info);
+  const sub = h('div', 'k-track__sub', info);
+  // 출발선·화살촉 크기(SVG 좌표): 작은 지도에서도 읽히도록 지도 크기에 그대로 비례시키지 않는다.
+  const tick = size === 'lg' ? 6.5 : 4.5;
+  const arrow = size === 'lg' ? { tip: 15, back: 8.5, half: 4 } : { tip: 10.5, back: 6, half: 3 };
+  return {
+    el,
+    info,
+    set(data) {
+      const m = data.map;
+      name.textContent = data.name;
+      sub.textContent = data.sub;
+      map.setAttribute('viewBox', `0 0 ${m.width} ${m.height}`);
+      map.setAttribute('aria-label', `${data.name} 지도`);
+      map.style.setProperty('--ar', String(m.width / m.height));
+      map.style.setProperty('--inset', String(m.pad / m.height));
+      map.replaceChildren();
+      if (size === 'lg') svg('path', { class: 'k-track__bed', d: m.d }, map);
+      svg('path', { class: 'k-track__road', d: m.d, pathLength: 1 }, map);
+      if (size === 'lg') for (const a of m.apexes) svg('circle', { class: 'k-track__apex', cx: n1(a.x), cy: n1(a.y), r: 2.1 }, map);
+      // 출발선: 길을 가로지르는 짧은 선 + 그 앞의 화살촉(달리는 방향).
+      const { start: s, heading: t } = m;
+      const across = { x: -t.y, y: t.x };
+      const mark = svg('g', { class: 'k-track__start' }, map);
+      svg('path', { d: `M${n1(s.x - across.x * tick)} ${n1(s.y - across.y * tick)}L${n1(s.x + across.x * tick)} ${n1(s.y + across.y * tick)}` }, mark);
+      const tip = { x: s.x + t.x * arrow.tip, y: s.y + t.y * arrow.tip };
+      const back = { x: s.x + t.x * arrow.back, y: s.y + t.y * arrow.back };
+      svg(
+        'path',
+        {
+          class: 'k-track__arrow',
+          d: `M${n1(back.x - across.x * arrow.half)} ${n1(back.y - across.y * arrow.half)}L${n1(tip.x)} ${n1(tip.y)}L${n1(back.x + across.x * arrow.half)} ${n1(back.y + across.y * arrow.half)}`,
+        },
+        mark,
+      );
+    },
+  };
 }
 
 /** 원형 색 견본. color가 null이면 "기본 색"(반반 무늬). */

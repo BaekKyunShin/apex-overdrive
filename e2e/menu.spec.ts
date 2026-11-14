@@ -27,7 +27,7 @@ test('완주 기록이 저장되고 새로고침 뒤 기록 화면에 남는다'
   await page.setViewportSize({ width: 800, height: 450 });
   await page.goto('/?laps=1&ai=0&autopilot=1&timescale=8&quality=low');
   await expect(page.locator('.hud-results')).toBeVisible({ timeout: 200_000 });
-  await expect(page.getByRole('button', { name: /다시 하기/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /다시 시작/ })).toBeVisible();
   await page.goto('/?quality=low');
   await expect(page.locator('.mn-title')).toBeVisible();
   await page.keyboard.press('Enter');

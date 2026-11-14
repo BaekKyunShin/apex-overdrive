@@ -3,14 +3,11 @@ import { CARS } from '../../../data/cars';
 import { TRACKS } from '../../../data/tracks';
 import { apexCurve, apexPathD } from '../../kit/apexLine';
 import { h, svg } from '../../kit/dom';
-import { cells, menuList, panel } from '../../kit/parts';
-import { nextRace, trackOutline } from '../model';
+import { TRACK_MAP_H, cells, menuList, panel, trackHead } from '../../kit/parts';
+import { nextRace } from '../model';
 import type { ScreenRender } from '../types';
 import { MOVE_V, SELECT, backPrompt } from './common';
-
-/** 다음 레이스의 트랙 지도 크기(SVG 단위). */
-const MAP_W = 132;
-const MAP_H = 96;
+import { trackHeadData } from './setupModel';
 
 /** 작은 상표: 에이펙스 라인 한 줄 + 정점. */
 function brandMark(parent: Element): void {
@@ -47,18 +44,11 @@ export const main: ScreenRender = (ctx, root) => {
   const card = panel(root, 'mn-next k-enter');
   card.setAttribute('role', 'group');
   card.setAttribute('aria-label', '다음 레이스');
-  const head = h('div', 'mn-next__head', card);
-  const names = h('div', 'mn-next__names', head);
-  h('div', 'k-label', names, '다음 레이스');
-  h('div', 'mn-next__track', names, next.track);
-  h('div', 'mn-next__sub', names, [next.trackEn, next.trackLength].filter(Boolean).join('  ·  '));
+  h('div', 'k-label mn-next__label', card, '다음 레이스');
+  // 트랙 머리(지도 + 이름 + 영문·길이): 기록·레이스 설정과 같은 부품.
   const track = TRACKS.find((t) => t.id === ctx.save.data.last.trackId);
-  if (track) {
-    const outline = trackOutline(track, MAP_W, MAP_H, 6);
-    const map = svg('svg', { class: 'mn-next__map', viewBox: `0 0 ${MAP_W} ${MAP_H}`, 'aria-hidden': 'true' }, head);
-    svg('path', { class: 'mn-next__road', d: outline.d }, map);
-    svg('circle', { class: 'mn-next__start', cx: outline.start.x, cy: outline.start.y, r: 3.2 }, map);
-  }
+  if (track) trackHead(card).set(trackHeadData(track, TRACK_MAP_H.sm));
+  else h('div', 'k-track__name', card, next.track);
   cells(card, next.cells, 'mn-next__cells');
   const foot = h('div', 'mn-next__foot', card);
   const car = h('div', 'mn-next__car', foot);

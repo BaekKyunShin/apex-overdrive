@@ -229,7 +229,9 @@ describe('FocusScope — 묶음(세그먼트)', () => {
 
   it('가로는 어떤 묶음에서도 줄 끝에서 멈춘다 — data-nav-wrap이 붙어 있어도 돌지 않는다', () => {
     const picked: string[] = [];
-    const seg = segmented(screen, { label: '날씨', choices: [{ value: 'a', label: '가' }, { value: 'b', label: '나' }, { value: 'c', label: '다' }], value: 'c', onChange: (v) => picked.push(v), wrap: true });
+    const seg = segmented(screen, { label: '날씨', choices: [{ value: 'a', label: '가' }, { value: 'b', label: '나' }, { value: 'c', label: '다' }], value: 'c', onChange: (v) => picked.push(v) });
+    // 돌게 하는 옵션은 킷에서 없앴다. 예전 표시가 묶음에 남아 있어도 무시된다.
+    seg.el.dataset.navWrap = '';
     scope.reset(screen);
     expect(scope.current).toBe(seg.options[2]);
     expect(scope.move('right')).toBe(false);

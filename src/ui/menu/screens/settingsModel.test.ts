@@ -47,15 +47,15 @@ describe('qualityDetail — 그래픽 품질 단계의 실제 수치', () => {
     expect(res('high', 1)).toBe('1×');
   });
 
-  it('자동 조절이 실제로 도는 단계에서만 60fps 유지를 말한다', () => {
+  it('자동 조절이 실제로 도는 단계에서만 60 fps 유지를 말한다', () => {
     expect(qualityDetail('high', 2).auto).toBe(true);
     expect(qualityDetail('medium', 2).auto).toBe(true);
     // 높음은 화면 배율이 1이어도 MSAA를 낮추는 단계가 있다.
     expect(qualityDetail('high', 1).auto).toBe(true);
     expect(qualityDetail('medium', 1).auto).toBe(false);
     expect(qualityDetail('low', 2).auto).toBe(false);
-    expect(qualityDetail('high', 2).summary).toContain('60fps');
-    expect(qualityDetail('low', 2).summary).not.toContain('60fps');
+    expect(qualityDetail('high', 2).summary).toContain('60 fps');
+    expect(qualityDetail('low', 2).summary).not.toContain('60 fps');
   });
 
   it('무엇을 낮추는지도 사실대로: 해상도 단계가 있으면 해상도, MSAA 단계뿐이면 계단 제거', () => {

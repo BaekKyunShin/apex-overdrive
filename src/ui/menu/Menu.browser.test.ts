@@ -391,12 +391,12 @@ describe('돌아온 화면은 떠날 때의 포커스를 기억한다', () => {
     await press('{Enter}');
     await press('{ArrowUp}');
     await press('{ArrowRight}');
-    expect(focused()?.getAttribute('aria-label')).toBe('Guards Red');
+    expect(focused()?.getAttribute('aria-label')).toBe('레드');
     await press('{Enter}');
     expect(screen()).toBe('setup');
     await press('{Escape}');
     expect(screen()).toBe('garage');
-    expect(focused()?.getAttribute('aria-label')).toBe('Guards Red');
+    expect(focused()?.getAttribute('aria-label')).toBe('레드');
     expect(root().querySelector('.mn-bar')?.textContent).toContain('←→색상');
   });
 
@@ -652,13 +652,14 @@ describe('차고', () => {
     expect(screen()).toBe('garage');
   });
 
-  it('둘러보는 차에는 지금 타는 차와의 차이(▲▼)가 스탯에 붙는다', async () => {
+  it('둘러보는 차에는 지금 타는 차와의 차이(부호 숫자 + 단위)가 스탯에 붙는다', async () => {
     const { menu } = make();
     menu.show('garage');
     expect(root().querySelector('.k-stat__d')?.textContent).toBe('');
     await press('{ArrowLeft}');
     const deltas = [...root().querySelectorAll('.k-stat__d')].map((d) => d.textContent ?? '');
-    expect(deltas.some((d) => /^[▲▼] [+−]/.test(d))).toBe(true);
+    expect(deltas.some((d) => /^[+−][\d.]+ \S+$/.test(d))).toBe(true);
+    for (const d of deltas) expect(d).not.toMatch(/[▲▼]/);
   });
 
   it('Q/E로 등급을 건너뛰어 그 등급의 첫 차에 포커스를 둔다(화면은 다시 그리지 않는다)', async () => {
@@ -679,7 +680,7 @@ describe('차고', () => {
     await press('{ArrowDown}');
     expect(focused()?.getAttribute('aria-label')).toBe('기본 색');
     await press('{ArrowRight}');
-    expect(focused()?.getAttribute('aria-label')).toBe('Guards Red');
+    expect(focused()?.getAttribute('aria-label')).toBe('레드');
     expect(save.data.last.paint).toBe(0xb5121b);
     expect(menu.paint).toBe(0xb5121b);
     expect(calls.preview.at(-1)).toEqual(['porsche-911-gt3-rs', 0xb5121b]);
@@ -779,10 +780,10 @@ describe('레이스 중(메뉴 숨김) · 일시정지 · 결과', () => {
     expect(screen()).toBe('main');
   });
 
-  it('결과: R 다시 하기 · M 메뉴로(버튼으로도), Enter는 쓰지 않는다', async () => {
+  it('결과: R 다시 시작 · M 메뉴로(버튼으로도), Enter는 쓰지 않는다', async () => {
     const { menu, calls } = make();
     menu.show('results');
-    const again = [...root().querySelectorAll('button')].filter((b) => /다시 하기/.test(b.textContent ?? ''));
+    const again = [...root().querySelectorAll('button')].filter((b) => /다시 시작/.test(b.textContent ?? ''));
     expect(again).toHaveLength(1);
     await press('{Enter}');
     expect(calls.restart).toBe(0);
@@ -795,7 +796,7 @@ describe('레이스 중(메뉴 숨김) · 일시정지 · 결과', () => {
     expect(calls.backToMenu).toBe(1);
     expect(screen()).toBe('main');
     menu.show('results');
-    await userEvent.click(again[0] && button('다시 하기'));
+    await userEvent.click(again[0] && button('다시 시작'));
     expect(calls.restart).toBe(2);
   });
 });

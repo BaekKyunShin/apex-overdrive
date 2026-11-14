@@ -8,29 +8,62 @@
   z-index: 20;
   overflow: hidden;
   pointer-events: auto;
+
+  /*
+   * 왼쪽 단: 차고·레이스 설정·기록·설정의 본문이 서는 폭(정렬선부터 540u). 16:9에서 화면 폭의 33%에서 끝나므로
+   * 가림막이 40%(차 구도가 시작되는 곳)까지 풀릴 자리가 남는다. 지원 범위보다 좁은 창에서도 무너지지 않게 바닥을 둔다.
+   */
+  --col-w: max(400px, min(calc(540 * var(--u)), calc(38vw - var(--safe-x))));
+
+  /*
+   * 왼쪽 가림막의 자리 — 여기 한 곳에서만 정한다(화면별 CSS는 왼쪽 가림막을 더하지 않는다. 겹치면 장막이 된다).
+   * 내용 폭(u) 기준: 본문 단의 오른쪽 끝(정렬선 + 540u)까지는 짙게 받치고, 거기서부터 풀려 화면 폭 40% 안에서 끝난다.
+   * 넓은 화면(21:9)에서도 내용 폭을 따라가므로 화면의 절반을 덮지 않는다. --scrim-k = 세기(1 = 밝은 장면 기준).
+   */
+  --scrim-a: min(36vw, calc(var(--safe-x) + 540 * var(--u)));
+  --scrim-x: min(40vw, calc(var(--safe-x) + 980 * var(--u)));
+  --scrim-d: calc(var(--scrim-x) - var(--scrim-a));
+  --scrim-k: 1;
+
+  /*
+   * 메뉴의 보조 글자는 판이 아니라 장면 위 가림막에 맨 글자로 놓인다. 12~13px의 가는 획은 낮 눈·낮 안개 배경에서
+   * 기본값(0.62)으로 4.5:1에 못 미쳐(캡처 픽셀 실측 3.4~4.4) 메뉴 안에서만 한 단계 밝힌다. HUD는 기본값 그대로다.
+   */
+  --mute: rgba(var(--paper-rgb), 0.72);
 }
 .mn[hidden] {
   display: none;
 }
 
-/* 가림막: 글자 대비를 위한 가장자리 그라데이션(왼쪽 + 아래). 화면 전체를 덮지 않는다. */
+/*
+ * 가림막: 글자 대비를 위한 가장자리 그라데이션(왼쪽 + 아래). 화면 전체를 덮지 않는다.
+ * 메인·차고·레이스 설정·기록·설정이 같은 것 하나를 쓴다(화면마다 다르면 한 게임처럼 보이지 않는다).
+ * 풀리는 구간은 멈춤점을 촘촘히 놓은 S 곡선이다 — 직선 두 토막으로 꺾으면 꺾인 자리가 세로 줄로 보인다.
+ */
 .mn::before {
   content: '';
   position: absolute;
   inset: 0;
   pointer-events: none;
   background:
-    linear-gradient(90deg, rgba(var(--ink-rgb), 0.86) 0%, rgba(var(--ink-rgb), 0.7) 16%, rgba(var(--ink-rgb), 0.4) 31%, rgba(var(--ink-rgb), 0.12) 44%, rgba(var(--ink-rgb), 0) 54%),
+    linear-gradient(
+      90deg,
+      rgba(var(--ink-rgb), calc(0.88 * var(--scrim-k))) 0,
+      rgba(var(--ink-rgb), calc(0.82 * var(--scrim-k))) var(--scrim-a),
+      rgba(var(--ink-rgb), calc(0.784 * var(--scrim-k))) calc(var(--scrim-a) + var(--scrim-d) * 0.125),
+      rgba(var(--ink-rgb), calc(0.692 * var(--scrim-k))) calc(var(--scrim-a) + var(--scrim-d) * 0.25),
+      rgba(var(--ink-rgb), calc(0.561 * var(--scrim-k))) calc(var(--scrim-a) + var(--scrim-d) * 0.375),
+      rgba(var(--ink-rgb), calc(0.41 * var(--scrim-k))) calc(var(--scrim-a) + var(--scrim-d) * 0.5),
+      rgba(var(--ink-rgb), calc(0.259 * var(--scrim-k))) calc(var(--scrim-a) + var(--scrim-d) * 0.625),
+      rgba(var(--ink-rgb), calc(0.128 * var(--scrim-k))) calc(var(--scrim-a) + var(--scrim-d) * 0.75),
+      rgba(var(--ink-rgb), calc(0.036 * var(--scrim-k))) calc(var(--scrim-a) + var(--scrim-d) * 0.875),
+      rgba(var(--ink-rgb), 0) var(--scrim-x)
+    ),
     linear-gradient(0deg, rgba(var(--ink-rgb), 0.8) 0%, rgba(var(--ink-rgb), 0.48) 11%, rgba(var(--ink-rgb), 0.14) 22%, rgba(var(--ink-rgb), 0) 30%);
 }
-/* 차고·레이스 설정·기록·설정: 본문 단이 넓어 왼쪽 가림막을 조금 더 멀리까지 깐다. */
-.mn[data-screen='garage']::before,
-.mn[data-screen='setup']::before,
-.mn[data-screen='records']::before,
-.mn[data-screen='settings']::before {
-  background:
-    linear-gradient(90deg, rgba(var(--ink-rgb), 0.88) 0%, rgba(var(--ink-rgb), 0.8) 20%, rgba(var(--ink-rgb), 0.56) 36%, rgba(var(--ink-rgb), 0.2) 50%, rgba(var(--ink-rgb), 0) 62%),
-    linear-gradient(0deg, rgba(var(--ink-rgb), 0.8) 0%, rgba(var(--ink-rgb), 0.48) 11%, rgba(var(--ink-rgb), 0.14) 22%, rgba(var(--ink-rgb), 0) 30%);
+/* 메인: 같은 가림막이되 내용(목록 + 힌트 한 줄)이 좁으므로 그 폭까지만 받치고 더 길게 푼다. */
+.mn[data-screen='main'] {
+  --scrim-a: min(26vw, calc(var(--safe-x) + 400 * var(--u)));
 }
 /* 타이틀: 로고가 있는 왼쪽 아래 모서리만. */
 .mn[data-screen='title']::before {
@@ -62,13 +95,13 @@
   top: var(--safe-y);
 }
 
-/* 본문: 제목 아래부터 조작 안내 줄 위까지의 왼쪽 단. */
+/* 본문: 제목 아래부터 조작 안내 줄 위까지의 왼쪽 단. 그릇은 가림막 위 맨 글자 + 헤어라인이다(먹색 상자는 떠 있는 요약 카드에만). */
 .mn-body {
   position: absolute;
   left: var(--safe-x);
   top: calc(156 * var(--u));
   bottom: calc(136 * var(--u));
-  width: calc(660 * var(--u));
+  width: var(--col-w);
   display: flex;
   flex-direction: column;
   gap: var(--s-8);
@@ -104,7 +137,7 @@
   padding: 0 max(8px, calc(12 * var(--u)));
   font-size: var(--fs-14);
 }
-/* 결과 화면: 조작 안내 줄이 곧 행동(다시 하기·메뉴로)이라 더 또렷하게. */
+/* 결과 화면: 조작 안내 줄이 곧 행동(다시 시작·메뉴로)이라 더 또렷하게. */
 .mn[data-screen='results'] .mn-bar .k-prompt {
   font-size: var(--fs-16);
   font-weight: 600;

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { CARS } from '../../data/cars';
 import { defaultSave } from '../../save/store';
 import { TRACKS } from '../../data/tracks';
-import { PAINTS, careerCells, carGroups, carSpecCells, formatRecordDate, nextRace, opponentsLabel, outlinePath, paintCss, recordRows, statRows, trackLengthKm, trackOutline } from './model';
+import { PAINTS, careerCells, carGroups, carSpecCells, formatKm, formatRecordDate, nextRace, opponentsLabel, outlinePath, paintCss, recordRows, statRows, trackLengthKm, trackOutline, unitGap, withUnit } from './model';
 
 const car = (id: string) => CARS.find((c) => c.id === id)!;
 
@@ -94,14 +94,47 @@ describe('statRows — 스탯 막대 줄', () => {
   });
 });
 
+describe('withUnit · formatKm — 숫자와 단위 표기(설계 8절)', () => {
+  it('라틴 단위는 한 칸 띄운다', () => {
+    expect(withUnit(1450, 'kg')).toBe('1450 kg');
+    expect(withUnit('300', 'km/h')).toBe('300 km/h');
+    expect(withUnit(29, 'm')).toBe('29 m');
+  });
+
+  it('%와 한글 단위는 붙인다', () => {
+    expect(withUnit(100, '%')).toBe('100%');
+    expect(withUnit('−18', '%')).toBe('−18%');
+    expect(withUnit(525, '마력')).toBe('525마력');
+    expect(withUnit(8, '대')).toBe('8대');
+  });
+
+  it('단위가 없으면 숫자만', () => {
+    expect(withUnit(10, '')).toBe('10');
+  });
+
+  it('단위를 따로 작게 찍는 곳도 같은 규칙으로 띄운다', () => {
+    expect(unitGap('km/h')).toBe(' ');
+    expect(unitGap('km')).toBe(' ');
+    expect(unitGap('%')).toBe('');
+    expect(unitGap('초')).toBe('');
+  });
+
+  it('길이(km)는 소수 한 자리', () => {
+    expect(formatKm(3.29)).toBe('3.3 km');
+    expect(formatKm(48.26)).toBe('48.3 km');
+    expect(formatKm(0)).toBe('0.0 km');
+    expect(formatKm(16)).toBe('16.0 km');
+  });
+});
+
 describe('carSpecCells — 차 제원 칸', () => {
-  it('등급·구동·엔진·출력·무게', () => {
+  it('등급 · 출력 · 무게 · 구동 · 엔진(숫자 칸이 앞, 길이가 들쭉날쭉한 엔진 이름이 맨 뒤)', () => {
     expect(carSpecCells(car('porsche-911-gt3-rs'))).toEqual([
       { k: '등급', v: 'A' },
+      { k: '출력', v: '525마력' },
+      { k: '무게', v: '1450 kg' },
       { k: '구동', v: 'RR · RWD' },
       { k: '엔진', v: '4.0L Flat-6' },
-      { k: '출력', v: '525마력' },
-      { k: '무게', v: '1450kg' },
     ]);
   });
 });
@@ -171,6 +204,11 @@ describe('paintCss', () => {
   it('PAINTS 첫 칸은 모델 원래 색', () => {
     expect(PAINTS[0]!.color).toBeUndefined();
     expect(PAINTS.length).toBe(9);
+  });
+
+  it('색 이름은 모두 한글(영문과 섞지 않는다)이고 서로 다르다', () => {
+    for (const p of PAINTS) expect(p.name).not.toMatch(/[A-Za-z]/);
+    expect(new Set(PAINTS.map((p) => p.name)).size).toBe(PAINTS.length);
   });
 });
 

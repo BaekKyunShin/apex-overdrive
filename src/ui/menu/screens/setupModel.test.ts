@@ -4,7 +4,7 @@ import { TRACKS } from '../../../data/tracks';
 import { CITY_CIRCUIT } from '../../../data/tracks/city';
 import { PROVING_GROUND } from '../../../data/tracks/proving';
 import { defaultSave } from '../../../save/store';
-import { bestLap, distanceCell, findCorners, gridCell, selectableTracks, trackAspect, trackFactCells, trackFacts, trackMap, weatherEffect } from './setupModel';
+import { bestLap, distanceCell, findCorners, gridCell, selectableTracks, trackAspect, trackFactCells, trackFacts, trackHeadData, trackMap, weatherEffect } from './setupModel';
 
 const DEG = Math.PI / 180;
 
@@ -97,10 +97,10 @@ describe('trackFacts — 트랙 카드의 수치', () => {
     expect(f.elevationM).toBeLessThan(8);
   });
 
-  it('칸으로: 길이는 소수 둘째 자리까지(랩 수를 곱한 총 거리와 맞아 보이게)', () => {
+  it('칸으로: 길이는 소수 한 자리(다른 화면과 같은 표기)', () => {
     const cells = trackFactCells(CITY_CIRCUIT);
     expect(cells.map((c) => c.k)).toEqual(['길이', '코너', '고저차']);
-    expect(cells[0]!.v).toMatch(/^3\.\d\d km$/);
+    expect(cells[0]!.v).toBe('3.3 km');
     expect(cells[1]!.v).toBe('10');
     expect(cells[2]!.v).toMatch(/^\d+ m$/);
   });
@@ -116,6 +116,45 @@ describe('trackFacts — 트랙 카드의 수치', () => {
     expect(f.corners).toBeGreaterThanOrEqual(5);
     expect(f.corners).toBeLessThanOrEqual(16);
     expect(f.elevationM).toBeGreaterThan(15);
+  });
+});
+
+describe('trackHeadData — 트랙 머리(지도 + 이름 + 영문·길이)', () => {
+  it('이름 · "영문 · 길이" · 지도(출발선·방향·코너 정점)', () => {
+    const head = trackHeadData(CITY_CIRCUIT, 60);
+    expect(head.name).toBe('네오 시티 서킷');
+    expect(head.sub).toBe('Neo City Circuit · 3.3 km');
+    expect(head.map.height).toBe(60);
+    expect(head.map.d.startsWith('M')).toBe(true);
+    expect(head.map.d.endsWith('Z')).toBe(true);
+    expect(Math.hypot(head.map.heading.x, head.map.heading.y)).toBeCloseTo(1, 5);
+    expect(head.map.apexes).toHaveLength(trackFacts(CITY_CIRCUIT).corners);
+  });
+
+  it('지도 폭은 트랙 모양을 따른다(높이는 그대로) — 길의 왼쪽 끝이 상자 왼쪽 끝에 닿는다', () => {
+    for (const def of [CITY_CIRCUIT, PROVING_GROUND]) {
+      for (const h of [60, 150]) {
+        const { map } = trackHeadData(def, h);
+        expect(map.height).toBe(h);
+        const xs = (map.d.match(/[ML](-?[\d.]+) /g) ?? []).map((m) => Number(m.slice(1)));
+        const ys = (map.d.match(/ (-?[\d.]+)(?=[LZ])/g) ?? []).map(Number);
+        expect(xs.length).toBeGreaterThan(20);
+        // 가장자리 여백(pad)만 남기고 상자를 꽉 채운다: 가로든 세로든 한쪽은 여백에 닿는다.
+        expect(Math.min(...xs)).toBeGreaterThanOrEqual(map.pad - 0.1);
+        expect(Math.max(...xs)).toBeLessThanOrEqual(map.width - map.pad + 0.1);
+        expect(Math.min(...ys)).toBeGreaterThanOrEqual(map.pad - 0.1);
+        expect(Math.max(...ys)).toBeLessThanOrEqual(map.height - map.pad + 0.1);
+        expect(Math.min(...xs)).toBeLessThan(map.pad + 1.5);
+      }
+    }
+  });
+
+  it('아주 길쭉한 트랙도 지도 폭은 높이의 0.6~1.6배 안', () => {
+    for (const def of [CITY_CIRCUIT, PROVING_GROUND]) {
+      const { map } = trackHeadData(def, 100);
+      expect(map.width).toBeGreaterThanOrEqual(60);
+      expect(map.width).toBeLessThanOrEqual(160);
+    }
   });
 });
 
@@ -201,10 +240,13 @@ describe('weatherEffect — 날씨가 주행에 주는 영향 한 줄', () => {
 });
 
 describe('distanceCell · gridCell — 랩·상대에서 나오는 값', () => {
-  it('총 거리 = 랩 × 한 바퀴 길이(소수 한 자리)', () => {
-    expect(distanceCell(3, 3.34)).toEqual({ k: '총', v: '10.0 km' });
+  it('총 거리 = 랩 × 화면에 보이는 한 바퀴 길이(소수 한 자리) — 길이 칸과 곱이 어긋나 보이지 않는다', () => {
+    expect(distanceCell(3, 3.34)).toEqual({ k: '총', v: '9.9 km' });
     expect(distanceCell(1, 3.34).v).toBe('3.3 km');
-    expect(distanceCell(5, 3.34).v).toBe('16.7 km');
+    expect(distanceCell(5, 3.34).v).toBe('16.5 km');
+    // 2.84 km는 "2.8 km"로 보인다 → 5랩은 14.2가 아니라 14.0.
+    expect(distanceCell(5, 2.84).v).toBe('14.0 km');
+    expect(distanceCell(2, 3.29).v).toBe('6.6 km');
   });
 
   it('출발선에 서는 차 수 = 상대 + 나. 상대가 없으면 혼자 달리는 연습 주행(수치 없음)', () => {

@@ -2,53 +2,20 @@ import './setup.css';
 import { CAR_THUMB, carThumbBox, carThumbUrl } from '../../../data/carThumbs';
 import type { TrackDef } from '../../../data/tracks/types';
 import { h, svg } from '../../kit/dom';
-import { button, cells, segmented, type Choice, type PickHandle } from '../../kit/parts';
+import { TRACK_MAP_H, button, cells, segmented, trackHead, type Choice, type PickHandle } from '../../kit/parts';
 import { LAP_CHOICES, OPPONENT_CHOICES, PAINTS, TIME_CHOICES, WEATHER_CHOICES, paintCss } from '../model';
 import type { Prompt } from '../../kit/promptBar';
 import type { ScreenRender } from '../types';
 import { backPrompt, frame, isSelectKey } from './common';
 import { setupKeys, type SetupSpot } from './setupFocus';
 import { icon, type IconName } from './setupIcons';
-import { bestLap, distanceCell, gridCell, selectableTracks, trackAspect, trackFactCells, trackFacts, trackMap, weatherEffect } from './setupModel';
+import { bestLap, distanceCell, gridCell, selectableTracks, trackAspect, trackFactCells, trackFacts, trackHeadData, trackMap, weatherEffect } from './setupModel';
 
-/** 트랙 지도의 SVG 좌표 크기. 높이는 고정, 폭은 트랙 모양에 맞춘다 — 그래야 길의 왼쪽 끝이 화면 정렬선에 닿는다. */
-const MAP_H = 150;
-const MAP_PAD = 11;
-const MAP_W_MIN = 96;
-const MAP_W_MAX = 236;
 /** 가로세로 비가 이보다 큰(옆으로 긴) 트랙의 지도는 격자 두 칸 폭을 쓴다. */
 const WIDE_TRACK = 0.95;
 /** 트랙 고르기 칸의 작은 지도. */
 const TILE_W = 60;
 const TILE_H = 42;
-
-const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
-const n1 = (v: number): string => String(Math.round(v * 10) / 10 || 0);
-
-/** 트랙 지도: 노면(넓고 옅은 선) 위에 주행선, 코너 정점, 출발선과 달리는 방향. */
-function drawMap(el: SVGSVGElement, def: TrackDef): void {
-  const width = clamp(Math.round((MAP_H - MAP_PAD * 2) * trackAspect(def)) + MAP_PAD * 2, MAP_W_MIN, MAP_W_MAX);
-  const map = trackMap(def, width, MAP_H, MAP_PAD);
-  el.setAttribute('viewBox', `0 0 ${width} ${MAP_H}`);
-  el.style.setProperty('--ar', String(width / MAP_H));
-  el.replaceChildren();
-  svg('path', { class: 'mn-setup__bed', d: map.d }, el);
-  // 새로 만든 선이라 그려지는 연출이 처음부터 다시 돈다(화면 진입·트랙 바꿈).
-  svg('path', { class: 'mn-setup__road', d: map.d, pathLength: 1 }, el);
-  for (const a of map.apexes) svg('circle', { class: 'mn-setup__apex', cx: n1(a.x), cy: n1(a.y), r: 2.1 }, el);
-  // 출발선: 길을 가로지르는 짧은 선 + 그 앞의 화살촉(달리는 방향).
-  const { start: s, heading: t } = map;
-  const across = { x: -t.y, y: t.x };
-  const mark = svg('g', { class: 'mn-setup__startmark' }, el);
-  svg('path', { class: 'mn-setup__startline', d: `M${n1(s.x - across.x * 6.5)} ${n1(s.y - across.y * 6.5)}L${n1(s.x + across.x * 6.5)} ${n1(s.y + across.y * 6.5)}` }, mark);
-  const tip = { x: s.x + t.x * 15, y: s.y + t.y * 15 };
-  const back = { x: s.x + t.x * 8.5, y: s.y + t.y * 8.5 };
-  svg(
-    'path',
-    { class: 'mn-setup__arrow', d: `M${n1(back.x - across.x * 4)} ${n1(back.y - across.y * 4)}L${n1(tip.x)} ${n1(tip.y)}L${n1(back.x + across.x * 4)} ${n1(back.y + across.y * 4)}` },
-    mark,
-  );
-}
 
 /** 세그먼트 칸마다 글자 앞에 아이콘을 붙인다(이름은 글자가 그대로 준다). */
 function withIcons<T extends IconName>(pick: PickHandle<T>, choices: readonly Choice<T>[]): void {
@@ -81,15 +48,10 @@ export function createSetup(tracks: readonly TrackDef[]): ScreenRender {
     const body = frame(root, '레이스 설정');
     body.classList.add('mn-setup');
 
-    // ── 트랙 카드: 지도 + 이름 + 수치 ──────────────────────────────────
-    const card = h('div', 'mn-setup__track k-enter', body);
-    // 지도 칸의 폭은 아래 격자의 칸 수로 잡는다 — 이름·수치의 왼쪽 끝이 격자의 칸 줄과 맞는다.
-    const mapBox = h('div', 'mn-setup__mapbox', card);
-    const map = svg('svg', { class: 'mn-setup__map', role: 'img' }, mapBox);
-    const info = h('div', 'mn-setup__trackinfo', card);
-    const trackName = h('div', 'mn-setup__trackname', info);
-    const trackEn = h('div', 'mn-setup__tracken k-wide', info);
-    const facts = cells(info, [], 'mn-setup__facts');
+    // ── 트랙 카드: 트랙 머리(큰 지도 + 이름, 킷 공용) + 수치 ───────────
+    // 지도 칸의 폭은 아래 격자의 칸 수로 잡는다(setup.css) — 이름·수치의 왼쪽 끝이 격자의 칸 줄과 맞는다.
+    const card = trackHead(body, { size: 'lg', cls: 'mn-setup__track k-enter' });
+    const facts = cells(card.info, [], 'mn-setup__facts');
 
     h('div', 'mn-setup__rule k-enter', body);
 
@@ -161,13 +123,13 @@ export function createSetup(tracks: readonly TrackDef[]): ScreenRender {
       }),
       WEATHER_CHOICES,
     );
-    // 날씨가 주행에 주는 영향: 접지력 막대 + 한 줄.
+    // 날씨가 주행에 주는 영향 한 줄: 노면 · "접지력" + 그 막대 + 값(막대는 제 이름 뒤에 온다).
     const effect = h('div', 'mn-setup__effect', weatherRow);
     effect.setAttribute('aria-live', 'polite');
+    const effectText = h('span', 'mn-setup__effect-t', effect);
     const gripBar = h('span', 'mn-setup__grip', effect);
     gripBar.setAttribute('aria-hidden', 'true');
     const gripFill = h('span', 'mn-setup__gripfill', gripBar);
-    const effectText = h('span', 'mn-setup__effect-t', effect);
     const effectValue = h('span', 'mn-setup__effect-v', effect);
 
     const lapRow = addRow('랩 수');
@@ -248,11 +210,9 @@ export function createSetup(tracks: readonly TrackDef[]): ScreenRender {
     // ── 바뀐 곳만 다시 그린다 ──────────────────────────────────────────
     function drawTrack(): void {
       if (!track) return;
-      drawMap(map, track);
-      mapBox.style.setProperty('--cols', trackAspect(track) > WIDE_TRACK ? '2' : '1');
-      map.setAttribute('aria-label', `${track.name.ko} 지도`);
-      trackName.textContent = track.name.ko;
-      trackEn.textContent = track.name.en;
+      // 길이는 바로 아래 수치 칸에 있으니 영문 줄에는 이름만 둔다.
+      card.set({ ...trackHeadData(track, TRACK_MAP_H.lg), sub: track.name.en });
+      card.el.style.setProperty('--cols', trackAspect(track) > WIDE_TRACK ? '2' : '1');
       facts.set(trackFactCells(track));
     }
     function drawEffect(): void {
