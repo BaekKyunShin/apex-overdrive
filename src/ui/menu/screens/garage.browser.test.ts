@@ -313,7 +313,7 @@ describe('차고 — 둘러보기와 결정', () => {
 });
 
 describe('차고 — 마우스', () => {
-  it('올리면 포커스만 옮겨 가고, 누르면 그 차를 보고, 한 번 더 누르면 그 차로 바꾼다', async () => {
+  it('올리면 포커스만 옮겨 가고, 누르면 그 차를 본다(둘러보기)', async () => {
     const { save, previews } = open();
     const r8 = carButton('audi-r8-v10');
     await userEvent.hover(r8);
@@ -323,10 +323,87 @@ describe('차고 — 마우스', () => {
     await userEvent.click(r8);
     expect(previews.at(-1)).toEqual(['audi-r8-v10', undefined]);
     expect(modelName()).toBe('R8 V10 performance');
+    expect(stateText()).toBe('둘러보는 중');
     expect(save.data.last.carId).toBe(P911);
-    await userEvent.click(r8);
+  });
+
+  it('같은 차를 거듭 눌러도(세 번 · 더블클릭) 둘러보기뿐이다: 차를 바꾸지도 차고를 떠나지도 않는다', async () => {
+    const { menu, save, previews } = open();
+    const r8 = carButton('audi-r8-v10');
+    for (let i = 0; i < 3; i++) await userEvent.click(r8);
+    await userEvent.dblClick(r8);
+    expect(screen()).toBe('garage');
+    expect(save.data.last.carId).toBe(P911);
+    expect(menu.car.id).toBe(P911);
+    expect(stateText()).toBe('둘러보는 중');
+    expect(barText()).toContain('이 차로 바꾸기');
+    expect(previews.map((p) => p[0])).toEqual(['audi-r8-v10']);
+    // 지금 타는 차를 거듭 눌러도 레이스 설정으로 넘어가지 않는다.
+    const owned = carButton(P911);
+    for (let i = 0; i < 3; i++) await userEvent.click(owned);
+    expect(screen()).toBe('garage');
+    expect(stateText()).toBe('지금 타는 차');
+  });
+
+  it('마우스만으로 결정한다: 차를 눌러 보고 → 조작 안내 줄의 Enter 칸으로 바꾸고 → 한 번 더 눌러 레이스 설정으로', async () => {
+    const { save } = open();
+    await userEvent.click(carButton('audi-r8-v10'));
+    const enterCell = (): HTMLButtonElement => all<HTMLButtonElement>('.mn-bar button.k-prompt').find((b) => b.textContent?.startsWith('Enter'))!;
+    await userEvent.hover(enterCell());
+    expect(enterCell().textContent).toBe('Enter이 차로 바꾸기');
+    await userEvent.click(enterCell());
     expect(save.data.last.carId).toBe('audi-r8-v10');
     expect(screen()).toBe('garage');
+    expect(enterCell().textContent).toBe('Enter레이스 설정');
+    await userEvent.click(enterCell());
+    expect(screen()).toBe('setup');
+  });
+
+  it('보지 않은 차에 올려 두면 Enter 안내가 "이 차 보기"로 바뀐다(조작 안내 줄 · 화면의 안내 모두)', async () => {
+    open();
+    expect(barText()).toContain('Enter레이스 설정');
+    await userEvent.hover(carButton('nissan-gtr-nismo'));
+    expect(barText()).toContain('Enter이 차 보기');
+    expect(barText()).not.toContain('레이스 설정');
+    expect(q('.mn-garage__action').textContent).toBe('Enter이 차 보기');
+    // 둘러보는 중에도 같다.
+    await press('{Enter}');
+    expect(barText()).toContain('Enter이 차로 바꾸기');
+    await userEvent.hover(carButton('audi-r8-v10'));
+    expect(barText()).toContain('Enter이 차 보기');
+    expect(barText()).not.toContain('이 차로 바꾸기');
+  });
+
+  it('포인터가 띠를 떠나면 포커스가 보고 있는 차로 돌아오고, Enter 안내도 그 차의 것으로 돌아온다', async () => {
+    const { save } = open();
+    await userEvent.hover(carButton('nissan-gtr-nismo'));
+    expect(focused()).toBe(carButton('nissan-gtr-nismo'));
+    await userEvent.hover(q('.mn-head'));
+    expect(focused()).toBe(carButton(P911));
+    expect(document.activeElement).toBe(carButton(P911));
+    expect(platesOn()).toHaveLength(1);
+    expect(barText()).toContain('Enter레이스 설정');
+    expect(q('.mn-garage__action').textContent).toBe('Enter레이스 설정');
+    // 그래서 화면의 Enter 안내를 누르면 쓰여 있는 대로 한다.
+    await userEvent.click(carButton('audi-r8-v10'));
+    await userEvent.hover(carButton('nissan-gtr-nismo'));
+    await userEvent.click(q('.mn-garage__action'));
+    expect(save.data.last.carId).toBe('audi-r8-v10');
+    expect(screen()).toBe('garage');
+  });
+
+  it('띠를 휠로 밀어도 포커스와 보고 있는 차는 그대로다', async () => {
+    await page.viewport(900, 720);
+    const { previews } = open();
+    const track = q('.mn-strip__track');
+    const before = track.style.getPropertyValue('--x');
+    const wheel = new WheelEvent('wheel', { deltaY: -400, bubbles: true, cancelable: true });
+    q('.mn-strip').dispatchEvent(wheel);
+    expect(wheel.defaultPrevented).toBe(true);
+    expect(track.style.getPropertyValue('--x')).not.toBe(before);
+    expect(focused()).toBe(carButton(P911));
+    expect(modelName()).toBe('911 GT3 RS');
+    expect(previews).toHaveLength(0);
   });
 
   it('올려 둔(아직 보지 않은) 차에서 Enter는 바꾸지 않고 먼저 그 차를 본다', async () => {
@@ -357,7 +434,7 @@ describe('차고 — 색상', () => {
     expect(platesOn()[0]!.dataset.shape).toBe('ring');
   });
 
-  it('좌우로 옮기면 지금 타는 차에 바로 칠해 저장한다(끝에서는 반대쪽 끝으로 돈다)', async () => {
+  it('좌우로 옮기면 지금 타는 차에 바로 칠해 저장한다(끝에서는 돌지 않고 멈춘다)', async () => {
     const { menu, save, previews } = open();
     await press('{ArrowUp}');
     await press('{ArrowRight}');
@@ -367,9 +444,18 @@ describe('차고 — 색상', () => {
     expect(menu.paint).toBe(GUARDS_RED);
     // 배경 차는 한 번만 다시 띄운다.
     expect(previews).toEqual([[P911, GUARDS_RED]]);
+    // 왼쪽 끝: 반대쪽 끝(Jet Black)으로 돌지 않는다.
     await press('{ArrowLeft}');
     await press('{ArrowLeft}');
+    expect(focused()!.getAttribute('aria-label')).toBe('기본 색');
+    expect(save.data.last.paint).toBeUndefined();
+    // 오른쪽 끝에서도 멈춘다.
+    for (let i = 0; i < 12; i++) await press('{ArrowRight}');
     expect(focused()!.getAttribute('aria-label')).toBe('Jet Black');
+    expect(q('.mn-garage__paint').textContent).toBe('Jet Black');
+    // 위아래는 돈다: 색상 줄 ↑ → 띠.
+    await press('{ArrowUp}');
+    expect(focused()).toBe(carButton(P911));
   });
 
   it('둘러보는 동안에는 색을 고를 수 없다: 견본이 꺼지고 ↑로 올라가지 않으며, 그 차로 바꾸면 다시 켜진다', async () => {
@@ -428,6 +514,17 @@ describe('차고 — 색상', () => {
     expect(document.activeElement).toBe(carButton('audi-r8-v10'));
   });
 
+  it('고르지 않은 색에 올려 두면 Enter 안내가 "이 색 고르기"이고, Enter로 고르면 그 차의 주 행동으로 돌아온다', async () => {
+    const { save } = open();
+    await userEvent.hover(all('.k-swatch')[1]!);
+    expect(barText()).toContain('Enter이 색 고르기');
+    await press('{Enter}');
+    expect(save.data.last.paint).toBe(GUARDS_RED);
+    expect(screen()).toBe('garage');
+    expect(barText()).toContain('Enter레이스 설정');
+    expect(focused()!.getAttribute('aria-label')).toBe('Guards Red');
+  });
+
   it('마우스를 올린 색은 이름만 미리 보이고, 떠나면 고른 색 이름으로 돌아온다', async () => {
     const { save } = open();
     const swatches = all('.k-swatch');
@@ -445,6 +542,47 @@ describe('차고 — 색상', () => {
     await press('{ArrowUp}');
     expect(moveLabels()).toContain('↑↓차');
     expect(moveLabels()).toContain('←→색상');
+  });
+});
+
+describe('차고 — 접근성 역할(레이스 설정·설정의 세그먼트와 같다)', () => {
+  it('띠는 radiogroup "차 고르기", 차는 radio이고 보고 있는 차가 checked다', async () => {
+    open();
+    const strip = q('.mn-strip');
+    expect(strip.getAttribute('role')).toBe('radiogroup');
+    expect(strip.getAttribute('aria-label')).toBe('차 고르기');
+    expect(carButtons().every((b) => b.getAttribute('role') === 'radio')).toBe(true);
+    const checked = (): (string | undefined)[] => carButtons().filter((b) => b.getAttribute('aria-checked') === 'true').map((b) => b.dataset.car);
+    expect(checked()).toEqual([P911]);
+    await press('{ArrowRight}');
+    expect(checked()).toEqual(['mercedes-amg-gt-black-series']);
+    expect(carButtons().every((b) => b.getAttribute('aria-checked') !== null && !b.hasAttribute('aria-pressed'))).toBe(true);
+    // radio는 radiogroup 바로 밑(역할 없는 틀만 사이에 둔다): 등급 틀은 묶음 역할을 갖지 않는다.
+    expect(strip.querySelectorAll('[role="group"]')).toHaveLength(0);
+  });
+
+  it('차 이름표의 이름: 브랜드 모델, 등급(, 지금 타는 차)', async () => {
+    open();
+    expect(carButton(P911).getAttribute('aria-label')).toBe('Porsche 911 GT3 RS, A 클래스, 지금 타는 차');
+    expect(carButton('mazda-rx7').getAttribute('aria-label')).toBe('Mazda RX-7 Spirit R, B 클래스');
+    await press('{ArrowRight}');
+    await press('{Enter}');
+    expect(carButton(P911).getAttribute('aria-label')).toBe('Porsche 911 GT3 RS, A 클래스');
+    expect(carButton('mercedes-amg-gt-black-series').getAttribute('aria-label')).toBe('Mercedes-AMG GT Black Series, S 클래스, 지금 타는 차');
+  });
+
+  it('색 견본은 radiogroup "색상", 견본은 radio이고 고른 색이 checked다', async () => {
+    open();
+    const group = q('.mn-garage__swatches');
+    expect(group.getAttribute('role')).toBe('radiogroup');
+    expect(group.getAttribute('aria-label')).toBe('색상');
+    const swatches = all('.k-swatch');
+    expect(swatches.every((b) => b.getAttribute('role') === 'radio' && !b.hasAttribute('aria-pressed'))).toBe(true);
+    const checked = (): (string | null)[] => swatches.filter((b) => b.getAttribute('aria-checked') === 'true').map((b) => b.getAttribute('aria-label'));
+    expect(checked()).toEqual(['기본 색']);
+    await press('{ArrowUp}');
+    await press('{ArrowRight}');
+    expect(checked()).toEqual(['Guards Red']);
   });
 });
 

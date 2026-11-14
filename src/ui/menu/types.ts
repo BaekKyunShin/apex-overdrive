@@ -52,9 +52,9 @@ export interface MenuContext {
   readonly car: CarSpec;
   readonly carIndex: number;
   readonly paintIndex: number;
-  /** 다른 화면으로. */
+  /** 다른 화면으로. 지금 화면과 포커스 자리는 이력에 남아, 뒤로 가면 여기로 돌아온다. */
   go(screen: MenuScreen): void;
-  /** 뒤로(Esc/Backspace와 같다). */
+  /** 뒤로(Esc/Backspace와 같다): 온 화면으로 돌아가 떠날 때의 항목에 포커스를 둔다. */
   back(): void;
   /** 차를 고른다: 저장 + 배경 미리보기. */
   selectCar(index: number): void;
@@ -76,7 +76,7 @@ export interface MenuContext {
 export interface ScreenHandle {
   /** 조작 안내 줄에 보일 키(이 화면에서 쓸 수 있는 것만). */
   prompts: readonly Prompt[];
-  /** 처음 포커스할 항목(없으면 화면의 첫 포커스 가능 항목). */
+  /** 처음 포커스할 항목(없으면 화면의 첫 포커스 가능 항목). 뒤로 가기로 돌아온 화면이면 떠날 때의 자리가 먼저다. */
   focus?: HTMLElement | null;
   /** 공통 처리(포커스 이동·선택·뒤로)보다 먼저 키를 받는다. 처리했으면 true. */
   onKey?(e: KeyboardEvent): boolean;

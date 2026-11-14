@@ -9,17 +9,30 @@ import { nextIndex, type Dir, type NavItem } from './focusNav';
  * - `.is-selected`           묶음에서 지금 고른 값. 밖에서 묶음으로 들어오면 이 칸이 포커스를 받는다.
  * - `[data-nav-entry]`       (부품에) 고른 값이 없는 묶음에서 밖에서 들어오는 포커스를 받는 칸(버튼 줄의 주 행동).
  * - `[data-nav-group]`       묶음(세그먼트 한 줄·탭 줄·차 목록·버튼 줄).
- * - `[data-nav-auto]`        (묶음에) 방향키로 묶음 안에서 옮기면 바로 고른다(= click). 마우스 올림은 고르지 않는다.
- * - `[data-nav-wrap]`        (묶음에) 좌우 끝에서 반대쪽 끝으로 돈다. 위아래는 화면 전체에서 언제나 돈다.
+ * - `[data-nav-auto]`        (묶음에) 방향키로 묶음 안에서 옮기면 바로 고른다(= click). 마우스 올림은 고르지 않는다 —
+ *                            고르지 않은 칸에 올려 둔 포커스는 포인터가 묶음을 떠나면 고른 칸으로 돌아간다.
  * - `[data-plate-host]`      판을 품는 요소(패널·스크롤 영역처럼 자기 바탕이 있는 곳, position 필요). 없으면 화면 뿌리.
  * - `data-plate="ring"`      (부품에) 판이 원으로 감싼다(색 견본). `data-plate="none"`이면 판 없이 `.is-focus`만.
+ *
+ * 끝에서 도는 규칙(설계 8절): 위아래는 화면 전체에서 언제나 돌고, 좌우는 어떤 묶음에서도 줄 끝에서 멈춘다.
+ * 실제 포커스(document.activeElement)는 언제나 흰 판이 있는 항목이다 — Tab도, 빈 곳을 누르는 것도 둘을 갈라놓지 않는다.
  */
 
 const FOCUSABLE = '.k-f';
+const AUTO_GROUP = '[data-nav-auto]';
 
 /** 묶음에 밖에서 들어올 때 받는 칸인가: 지금 고른 값이거나 받는 칸으로 표시한 것. */
 function isEntry(el: HTMLElement): boolean {
   return el.classList.contains('is-selected') || el.hasAttribute('data-nav-entry');
+}
+
+/**
+ * 포커스 자리: 범위 안의 포커스 가능한 부품 가운데 몇 번째였는가(+ 그때의 부품 수).
+ * 화면을 치웠다가 다시 그린 뒤에도 같은 자리의 항목을 찾을 수 있다(뒤로 가기로 돌아온 화면).
+ */
+export interface FocusMark {
+  index: number;
+  count: number;
 }
 
 export interface FocusOptions {
@@ -81,7 +94,10 @@ export class FocusScope {
     this.root = root;
     this.scope = root;
     root.addEventListener('pointermove', (e) => this.onPointer(e));
+    root.addEventListener('pointerleave', () => this.settle(null));
     root.addEventListener('focusin', (e) => this.onFocusIn(e));
+    // 빈 곳·포커스 대상이 아닌 버튼(조작 안내 줄)을 누르면 브라우저가 실제 포커스를 옮기거나 지운다: 판이 있는 항목으로 되돌린다.
+    root.addEventListener('click', () => this.holdFocus());
     this.observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => this.refresh());
     // 글꼴이 늦게 도착하면 글자 폭이 바뀐다.
     document.fonts?.addEventListener?.('loadingdone', () => this.refresh());
@@ -97,14 +113,32 @@ export class FocusScope {
     return [...this.scope.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => !disabled(el) && el.getClientRects().length > 0);
   }
 
-  /** 새 화면: 범위를 scope로 바꾸고 initial(없으면 첫 항목)에 포커스를 둔다. */
-  reset(scope: HTMLElement, initial?: HTMLElement | null): void {
+  /**
+   * 새 화면: 범위를 scope로 바꾸고 포커스를 둔다. 자리는 mark(떠날 때 적어 둔 자리)가 가리키는 항목 →
+   * initial → 첫 항목 순서로 고른다.
+   */
+  reset(scope: HTMLElement, initial?: HTMLElement | null, mark?: FocusMark | null): void {
     this.drop();
     this.scope = scope;
     this.observer?.observe(scope);
-    const first = initial ?? this.entry(this.items()[0]);
+    const first = (mark ? this.at(mark) : null) ?? initial ?? this.entry(this.items()[0]);
     if (first) this.focus(first, { instant: true, enter: true });
     else if (this.root.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
+  }
+
+  /** 지금 포커스의 자리. 포커스가 없으면 null. */
+  mark(): FocusMark | null {
+    if (!this.cur || !this.cur.isConnected) return null;
+    const all = [...this.scope.querySelectorAll<HTMLElement>(FOCUSABLE)];
+    const index = all.indexOf(this.cur);
+    return index < 0 ? null : { index, count: all.length };
+  }
+
+  /** mark가 가리키는 항목. 화면 구성이 달라졌거나(부품 수가 다르다) 지금은 쓸 수 없는 항목이면 null. */
+  private at(mark: FocusMark): HTMLElement | null {
+    const all = [...this.scope.querySelectorAll<HTMLElement>(FOCUSABLE)];
+    const el = all.length === mark.count ? all[mark.index] : undefined;
+    return el && !disabled(el) && el.getClientRects().length > 0 ? el : null;
   }
 
   /** 범위를 비운다(메뉴를 숨길 때). */
@@ -135,13 +169,30 @@ export class FocusScope {
     if (els.length === 0) return false;
     const from = this.cur ? els.indexOf(this.cur) : -1;
     const group = from >= 0 ? this.cur!.closest('[data-nav-group]') : null;
-    const horizontal = dir === 'left' || dir === 'right';
-    const wrap = horizontal ? (group?.hasAttribute('data-nav-wrap') ?? false) : true;
+    // 위아래는 돌고, 좌우는 줄 끝에서 멈춘다.
+    const wrap = dir === 'up' || dir === 'down';
     const to = nextIndex(els.map((el) => this.navItem(el)), from, dir, { wrap });
     if (to < 0 || to === from) return false;
     const target = els[to]!;
     this.focus(target, { scroll: true });
     if (group?.hasAttribute('data-nav-auto') && target.closest('[data-nav-group]') === group) target.click();
+    return true;
+  }
+
+  /**
+   * Tab: 문서 순서의 다음(back이면 이전) 정거장으로 간다. 끝에서는 돈다. 옮겼으면 true.
+   * 자동 선택 묶음(세그먼트 한 줄·차 목록)은 지금 값 칸 하나가 정거장이고, 지나가도 값을 바꾸지 않는다.
+   */
+  tab(back = false): boolean {
+    const stops = this.stops();
+    if (stops.length === 0) return false;
+    const cur = this.cur && this.cur.isConnected ? this.cur : null;
+    const group = cur?.closest(AUTO_GROUP) ?? null;
+    const at = cur ? stops.findIndex((s) => s === cur || (group !== null && s.closest(AUTO_GROUP) === group)) : -1;
+    const to = at < 0 ? (back ? stops.length - 1 : 0) : (at + (back ? -1 : 1) + stops.length) % stops.length;
+    const target = stops[to]!;
+    if (target === this.cur) return false;
+    this.focus(target, { scroll: true });
     return true;
   }
 
@@ -173,6 +224,42 @@ export class FocusScope {
     if (!group) return el;
     const entry = [...group.querySelectorAll<HTMLElement>(FOCUSABLE)].find((e) => isEntry(e) && !disabled(e));
     return entry ?? el;
+  }
+
+  /** Tab 정거장: 자동 선택 묶음마다 받는 칸 하나, 그 밖의 항목은 하나씩(문서 순서). */
+  private stops(): HTMLElement[] {
+    const out: HTMLElement[] = [];
+    const seen = new Set<Element>();
+    for (const el of this.items()) {
+      const group = el.closest(AUTO_GROUP);
+      if (!group) out.push(el);
+      else if (!seen.has(group)) {
+        seen.add(group);
+        out.push(this.entry(el) ?? el);
+      }
+    }
+    return out;
+  }
+
+  /**
+   * 자동 선택 묶음에서 고르지 않은 칸에 (마우스로) 올라가 있는 포커스를 그 묶음의 고른 칸으로 돌린다.
+   * over = 지금 포인터 밑의 요소(없으면 화면 밖). 포인터가 아직 그 묶음 안에 있으면 그대로 둔다.
+   * 그래야 포인터가 떠난 뒤에는 "포커스한 칸 = 고른 칸"이라, 조작 안내 줄이 말하는 Enter와 실제 Enter가 어긋나지 않는다.
+   */
+  private settle(over: Element | null): void {
+    const cur = this.cur;
+    if (!cur || !cur.isConnected || isEntry(cur)) return;
+    const group = cur.closest(AUTO_GROUP);
+    if (!group || (over && group.contains(over))) return;
+    const chosen = [...group.querySelectorAll<HTMLElement>(FOCUSABLE)].find((e) => isEntry(e) && !disabled(e));
+    if (chosen) this.focus(chosen);
+  }
+
+  /** 실제 포커스가 판이 있는 항목을 떠났으면 되돌린다. */
+  private holdFocus(): void {
+    const cur = this.cur;
+    if (!cur || !cur.isConnected || disabled(cur) || document.activeElement === cur) return;
+    cur.focus({ preventScroll: true });
   }
 
   private drop(): void {
@@ -244,8 +331,13 @@ export class FocusScope {
     if (e.clientX === this.lastX && e.clientY === this.lastY) return;
     this.lastX = e.clientX;
     this.lastY = e.clientY;
-    const target = e.target instanceof Element ? e.target.closest<HTMLElement>(FOCUSABLE) : null;
-    if (!target || target === this.cur || disabled(target) || !this.scope.contains(target)) return;
+    const over = e.target instanceof Element ? e.target : null;
+    const target = over?.closest<HTMLElement>(FOCUSABLE) ?? null;
+    if (target === this.cur) return;
+    if (!target || disabled(target) || !this.scope.contains(target)) {
+      this.settle(over);
+      return;
+    }
     this.focus(target);
   }
 
