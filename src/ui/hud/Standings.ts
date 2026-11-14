@@ -1,4 +1,4 @@
-import { ClassSlot, TextSlot, h } from './dom';
+import { AttrSlot, ClassSlot, HiddenSlot, TextSlot, h } from './dom';
 
 export type SectorColor = 'purple' | 'green' | 'yellow' | null;
 
@@ -16,12 +16,32 @@ export interface StandingRow {
   isPlayer: boolean;
 }
 
+/** 줄에 쓸 이름: 상대 줄은 약칭이 있으면 약칭(같은 차종이 여럿이어도 구별된다), 내 줄은 언제나 차 이름. */
+export function rowLabel(r: Pick<StandingRow, 'name' | 'tag' | 'isPlayer'>): { text: string; tagged: boolean } {
+  return !r.isPlayer && r.tag ? { text: r.tag, tagged: true } : { text: r.name, tagged: false };
+}
+
+/** 줄 앞 팀 색 띠의 색(없으면 빈 문자열). 내 줄은 흰 판이 표시라 띠를 두지 않는다. */
+export function rowStripe(r: Pick<StandingRow, 'color' | 'isPlayer'>): string {
+  return r.isPlayer ? '' : (r.color ?? '');
+}
+
+/** 격차 칸: 선두는 "선두", 그 밖에는 선두와의 차(+초, 소수 한 자리). 모르면 비운다. */
+export function gapLabel(position: number, gapMs: number | undefined): string {
+  if (position === 1) return '선두';
+  return gapMs === undefined ? '' : `+${(gapMs / 1000).toFixed(1)}`;
+}
+
 interface RowView {
   el: HTMLDivElement;
+  team: AttrSlot;
+  teamHidden: HiddenSlot;
   pos: TextSlot;
   name: TextSlot;
   gap: TextSlot;
   player: ClassSlot;
+  tagged: ClassSlot;
+  leader: ClassSlot;
 }
 
 /** 줄이 미끄러지는 시간(ms). */
@@ -32,7 +52,8 @@ const FLASH_DOWN = '#ff3b30';
 const PLATE = '#f4f5f1';
 
 /**
- * 타이밍 타워 아랫부분: 이번 랩 섹터 색(보라 = 전체 최고, 초록 = 내 최고, 노랑 = 느림) + 순위표(선두와의 시간 차). 내 줄은 흰 판.
+ * 타이밍 타워 아랫부분: 이번 랩 섹터(지나기 전에는 밑줄만, 지나면 보라 = 전체 최고·초록 = 내 최고·노랑 = 느림) + 순위표(선두와의 시간 차).
+ * 상대 줄은 팀 색 띠 + 드라이버 약칭(값이 오면, 없으면 차 이름), 내 줄은 흰 판 + 차 이름.
  * 순위가 바뀌면 줄 요소를 그대로 옮기며 미끄러지게 하고(FLIP), 내 줄이 오르면 초록·내리면 빨강으로 번쩍였다가 흰 판으로 돌아온다.
  */
 export class Standings {
@@ -53,12 +74,22 @@ export class Standings {
     let v = this.views.get(id);
     if (!v) {
       const el = h('div', 'hud-stand__row');
+      // 팀 색 띠는 줄 왼쪽 여백에 놓인다(칸을 차지하지 않아 띠가 없는 줄과 글자 줄이 맞는다).
+      const team = h('i', 'hud-stand__team', el);
+      team.hidden = true;
+      const pos = h('span', 'hud-stand__pos hud-num', el);
+      const name = h('span', 'hud-stand__name', el);
+      const gap = h('span', 'hud-stand__gap hud-num', el);
       v = {
         el,
-        pos: new TextSlot(h('span', 'hud-stand__pos hud-num', el)),
-        name: new TextSlot(h('span', 'hud-stand__name', el)),
-        gap: new TextSlot(h('span', 'hud-stand__gap hud-num', el)),
+        team: new AttrSlot(team, 'style'),
+        teamHidden: new HiddenSlot(team),
+        pos: new TextSlot(pos),
+        name: new TextSlot(name),
+        gap: new TextSlot(gap),
         player: new ClassSlot(el, 'is-player'),
+        tagged: new ClassSlot(el, 'is-tag'),
+        leader: new ClassSlot(gap, 'is-leader'),
       };
       this.views.set(id, v);
     }
@@ -69,9 +100,15 @@ export class Standings {
     const ids = rows.map((r, i) => r.id ?? `${r.name}#${i}`);
     rows.forEach((r, i) => {
       const v = this.view(ids[i]!);
+      const label = rowLabel(r);
+      const stripe = rowStripe(r);
       v.pos.set(String(r.position));
-      v.name.set(r.name);
-      v.gap.set(r.position === 1 ? 'LEADER' : r.gapMs === undefined ? '' : `+${(r.gapMs / 1000).toFixed(1)}`);
+      v.name.set(label.text);
+      v.tagged.set(label.tagged);
+      v.teamHidden.set(stripe === '');
+      if (stripe !== '') v.team.set(`background:${stripe}`);
+      v.gap.set(gapLabel(r.position, r.gapMs));
+      v.leader.set(r.position === 1);
       v.player.set(r.isPlayer);
     });
     if (ids.length !== this.order.length || ids.some((id, i) => id !== this.order[i])) this.reorder(ids, rows);

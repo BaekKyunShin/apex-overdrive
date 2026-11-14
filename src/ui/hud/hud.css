@@ -55,11 +55,11 @@
   font-weight: 700;
 }
 
-/* 작은 이름표(LAP·BEST·km/h …) */
+/* 작은 이름표(랩·최고·직전·km/h …). 정보 라벨은 한글이라 자간 0 — 라틴 대문자 낱말을 쓰는 곳만 따로 벌린다. */
 .hud-k {
   font-size: var(--fs-12);
   font-weight: 600;
-  letter-spacing: 0.04em;
+  letter-spacing: 0;
   color: var(--mute);
 }
 
@@ -83,15 +83,23 @@
   background: var(--hud-chip);
 }
 
-/* ── 왼쪽 위: 타이밍 타워(내 랩 → 섹터 → 순위표) ── */
+/*
+ * ── 왼쪽 위: 타이밍 타워(내 랩 → 섹터 → 순위표) ──
+ * 폭은 내용이 정한다: 약칭 줄(팀 색 띠 + 세 글자)이면 랩 시간·최고/직전 줄 폭까지 좁아지고,
+ * 차 이름 줄이면 가장 긴 이름만큼 넓어진다(예전 폭 316u를 넘으면 말줄임).
+ * 폭을 정하는 글자(차 이름·약칭)는 레이스 중에 바뀌지 않고, 바뀌는 숫자는 폭 고정 글꼴 + 칸 최소 폭이라 타워가 출렁이지 않는다.
+ */
 .hud-tower {
   position: absolute;
   top: calc(36 * var(--u));
   left: calc(48 * var(--u));
-  width: calc(316 * var(--u));
+  width: max-content;
+  min-width: calc(236 * var(--u));
+  max-width: calc(316 * var(--u));
 }
 
 .hud-lap {
+  position: relative;
   padding: calc(16 * var(--u)) calc(20 * var(--u)) 0;
 }
 
@@ -113,10 +121,6 @@
 }
 
 .hud-lap__main {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: calc(12 * var(--u));
   margin-top: calc(4 * var(--u));
 }
 
@@ -125,8 +129,14 @@
   line-height: 0.96;
 }
 
-/* 베스트 대비 차이: 빠르면 초록, 느리면 노랑 */
+/*
+ * 최고 랩 대비 차이: 빠르면 초록, 느리면 노랑. 머리 줄(랩 1/3) 오른쪽 끝에 떠 있다 —
+ * 자리를 차지하지 않으니 나타나고 사라져도 타워 폭과 아래 줄들이 움직이지 않는다.
+ */
 .hud-delta {
+  position: absolute;
+  top: calc(13 * var(--u));
+  right: calc(20 * var(--u));
   min-width: calc(70 * var(--u));
   padding: calc(5 * var(--u)) calc(8 * var(--u));
   border-radius: var(--r-plate);
@@ -161,17 +171,24 @@
   gap: calc(7 * var(--u));
 }
 
+/* 빈칸 표시(--:--.---)는 실제 기록보다 좁다 — 칸 폭을 기록 폭으로 잡아 첫 랩을 마쳐도 타워 폭과 글자 자리가 그대로다. */
 .hud-lap__split .hud-num {
+  min-width: 7.1ch;
   font-size: max(14px, calc(19 * var(--u)));
 }
 
+/*
+ * 빈칸 표시는 자간을 벌려 기록과 같은 폭으로 — 두 칸의 이름표·값 간격이 기록이 찼을 때와 같다.
+ * 0.057em = (기록 3.588em − 빈칸 표시 3.076em) ÷ 9자(Barlow Semi Condensed 600, 자간을 주면 붙임표 합자가 풀린 폭 기준).
+ */
 .hud-lap__split .hud-num.is-empty {
+  letter-spacing: 0.057em;
   color: var(--faint);
 }
 
 /* 섹터(S1~S3)와 순위표 */
 .hud-stand {
-  padding: calc(12 * var(--u)) calc(12 * var(--u)) calc(10 * var(--u));
+  padding: calc(10 * var(--u)) calc(12 * var(--u)) calc(10 * var(--u));
 }
 
 .hud-stand__sectors {
@@ -181,49 +198,68 @@
   margin: 0 calc(8 * var(--u));
 }
 
+/*
+ * 섹터 칸: 지나기 전에는 판도 글자도 없이 헤어라인 세 칸만(빈 상자가 자리채움처럼 보이지 않게),
+ * 섹터를 지나면 색 판 + 검은 글자로 채운다. 칸 높이는 같아 채워져도 아래 줄이 움직이지 않는다.
+ * 줄은 칸 가운데 높이에 둔다: 세 칸이 모두 비면(출발 전) 내 랩(위)과 전체 순위(아래)를 가르는 구분선이 되고 위아래 여백이 같다.
+ */
 .hud-stand__sector {
   height: max(17px, calc(22 * var(--u)));
-  border-radius: calc(3 * var(--u));
-  background: rgba(var(--paper-rgb), 0.08);
+  background: linear-gradient(var(--faint), var(--faint)) center / 100% 1px no-repeat;
   font-family: var(--font-num);
   font-size: var(--fs-12);
   font-weight: 600;
   line-height: max(17px, calc(22 * var(--u)));
   text-align: center;
-  color: var(--mute);
+  color: transparent;
+  transition:
+    background-color 0.2s,
+    color 0.2s;
+}
+
+.hud-stand__sector:is(.is-purple, .is-green, .is-yellow) {
+  border-radius: calc(3 * var(--u));
+  color: var(--ink);
 }
 
 .hud-stand__sector.is-purple {
   background: var(--best);
-  color: var(--ink);
 }
 
 .hud-stand__sector.is-green {
   background: var(--gain);
-  color: var(--ink);
 }
 
 .hud-stand__sector.is-yellow {
   background: var(--caution);
-  color: var(--ink);
 }
 
 .hud-stand__list {
-  margin-top: calc(12 * var(--u));
-  padding-top: calc(8 * var(--u));
-  /* 판 양 끝까지 닿는 구분선: 위는 내 랩, 아래는 전체 순위 */
-  box-shadow: 0 -1px 0 var(--hair);
+  margin-top: calc(10 * var(--u));
 }
 
 .hud-stand__row {
+  position: relative;
   display: grid;
-  grid-template-columns: calc(20 * var(--u)) minmax(0, 1fr) auto;
+  /* 격차 칸은 최소 폭을 두고 오른쪽 정렬: 숫자가 바뀌어도 이름 칸과 타워 폭이 흔들리지 않는다. */
+  grid-template-columns: calc(20 * var(--u)) minmax(0, 1fr) minmax(calc(48 * var(--u)), auto);
   align-items: center;
   gap: calc(10 * var(--u));
   height: max(21px, calc(27 * var(--u)));
   padding: 0 calc(8 * var(--u));
   border-radius: var(--r-plate);
   font-size: max(12px, calc(15 * var(--u)));
+}
+
+/* 팀 색 띠: 상대 줄 맨 앞의 가는 세로 띠(줄 왼쪽 여백 안이라 칸을 차지하지 않는다). */
+.hud-stand__team {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: max(2px, calc(3 * var(--u)));
+  height: 56%;
+  border-radius: calc(1.5 * var(--u));
+  translate: 0 -50%;
 }
 
 .hud-stand__pos {
@@ -238,15 +274,21 @@
   text-overflow: ellipsis;
 }
 
+/* 드라이버 약칭(세 글자 라틴 대문자): 차 이름보다 살짝 벌려 낱자가 또렷하게 */
+.hud-stand__row.is-tag .hud-stand__name {
+  letter-spacing: 0.04em;
+}
+
 .hud-stand__gap {
   font-size: max(13px, calc(17 * var(--u)));
+  text-align: right;
   color: var(--mute);
 }
 
-/* 선두 줄의 "LEADER"는 숫자보다 작게 */
-.hud-stand__row:first-child .hud-stand__gap {
+/* 선두 줄의 "선두"는 한글 라벨: 본문 글꼴로 숫자보다 작게 */
+.hud-stand__gap.is-leader {
+  font-family: var(--font-ui);
   font-size: var(--fs-12);
-  letter-spacing: 0.04em;
 }
 
 /* 순위표에서 "나"는 흰 판 */
@@ -280,6 +322,16 @@
 
 .hud-pos__p {
   color: var(--faint);
+}
+
+/*
+ * 순위 숫자 칸: 폭을 가장 넓은 숫자(0·4, 0.76em)에 맞춰 고정하고 가운데에 놓는다 —
+ * 넓은 글꼴은 1(0.49em)과 4(0.76em)의 폭이 달라 순위가 바뀔 때마다 배지가 출렁였다.
+ * 글꼴의 폭 고정 숫자(tnum)는 1에 받침이 붙은 다른 글자라 쓰지 않는다.
+ */
+.hud-pos__value {
+  min-width: 0.76em;
+  text-align: center;
 }
 
 .hud-pos__total {
@@ -641,61 +693,6 @@
   font-size: max(15px, calc(24 * var(--u)));
 }
 
-/* G미터: 계기 왼쪽 아래에 붙은 작은 위성 다이얼 */
-.hud-g {
-  position: absolute;
-  left: calc(-52 * var(--u));
-  bottom: calc(-8 * var(--u));
-  width: calc(84 * var(--u));
-  height: calc(84 * var(--u));
-  border-radius: 50%;
-}
-
-.hud-g__svg {
-  display: block;
-  width: 100%;
-  height: 100%;
-}
-
-.hud-g__ring {
-  fill: none;
-  stroke: var(--faint);
-  stroke-width: 1.2;
-}
-
-.hud-g__ring.is-inner {
-  stroke: var(--hair);
-}
-
-.hud-g__cross {
-  stroke: var(--hair);
-  stroke-width: 1;
-}
-
-.hud-g__dot {
-  fill: var(--paper);
-  stroke: var(--ink);
-  stroke-width: 1.5;
-}
-
-/* G 값: 위성 다이얼 바로 위의 작은 딱지(아래 가운데 조작 안내와 겹치지 않게 옆으로 내지 않는다) */
-.hud-g__value {
-  position: absolute;
-  left: 0;
-  bottom: calc(100% + 6 * var(--u));
-  display: flex;
-  align-items: baseline;
-  gap: calc(4 * var(--u));
-  padding: calc(4 * var(--u)) calc(8 * var(--u));
-  border-radius: var(--r-plate);
-  background: var(--hud-chip);
-  white-space: nowrap;
-}
-
-.hud-g__value .hud-num {
-  font-size: max(14px, calc(22 * var(--u)));
-}
-
 /* ── 가운데: 알림 판(정보 = 흰 판, 기록 = 보라, 경고 = 깜박이는 빨강) ── */
 .hud-banner {
   --banner: var(--paper);
@@ -948,6 +945,38 @@
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+
+/* 상대 줄(드라이버 정보가 있을 때): 팀 색 띠 + 드라이버 이름 + 작은 차 이름. 띠는 순위와 이름 사이 틈에 놓여 이름 줄이 내 줄과 맞는다. */
+.hud-results__name.is-driver {
+  position: relative;
+  display: flex;
+  align-items: baseline;
+  gap: calc(12 * var(--u));
+  overflow: visible;
+}
+
+.hud-results__team {
+  position: absolute;
+  top: 50%;
+  left: calc(-12 * var(--u));
+  width: max(2px, calc(3 * var(--u)));
+  height: calc(20 * var(--u));
+  border-radius: calc(1.5 * var(--u));
+  translate: 0 -50%;
+}
+
+.hud-results__driver {
+  flex: none;
+}
+
+.hud-results__car {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: var(--fs-14);
+  font-weight: 500;
+  color: var(--mute);
 }
 
 .hud-results__time,

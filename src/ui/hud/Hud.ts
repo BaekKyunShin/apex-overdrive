@@ -74,7 +74,8 @@ export class Hud {
     this.lights.reset();
   }
 
-  showResults(rows: readonly ResultRow[], title: string, info?: ResultInfo): void {
+  /** 결과표. title을 주지 않으면 기본 제목 "레이스 결과". 떠 있는 동안에는 연출 층의 레터박스가 걷힌다(cinema.css). */
+  showResults(rows: readonly ResultRow[], title?: string, info?: ResultInfo): void {
     this.results.show(rows, title, info);
   }
 

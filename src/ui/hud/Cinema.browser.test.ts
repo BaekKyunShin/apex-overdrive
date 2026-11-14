@@ -59,6 +59,17 @@ describe('연출 층(레터박스·타이틀·검은 화면)', () => {
     expect(cap.classList.contains('is-on')).toBe(false);
   });
 
+  it('결승 자막의 최고 랩 라벨은 한글, 순위 낱말은 영어 그대로', () => {
+    const c = new CinemaOverlay(host);
+    c.showFinish(2, 8, '4:32.118', '1:28.402');
+    const cap = q('.cine-cap');
+    expect(cap.textContent).toContain('최고 랩');
+    expect(cap.textContent).not.toContain('BEST LAP');
+    expect(cap.textContent).toContain('FINISH');
+    expect(cap.textContent).toContain('2ND PLACE');
+    expect(cap.textContent).toContain('1:28.402');
+  });
+
   it('4위 이하는 축하 없이 순위만', () => {
     const c = new CinemaOverlay(host);
     c.showFinish(5, 8, '4:40.000');
@@ -124,6 +135,62 @@ describe('HUD 출발 신호등·결과표', () => {
     const times = [...host.querySelectorAll('.hud-results__time')].map((e) => e.textContent);
     expect(times).toEqual(['4:30.000', '+1.234', 'DNF']);
     expect(q('.hud-results__row.is-player .hud-results__best').classList.contains('is-fastest')).toBe(true);
+  });
+
+  it('결과표 제목: 4위 아래는 한글 기본 제목, 상위 3위는 영어 낱말', () => {
+    const row = { position: 1, name: 'A', timeMs: 270_000, bestLapMs: 88_000, isPlayer: true };
+    hud.showResults([row], undefined, { position: 4, total: 8 });
+    expect(q('.hud-results__title').textContent).toBe('레이스 결과');
+    hud.showResults([row], undefined, { position: 1, total: 8 });
+    expect(q('.hud-results__title').textContent).toBe('VICTORY');
+    hud.showResults([row]);
+    expect(q('.hud-results__title').textContent).toBe('레이스 결과');
+  });
+
+  it('결과표 이름 칸: 상대는 팀 색 띠 + 드라이버 이름 + 작은 차 이름, 내 줄은 차 이름만', () => {
+    hud.showResults(
+      [
+        { position: 1, name: 'Nissan GT-R NISMO', driver: 'Kai Velasco', tag: 'VEL', color: 'rgb(255, 128, 0)', timeMs: 270_000, bestLapMs: 88_000, isPlayer: false },
+        { position: 2, name: 'Porsche 911 GT3 RS', driver: 'Me', tag: 'YOU', color: 'rgb(1, 2, 3)', timeMs: 271_234, bestLapMs: 87_500, isPlayer: true },
+        { position: 3, name: 'Nissan GT-R NISMO', tag: 'NOV', timeMs: 272_000, isPlayer: false },
+        { position: 4, name: 'Audi R8 V10 performance', timeMs: 273_000, isPlayer: false },
+      ],
+      undefined,
+      { position: 2, total: 4 },
+    );
+    const cells = [...host.querySelectorAll<HTMLElement>('.hud-results__name')];
+    const part = (i: number, cls: string): string | undefined => cells[i]!.querySelector(`.hud-results__${cls}`)?.textContent ?? undefined;
+    expect([part(0, 'driver'), part(0, 'car')]).toEqual(['Kai Velasco', 'Nissan GT-R NISMO']);
+    expect(getComputedStyle(cells[0]!.querySelector<HTMLElement>('.hud-results__team')!).backgroundColor).toBe('rgb(255, 128, 0)');
+    // 내 줄은 지금처럼 차 이름만(띠·드라이버 없음)
+    expect(cells[1]!.textContent).toBe('Porsche 911 GT3 RS');
+    expect(cells[1]!.querySelector('.hud-results__team')).toBeNull();
+    // 이름이 없으면 약칭, 둘 다 없으면 차 이름만
+    expect([part(2, 'driver'), part(2, 'car')]).toEqual(['NOV', 'Nissan GT-R NISMO']);
+    expect(cells[3]!.textContent).toBe('Audi R8 V10 performance');
+    expect(q('.hud-results__cols').textContent).toContain('드라이버');
+  });
+
+  it('드라이버 정보가 없는 결과표는 지금처럼 차 이름 칸', () => {
+    hud.showResults([{ position: 1, name: 'A', timeMs: 270_000, isPlayer: true }], undefined, { position: 1, total: 1 });
+    expect([...q('.hud-results__cols').children].map((c) => c.textContent)).toEqual(['순위', '차', '기록', '최고 랩']);
+  });
+
+  it('결과표가 뜨면 레터박스를 걷고, 닫으면 돌려놓는다(아래 조작 안내 줄을 가리지 않게)', () => {
+    const c = new CinemaOverlay(host);
+    c.update({ letterbox: 0.55, title: 0, fade: 0, skippable: false });
+    const bars = [q('.cine__bar--top'), q('.cine__bar--bottom')];
+    const scale = (bar: HTMLElement): number => {
+      // 걷히는 전환이 끝난 값을 본다(스타일을 한 번 읽어야 전환이 시작된다).
+      void getComputedStyle(bar).transform;
+      for (const a of bar.getAnimations()) a.finish();
+      return new DOMMatrix(getComputedStyle(bar).transform).d;
+    };
+    for (const bar of bars) expect(scale(bar)).toBeCloseTo(0.55);
+    hud.showResults([{ position: 1, name: 'A', timeMs: 270_000, isPlayer: true }], undefined, { position: 1, total: 1 });
+    for (const bar of bars) expect(scale(bar)).toBe(0);
+    hud.hideResults();
+    for (const bar of bars) expect(scale(bar)).toBeCloseTo(0.55);
   });
 
   it('연출 중에는 결과표만 남기고 주행 HUD를 걷는다', () => {
