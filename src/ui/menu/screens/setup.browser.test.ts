@@ -322,7 +322,7 @@ describe('레이스 설정 — 포커스 흐름', () => {
 describe('레이스 설정 — Enter와 조작 안내 줄(쓰여 있는 대로 한다)', () => {
   const bar = (): string => text('.mn-bar');
   const holdEnter = (): boolean => window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Enter', repeat: true, bubbles: true, cancelable: true }));
-  const VALUE_ROW = '↑↓항목←→값 바꾸기Enter출발 버튼으로Esc뒤로';
+  const VALUE_ROW = '↑↓항목←→값 바꾸기Enter출발 준비Esc뒤로';
   const BUTTON_ROW = '↑↓항목←→이동Enter선택Esc뒤로';
 
   it('버튼 줄(처음 포커스 = 출발): ←→ 이동 · Enter 선택', async () => {
@@ -333,7 +333,7 @@ describe('레이스 설정 — Enter와 조작 안내 줄(쓰여 있는 대로 �
     expect(bar()).toBe(BUTTON_ROW);
   });
 
-  it('값 줄: ←→ 값 바꾸기 · Enter 출발 버튼으로 — Enter·Space가 출발 버튼으로 포커스를 옮긴다(출발하지도 값을 바꾸지도 않는다)', async () => {
+  it('값 줄: ←→ 값 바꾸기 · Enter 출발 준비 — Enter·Space가 출발 버튼으로 포커스를 옮긴다(출발하지도 값을 바꾸지도 않는다)', async () => {
     const { calls, menu, save } = open();
     const before = JSON.stringify(save.data.last);
     for (let i = 0; i < 3; i++) await press('{ArrowUp}');

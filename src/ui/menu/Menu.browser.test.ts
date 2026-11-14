@@ -588,7 +588,7 @@ describe('레이스 설정', () => {
     menu.show('setup');
     await press('{ArrowUp}');
     expect(focusedText()).toBe('7대');
-    expect(root().querySelector('.mn-bar')?.textContent).toContain('Enter출발 버튼으로');
+    expect(root().querySelector('.mn-bar')?.textContent).toContain('Enter출발 준비');
     await press('{Enter}');
     expect(focusedText()).toBe('출발');
     await press('{ArrowUp}');

@@ -12,7 +12,7 @@ export interface MenuHandlers {
   preview(carId: string, paint?: number): void;
   /** 출발. */
   start(): void;
-  /** 다시 하기(결과·일시정지). */
+  /** 다시 시작(결과·일시정지). */
   restart(): void;
   /** 메뉴로 돌아왔을 때(게임을 메뉴 배경 상태로). */
   backToMenu(): void;
@@ -62,7 +62,7 @@ export interface MenuContext {
   selectPaint(index: number): void;
   /** 출발(메뉴를 숨기고 레이스 시작). */
   startRace(): void;
-  /** 다시 하기(결과·일시정지). */
+  /** 다시 시작(결과·일시정지). */
   restart(): void;
   /** 메뉴(메인 화면)로. */
   toMenu(): void;
