@@ -1,7 +1,5 @@
-import type { Scene } from 'three';
 import type { CarSpec } from '../../sim/vehicle/types';
-import type { CarView } from './carView';
-import { createAiCar, loadCarTemplate, loadModelCar, type ModelFit } from './modelCar';
+import type { ModelFit } from './modelCar';
 
 /**
  * 받은 모델은 두 계열의 재질 이름 규칙을 쓴다.
@@ -48,31 +46,4 @@ export const DEV_MODEL_FIT: ModelFit = {
 
 export function modelFitFor(car: CarSpec, dev: boolean): ModelFit | undefined {
   return dev ? DEV_MODEL_FIT : CAR_MODEL_FITS[car.id];
-}
-
-/**
- * 직접 만든 차로 먼저 달리게 하고, 실사 모델이 있으면 받아서 같은 자리에 바꿔 끼운다.
- * 받는 사이 차가 바뀌었거나(다른 차로 교체) 장면에서 빠졌으면 받은 모델은 버린다. 실패하면 직접 만든 차를 그대로 쓴다.
- * shared(AI 차): 차종별 원본을 같이 쓰고 거리에 따라 가벼운/가까운 버전을 바꿔 그리는 모델.
- */
-export async function upgradeCarView(view: CarView, scene: Scene, car: CarSpec, fit: ModelFit | undefined, paint?: number, shared = false): Promise<boolean> {
-  if (!fit) return false;
-  const original = view.model;
-  try {
-    const next = shared ? createAiCar(await loadCarTemplate(car, fit), car, paint ?? 0xffffff) : await loadModelCar(car, fit, paint);
-    if (view.model !== original || !original.root.parent) {
-      next.dispose();
-      return false;
-    }
-    next.root.position.copy(original.root.position);
-    next.root.quaternion.copy(original.root.quaternion);
-    scene.remove(original.root);
-    original.dispose();
-    scene.add(next.root);
-    view.model = next;
-    return true;
-  } catch (e) {
-    console.warn(`실사 모델을 못 불러와 기본 차로 달립니다: ${car.id}`, e);
-    return false;
-  }
 }
