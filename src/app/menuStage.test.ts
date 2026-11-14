@@ -416,6 +416,14 @@ describe('메뉴 배경 화면 전환', () => {
   });
 });
 
+describe('메뉴 배경 전조등', () => {
+  it('노면에 떨구는 빛은 끈다: 차 코가 UI 쪽(화면 왼쪽)을 향해 빛 웅덩이가 글자 뒤에 고인다(램프 자체의 발광은 그대로)', () => {
+    // 모든 구도에서 카메라는 열린 쪽에 있고 차는 화면 오른쪽에 놓인다 → 차 앞 노면은 UI가 놓이는 왼쪽·아래다.
+    for (const screen of STAGE_SCREENS) expect(MENU_SHOTS[screen].frame.x0, screen).toBeGreaterThanOrEqual(STAGE.uiLeft);
+    expect(STAGE.roadLight).toBe(0);
+  });
+});
+
 describe('움직임 줄이기(prefers-reduced-motion)', () => {
   function stillStage(screen: StageScreen, car = TALL): MenuStage {
     const s = stageOf(screen, car);

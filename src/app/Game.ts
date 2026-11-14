@@ -102,8 +102,6 @@ const RIVAL_COUNT = 7;
 const PLAYER_GRID = 4;
 /** 메뉴 배경의 AI 상대 수: 레이스 설정과 무관하게 늘 가득 찬 그리드(플레이어가 같은 칸에 서야 구도·배경이 같다). */
 const MENU_RIVALS = RIVAL_COUNT;
-/** 메뉴 배경에서 전조등이 노면에 떨구는 빛(레이스는 320): 낮은 카메라 바로 앞이라 세면 빛 웅덩이가 하얗게 뜬다. */
-const MENU_HEADLIGHT = 130;
 
 /** 주행 보조 단계를 바꿨을 때 알림 글(단계 구성은 src/sim/vehicle/assistLevels.ts, 이름은 설정 화면과 같게). */
 const ASSIST_LABEL: Record<AssistLevel, string> = { 0: '주행 보조: 전체', 1: '주행 보조: 드리프트만', 2: '주행 보조: 끔' };
@@ -951,10 +949,10 @@ export class Game {
     this.env.update(dt, root.position, cam);
     this.lampLights.update(root.position.x, root.position.z, this.conditions.streetLights);
     this.precipitation.update(dt, cam, root.position.y, root.position.x, root.position.z);
-    // 전조등 불빛도 그리드의 차를 따라온다(직전 레이스가 끝난 자리에 남지 않게).
+    // 전조등 불빛도 그리드의 차를 따라온다(직전 레이스가 끝난 자리에 남지 않게). 메뉴에서는 노면 빛을 끈다(STAGE.roadLight).
     this.headRig.position.copy(root.position);
     this.headRig.quaternion.copy(root.quaternion);
-    for (const l of this.headLights) l.intensity = lights ? MENU_HEADLIGHT : 0;
+    for (const l of this.headLights) l.intensity = lights ? STAGE.roadLight : 0;
     // 레이스에서 남은 효과를 걷는다: 공중에 멈춘 연기·물보라는 흘려보내고, 바람 줄무늬·슬립스트림 터널은 끈다.
     this.fx.settle(dt);
     this.air.update(dt, cam, 0);
