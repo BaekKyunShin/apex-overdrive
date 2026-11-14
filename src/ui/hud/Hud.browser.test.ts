@@ -256,6 +256,14 @@ describe('Hud 순위표', () => {
   });
 });
 
+describe('Hud 계기', () => {
+  it('기본 HUD의 계기는 한 덩어리다: 곁다리 G 미터가 없다', () => {
+    hud.update(state({ gLat: 1.2, gLong: -0.4 }), [], DT);
+    expect(host.querySelector('.hud-g')).toBeNull();
+    expect(q('.hud-cluster').querySelectorAll('.hud-panel')).toHaveLength(1);
+  });
+});
+
 describe('Hud tachometer', () => {
   it('fills the rpm arc from idle to the dial end', () => {
     const fill = (): string | null => q('.hud-tach__fill').getAttribute('stroke-dasharray');

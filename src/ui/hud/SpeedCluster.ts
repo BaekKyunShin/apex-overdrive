@@ -1,4 +1,4 @@
-import { clamp, damp } from '../../core/math';
+import { clamp } from '../../core/math';
 import { AttrSlot, ClassSlot, HiddenSlot, TextSlot, h, n1, svg } from './dom';
 import { formatDriftAngle, gearLabel, speedDigits } from './format';
 import {
@@ -6,7 +6,6 @@ import {
   DIAL_SWEEP_DEG,
   arcPath,
   dialAngle,
-  gMeterDot,
   polarPoint,
   powerFraction,
   powerTicks,
@@ -37,8 +36,6 @@ const NITRO_TO_DEG = 132;
 const LED_COUNT = 10;
 /** 리미터 플래그가 프레임마다 깜박여도 경고가 끊기지 않게 붙잡아 두는 시간(초). */
 const LIMITER_HOLD = 0.2;
-const G_RANGE = 1.5;
-const G_R = 44;
 
 function tickPath(ticks: readonly DialTick[], inner: number): string {
   let d = '';
@@ -52,7 +49,7 @@ function tickPath(ticks: readonly DialTick[], inner: number): string {
 
 /**
  * 오른쪽 아래 계기: 위쪽 240° rpm 띠(레드라인을 넘은 만큼만 빨강) + 아래 틈의 니트로 띠인 원형 계기.
- * 가운데 속도·기어, 위 테두리를 따라 휜 시프트 램프, 옆에 G미터·드리프트 딱지.
+ * 가운데 속도·기어, 위 테두리를 따라 휜 시프트 램프. 계기는 이 원 하나로 읽힌다(곁다리 계기 없음) — 드리프트 딱지만 미끄러질 때 왼쪽에 잠깐 뜬다.
  */
 export class SpeedCluster {
   private readonly speedLead: TextSlot;
@@ -80,15 +77,11 @@ export class SpeedCluster {
   private readonly nitroEmpty: ClassSlot;
   private readonly drift: ClassSlot;
   private readonly driftAngle: TextSlot;
-  private readonly gDot: AttrSlot;
-  private readonly gValue: TextSlot;
   private dialKey = '';
   /** 레드라인 눈금의 다이얼 위치(0~1). 전기차는 레드존이 없어 1. */
   private redFrac = 1;
   private ledLit = 0;
   private limiterHold = 0;
-  private gLat = 0;
-  private gLong = 0;
   private lastGear = 0;
 
   constructor(parent: HTMLElement) {
@@ -151,21 +144,11 @@ export class SpeedCluster {
     this.ledsHidden = new HiddenSlot(leds);
     this.ledsLimiter = new ClassSlot(leds, 'is-limiter');
 
-    // ── 계기 왼쪽: 드리프트 딱지와 G미터(작은 위성 다이얼) ──
+    // ── 계기 왼쪽: 드리프트 딱지(미끄러질 때만) ──
     const drift = h('div', 'hud-drift', disc);
     h('span', 'hud-drift__label', drift, 'DRIFT');
     this.driftAngle = new TextSlot(h('span', 'hud-drift__angle hud-num', drift));
     this.drift = new ClassSlot(drift, 'is-on');
-
-    const g = h('div', 'hud-g hud-panel', disc);
-    const gs = svg('svg', { class: 'hud-g__svg', viewBox: '-50 -50 100 100' }, g);
-    svg('path', { class: 'hud-g__cross', d: `M-${G_R} 0H${G_R}M0 -${G_R}V${G_R}` }, gs);
-    svg('circle', { class: 'hud-g__ring is-inner', r: n1(G_R / G_RANGE) }, gs);
-    svg('circle', { class: 'hud-g__ring', r: G_R }, gs);
-    this.gDot = new AttrSlot(svg('circle', { class: 'hud-g__dot', r: 5.5, transform: 'translate(0 0)' }, gs), 'transform');
-    const gv = h('div', 'hud-g__value', g);
-    this.gValue = new TextSlot(h('span', 'hud-num', gv));
-    h('span', 'hud-k', gv, 'G');
   }
 
   /** 니트로 아크의 화면 사각형(드리프트 점수가 날아갈 곳). */
@@ -267,12 +250,5 @@ export class SpeedCluster {
     const tag = s.drifting && !(s.drift && s.drift.points > 0);
     this.drift.set(tag);
     if (tag) this.driftAngle.set(formatDriftAngle(s.driftAngleDeg));
-
-    // 충돌 순간 같은 튐을 눌러 점이 떨리지 않게 살짝 거른다.
-    this.gLat = damp(this.gLat, s.gLat, 12, dt);
-    this.gLong = damp(this.gLong, s.gLong, 12, dt);
-    const dot = gMeterDot(this.gLat, this.gLong, G_RANGE);
-    this.gDot.set(`translate(${n1(dot.x * G_R)} ${n1(dot.y * G_R)})`);
-    this.gValue.set(Math.hypot(this.gLat, this.gLong).toFixed(1));
   }
 }

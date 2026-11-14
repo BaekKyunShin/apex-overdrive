@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   arcPath,
   dialAngle,
-  gMeterDot,
   polarPoint,
   powerFraction,
   powerTicks,
@@ -173,24 +172,5 @@ describe('powerTicks', () => {
       [1, '100'],
     ]);
     expect(ticks.some((t) => t.red)).toBe(false);
-  });
-});
-
-describe('gMeterDot', () => {
-  it('rests in the centre with no load', () => {
-    expect(gMeterDot(0, 0, 1.5)).toEqual({ x: 0, y: 0 });
-  });
-
-  it('moves the way the driver is pushed', () => {
-    // 오른쪽으로 쏠림 → 오른쪽, 가속 → 뒤(화면 아래), 제동 → 앞(위)
-    expect(gMeterDot(0.75, 0, 1.5)).toEqual({ x: 0.5, y: 0 });
-    expect(gMeterDot(0, 0.75, 1.5)).toEqual({ x: 0, y: 0.5 });
-    expect(gMeterDot(0, -1.5, 1.5)).toEqual({ x: 0, y: -1 });
-  });
-
-  it('stays on the rim beyond the range, keeping the direction', () => {
-    const d = gMeterDot(3, 3, 1.5);
-    expect(d.x).toBeCloseTo(Math.SQRT1_2, 10);
-    expect(d.y).toBeCloseTo(Math.SQRT1_2, 10);
   });
 });
