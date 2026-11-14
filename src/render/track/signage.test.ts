@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { CAP, boardTiles, labelLayout, lockupLayout, squeezeFor, tileU, tileZoom } from './signage';
+import { LOGO_COLORS, LOGO_INK, apexLayout, horizontalLayout } from '../../core/brand/logo';
+import { CAP, HOUSE, HOUSE_MARK, HOUSE_SPONSOR, SPONSORS, boardTiles, labelLayout, logoFit, squeezeFor, tileU, tileZoom } from './signage';
 
 describe('squeezeFor', () => {
   it('판과 칸의 비율이 같으면 누르지 않는다', () => {
@@ -13,74 +14,67 @@ describe('squeezeFor', () => {
   });
 });
 
-describe('lockupLayout', () => {
-  /** "APEX"의 폭 ÷ 글자 크기(Zalando Sans SemiExpanded 700). */
-  const EM = 3.07;
-
-  it('넓은 판: 대문자 높이가 판 높이의 cap 배가 된다', () => {
-    const l = lockupLayout({ w: 2000, h: 100 }, EM, { cap: 0.44 });
-    expect(l.fontSize * CAP).toBeCloseTo(44, 6);
+describe('자사 상표(직접 그린 로고)', () => {
+  it('색은 로고의 어두운 바탕용 값 그대로: 먹색 판 + 밝은 글자 + 빨간 삼각형', () => {
+    expect(HOUSE).toEqual({ ink: LOGO_INK, paper: LOGO_COLORS.dark.fg, redline: LOGO_COLORS.dark.red });
   });
 
-  it('좁은 판: 마크 + 글자 전체 폭이 판 폭의 fill 배를 넘지 않게 글자를 줄인다', () => {
-    const l = lockupLayout({ w: 300, h: 100 }, EM, { cap: 0.44, fill: 0.9 });
-    expect(l.width).toBeCloseTo(270, 6);
-    expect(l.fontSize * CAP).toBeLessThan(44);
+  it('두 가지 형태: "APEX" 낱말(삼각형 포함)과 가로 로고 — 공용 로고 모듈의 좌표 그대로', () => {
+    expect(HOUSE_MARK.apex).toEqual(apexLayout());
+    expect(HOUSE_MARK.horizontal).toEqual(horizontalLayout());
+    expect(HOUSE_MARK.apex.rows[0]!.tri).toBe(true);
+    expect(HOUSE_MARK.horizontal.rows[0]!.tri).toBe(true);
   });
 
-  it('가로 가운데에 놓는다(마크 왼쪽 끝 ~ 글자 오른쪽 끝)', () => {
+  it('자사 후원사 칸은 하나뿐이다', () => {
+    expect(SPONSORS.filter((s) => s.house)).toHaveLength(1);
+    expect(SPONSORS[HOUSE_SPONSOR]!.text).toBe('APEX');
+  });
+});
+
+describe('logoFit', () => {
+  const APEX = { w: 485, h: 100 };
+  const WIDE = { w: 1547, h: 100 };
+
+  it('넓은 판: 글자 높이가 판 높이의 cap 배가 된다', () => {
+    const f = logoFit({ w: 2000, h: 100 }, APEX, { cap: 0.5 });
+    expect(f.height).toBeCloseTo(50, 6);
+    expect(f.scale).toBeCloseTo(0.5, 6);
+    expect(f.width).toBeCloseTo(242.5, 6);
+  });
+
+  it('좁은 판: 로고 폭이 판 폭의 fill 배를 넘지 않게 줄인다(비율은 그대로)', () => {
+    const f = logoFit({ w: 1000, h: 128 }, WIDE, { cap: 0.5, fill: 0.9 });
+    expect(f.width).toBeCloseTo(900, 6);
+    expect(f.height).toBeLessThan(64);
+    expect(f.width / f.height).toBeCloseTo(15.47, 6);
+  });
+
+  it('판 한가운데에 놓는다(로고는 대문자 높이가 곧 전체 높이라 위아래 여백이 같다)', () => {
     const box = { w: 900, h: 120 };
-    const l = lockupLayout(box, EM);
-    const left = l.curve.segments[0].p0.x - l.stroke / 2;
-    const right = l.textX + EM * l.fontSize;
-    expect(right - left).toBeCloseTo(l.width, 6);
-    expect(left).toBeCloseTo(box.w - right, 6);
+    const f = logoFit(box, APEX, { cap: 0.6 });
+    expect(f.x).toBeCloseTo(box.w - (f.x + f.width), 6);
+    expect(f.y).toBeCloseTo(box.h - (f.y + f.height), 6);
   });
 
-  it('마크는 UI의 작은 상표(44 × 26 마크 + 20 글자)와 같은 비율이다', () => {
-    const l = lockupLayout({ w: 2000, h: 200 }, EM);
-    const fs = l.fontSize;
-    const [a, b] = l.curve.segments;
-    const x0 = a.p0.x;
-    // 진입점 → 정점 → 탈출점: (1.5, 5.5) → (33, 8) → (40.5, 24.5), 글자 크기 20 기준.
-    expect((l.apex.x - x0) / fs).toBeCloseTo((33 - 1.5) / 20, 6);
-    expect((l.apex.y - a.p0.y) / fs).toBeCloseTo((8 - 5.5) / 20, 6);
-    expect((b.p3.x - x0) / fs).toBeCloseTo((40.5 - 1.5) / 20, 6);
-    expect((b.p3.y - a.p0.y) / fs).toBeCloseTo((24.5 - 5.5) / 20, 6);
-    // 마크 상자(44) + 간격(12) 뒤에 글자가 시작한다.
-    expect((l.textX - (x0 - (1.5 / 20) * fs)) / fs).toBeCloseTo((44 + 12) / 20, 6);
-    expect(l.stroke / fs).toBeCloseTo(2 / 20, 6);
-    expect(l.dot / fs).toBeCloseTo(3 / 20, 6);
-    // 곡선은 정점에서 이어진다.
-    expect(a.p3).toEqual(l.apex);
-    expect(b.p0).toEqual(l.apex);
-  });
-
-  it('곡선은 대문자 윗선 높이에서 들어와 정점을 지나 기준선 아래로 빠진다', () => {
-    const l = lockupLayout({ w: 2000, h: 200 }, EM);
-    const capTop = l.baseline - CAP * l.fontSize;
-    const [a, b] = l.curve.segments;
-    expect(Math.abs(a.p0.y - capTop)).toBeLessThan(0.05 * l.fontSize);
-    expect(l.apex.y).toBeGreaterThan(capTop);
-    expect(l.apex.y).toBeLessThan(l.baseline);
-    expect(b.p3.y).toBeGreaterThan(l.baseline);
-  });
-
-  it('마크가 글자와 겹치지 않는다', () => {
-    const l = lockupLayout({ w: 600, h: 120 }, EM);
-    const end = l.curve.segments[1].p3.x;
-    expect(Math.max(end + l.stroke / 2, l.apex.x + l.dot)).toBeLessThan(l.textX);
-  });
-
-  it('높이가 빠듯해도 곡선·정점 점이 판 밖으로 나가지 않는다', () => {
-    for (const cap of [0.3, 0.44, 0.6, 0.9]) {
-      const box = { w: 4000, h: 100 };
-      const l = lockupLayout(box, EM, { cap });
-      const [a, b] = l.curve.segments;
-      expect(Math.min(a.p0.y - l.stroke / 2, l.apex.y - l.dot)).toBeGreaterThanOrEqual(0);
-      expect(b.p3.y + l.stroke / 2).toBeLessThanOrEqual(box.h);
-      expect(l.baseline - CAP * l.fontSize).toBeGreaterThanOrEqual(0);
+  it('판 밖으로 나가지 않는다', () => {
+    for (const cap of [0.3, 0.5, 0.8, 1.4]) {
+      for (const logo of [APEX, WIDE]) {
+        const box = { w: 700, h: 100 };
+        const f = logoFit(box, logo, { cap });
+        expect(f.x).toBeGreaterThanOrEqual(0);
+        expect(f.y).toBeGreaterThanOrEqual(0);
+        expect(f.x + f.width).toBeLessThanOrEqual(box.w);
+        expect(f.y + f.height).toBeLessThanOrEqual(box.h);
+      }
     }
+  });
+
+  it('출발 게이트 전광판(18 × 1.75m)의 가로 로고: 옆 여백이 위아래 여백보다 넓다', () => {
+    const f = logoFit({ w: 18, h: 1.75 }, WIDE, { cap: 0.5 });
+    expect(f.height).toBeCloseTo(0.875, 6);
+    expect(f.x).toBeGreaterThan(f.y);
+    expect(f.width / 18).toBeGreaterThan(0.6);
   });
 });
 

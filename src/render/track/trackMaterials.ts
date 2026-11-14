@@ -21,7 +21,7 @@ import { clamp } from '../../core/math';
 import { patchMaterial } from '../core/materialPatch';
 import { ROAD_SSR_UNIFORMS, SSR_RECEIVER_GLSL, ssrAlphaGlsl, ssrRadianceGlsl } from '../core/ssrState';
 import { WET_GLSL, WET_UNIFORMS } from '../weather/wetSurface';
-import { SIGN_FONT, SPONSORS, drawLockup, tileZoom, whenSignFontsReady } from './signage';
+import { SIGN_FONT, SPONSORS, drawHouseLogo, tileZoom, whenSignFontsReady } from './signage';
 import { makeAsphaltTexture } from './textures';
 
 /** 실사 텍스처(public/assets/textures). 그림이 오기 전에도 재질 구성이 같도록 바로 Texture를 만든다. */
@@ -394,7 +394,7 @@ const WALL_BOARD = { pitch: 12, height: 0.95 * 0.78 } as const;
  * 자사 판(0번 칸): 남의 상표처럼 한 장에 맞춰 늘이지 않고, 한 장을 tiles구획으로 나눠 구획마다 상표를 제 비율로 놓는다.
  * aspect = 칸을 그리는 기준 판 비율(가로 ÷ 세로), inset = 구획의 남는 자리를 채우는 칸 가장자리(먹색) 위치.
  */
-const HOUSE_WALL = { tiles: 2, aspect: 4.8, inset: 0.02 } as const;
+const HOUSE_WALL = { tiles: 2, aspect: 4.8, inset: 0.02, cap: 0.56 } as const;
 const HOUSE_WALL_ZOOM = tileZoom(WALL_BOARD.pitch / WALL_BOARD.height, HOUSE_WALL.aspect, HOUSE_WALL.tiles);
 
 let bannerAtlas: Texture | undefined;
@@ -404,7 +404,7 @@ function drawBanners(ctx: CanvasRenderingContext2D): void {
     const x = (i % 2) * 512;
     const y = Math.floor(i / 2) * 128;
     if (sp.house) {
-      drawLockup(ctx, [x, y, 512, 128], sp.text, { aspect: HOUSE_WALL.aspect, cap: 0.5 });
+      drawHouseLogo(ctx, [x, y, 512, 128], 'apex', { aspect: HOUSE_WALL.aspect, cap: HOUSE_WALL.cap });
       return;
     }
     ctx.fillStyle = sp.bg;

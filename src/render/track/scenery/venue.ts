@@ -111,7 +111,7 @@ function signQuad(b: GeoBuilder, x0: number, x1: number, y0: number, y1: number,
     ]);
 }
 
-/** 후원사 판 i: 남의 상표는 판에 맞춰 늘이고, 자사 판은 워드마크 비율을 지키는 조각으로 나눠 붙인다(sponsorTiles). */
+/** 후원사 판 i: 남의 상표는 판에 맞춰 늘이고, 자사 판은 로고 비율을 지키는 조각으로 나눠 붙인다(sponsorTiles). */
 function sponsorBoard(b: GeoBuilder, x0: number, x1: number, y0: number, y1: number, z: number, i: number, facing: 1 | -1): void {
   const [w, h] = [x1 - x0, y1 - y0];
   for (const t of sponsorTiles(i, w / h)) signQuad(b, x0 + w * t.x0, x0 + w * t.x1, y0 + h * t.y0, y0 + h * t.y1, z, t.uv, facing);
