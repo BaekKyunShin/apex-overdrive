@@ -67,7 +67,7 @@ import { DriveAssist } from './driveAssist';
 import { FixedStepper } from './fixedStep';
 import type { LaunchParams } from './launchParams';
 import { rivalLineup, type RivalEntry } from './lineup';
-import { MenuStage, STAGE, Settled, inCameraZone, isStageScreen, openSide, stageCar, stageToWorld, type StageRoom } from './menuStage';
+import { MenuStage, STAGE, Settled, inCameraZone, isStageScreen, openSide, stageCar, stageFocus, stageToWorld, type StageFocus, type StageRoom } from './menuStage';
 import { raceInfo } from './raceInfo';
 import { Rivals } from './Rivals';
 import { ShiftKick } from './shiftKick';
@@ -223,6 +223,8 @@ export class Game {
   private readonly stage = new MenuStage('title');
   /** 그리드에서 카메라가 설 수 있는 쪽(벽까지 더 먼 쪽)과 거리. */
   private stageRoom: StageRoom = { side: 1, reach: STAGE.maxRadius };
+  /** 메뉴 배경 초점(매 프레임 같은 객체를 고쳐 쓴다). */
+  private readonly stageFocus: StageFocus = { start: 10, range: STAGE.focus.range, strength: 0 };
   /** 메뉴 배경을 아직 한 프레임도 그리지 않았다: 이때 정해진 화면은 전환 없이 그 구도에서 시작한다. */
   private stageFresh = true;
   /** 메뉴 배경에서 반사에 비칠 AI 차(카메라 자리에 서 있어 숨긴 차는 뺀다). */
@@ -914,6 +916,8 @@ export class Game {
     // 직전 레이스가 어디서 끝났든(상대가 몇 대였든) 가득 찬 출발 그리드로 되돌린다.
     if (this.session.phase !== 'countdown' || this.rivals.list.length !== MENU_RIVALS) this.startRace(MENU_RIVALS);
     this.setStage(true);
+    // 레이스 설정에서 넘겨 볼 다른 시간대·날씨의 하늘 사진을 미리 받아 둔다(쉬는 프레임마다 조금씩 올린다, menuFrame).
+    if (this.quality.level !== 'low') this.env.prewarmSkies();
   }
 
   /** 차고 미리보기: 고른 차·색으로 바꿔 보여 준다(메뉴 상태 유지, 구도는 그대로). */
@@ -1017,8 +1021,7 @@ export class Game {
       this.paint = setup.paint;
       this.spawnCar(CARS[i]!);
     }
-    this.mode = 'race';
-    this.paused = false;
+    this.leaveMenu();
     this.gridRefresh.cancel();
     this.startRace();
     // 메뉴에서 출발: 출발 전 시네마틱부터.
@@ -1027,10 +1030,18 @@ export class Game {
 
   /** 같은 설정으로 다시 시작(결과 화면·일시정지에서): 시네마틱 없이 바로 카운트다운. */
   restartRace(): void {
-    this.mode = 'race';
-    this.paused = false;
+    this.leaveMenu();
     this.startRace();
     this.beginShow(false);
+  }
+
+  /** 메뉴 배경에서 주행으로: 메뉴 전용 자원(피사계 심도 패스·버퍼, 미리 받아 둔 하늘 사진)을 끄고 내놓는다. */
+  private leaveMenu(): void {
+    this.mode = 'race';
+    this.paused = false;
+    this.pipeline.clearFocus();
+    // 메뉴에서 미리 받아 둔 다른 하늘 사진을 내놓는다(지금 것만 남긴다).
+    this.env.releaseSkies();
   }
 
   get inMenu(): boolean {
@@ -1071,8 +1082,14 @@ export class Game {
     car.y = root.position.y;
     car.z = root.position.z;
     car.yaw = this.vehicle.yaw;
-    const p = stageToWorld(this.stage.update(dt, cam.aspect), this.stage.stageCar, car, this.camPose);
+    const pose = this.stage.update(dt, cam.aspect);
+    const p = stageToWorld(pose, this.stage.stageCar, car, this.camPose);
     this.stageFresh = false;
+    // 얕은 피사계 심도: 차 전체는 또렷하게, 그 뒤 배경(벽·간판·관중)만 부드럽게. 레이스로 넘어가면 끈다(leaveMenu).
+    const focus = stageFocus(pose, this.stage.stageCar, this.stageFocus);
+    this.pipeline.setFocus(focus.start, focus.range, focus.strength);
+    // 미리 디코드해 둔 하늘 사진을 프레임마다 띠 하나씩 올린다(화면 전환·미리보기 적용 중에는 쉰다).
+    this.env.warmSkies(dt, !this.stage.moving && !this.preview.pending);
     cam.position.set(p.position.x, p.position.y, p.position.z);
     cam.lookAt(p.look.x, p.look.y, p.look.z);
     cam.fov = p.fov;

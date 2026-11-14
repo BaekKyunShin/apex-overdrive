@@ -1,6 +1,7 @@
 import { Color, Mesh, type InstancedMesh, type Material } from 'three';
 import type { TrackDef } from '../../../data/tracks/types';
 import type { Track } from '../../../sim/track/track';
+import { HOUSE_SPONSOR, SPONSORS } from '../signage';
 import type { BuildingSpot, CityPlan, Overpass, StandSpot } from './cityPlan';
 import { buildCrowd, type Spectator } from './crowd';
 import { LIGHT_PANEL } from './gantryLights';
@@ -20,6 +21,8 @@ import {
   seatSlots,
   sideStrip,
   standAisles,
+  standBoardSponsor,
+  standBoards,
   standRows,
   toWorld,
   type Frame,
@@ -314,7 +317,7 @@ function buildStand(S: GeoBuilder, D: GeoBuilder, track: Track, st: StandSpot, s
   for (let x = 0.4; x < L; x += 4.8) D.beam([x, Y(STAND.podium + 0.6), pz + 0.12], [x, Y(STAND.podium + 1.12), pz + 0.12], 0.05, 0.05, false);
   // 앞벽 광고판.
   D.paint(P.sign);
-  for (let x = 3, k = 0; x + 10 < L - 2; x += 13, k++) sponsorBoard(D, x, x + 10, Y(0.75), Y(2.15), pz - 0.01, k, -1);
+  standBoards(L).forEach((b, k) => sponsorBoard(D, b.x0, b.x1, Y(0.75), Y(2.15), pz - 0.01, standBoardSponsor(k, (b.x0 + b.x1) / 2 - xStart, SPONSORS.length, HOUSE_SPONSOR), -1));
 
   // 관중: 좌석 앞쪽(등받이에 기대어) 트랙을 본다.
   const yaw = Math.atan2(-f.vx, -f.vz);
