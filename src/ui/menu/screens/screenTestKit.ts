@@ -2,6 +2,7 @@ import { userEvent } from 'vitest/browser';
 import { SaveStore } from '../../../save/store';
 import '../../hud/hud.css';
 import { Menu, type MenuHandlers, type MenuScreen } from '../Menu';
+import type { RaceInfo } from '../types';
 
 /**
  * 화면 모듈 브라우저 시험용 도우미(시험 파일만 가져다 쓴다): 메뉴를 화면에 띄우고, 게임 쪽 동작이 몇 번 불렸는지 센다.
@@ -19,6 +20,8 @@ export interface Mounted {
   menu: Menu;
   save: SaveStore;
   calls: Calls;
+  /** 게임이 알려 주는 진행 중인 레이스 요약(일시정지 화면). 화면을 띄우기 전에 넣는다. 없으면 undefined. */
+  raceInfo: RaceInfo | undefined;
   host: HTMLDivElement;
   root(): HTMLElement;
   screen(): string | undefined;
@@ -48,15 +51,17 @@ export function mount(): Mounted {
     pause: () => {},
     stage: (s) => calls.stage.push(s),
     previewConditions: () => {},
+    raceInfo: () => mounted.raceInfo,
   };
   const save = new SaveStore(null);
   const menu = new Menu(host, save, handlers);
   const root = (): HTMLElement => host.querySelector<HTMLElement>('.mn')!;
   const $$ = <T extends Element = HTMLElement>(selector: string): T[] => [...root().querySelectorAll<T>(selector)];
-  return {
+  const mounted: Mounted = {
     menu,
     save,
     calls,
+    raceInfo: undefined,
     host,
     root,
     screen: () => root().dataset.screen,
@@ -70,6 +75,7 @@ export function mount(): Mounted {
       host.remove();
     },
   };
+  return mounted;
 }
 
 export const press = (keys: string): Promise<void> => userEvent.keyboard(keys);
