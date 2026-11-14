@@ -61,7 +61,7 @@ interface Row {
 
 /**
  * 설정: 왼쪽 단 — 가림막 위 맨 글자 + 헤어라인(차고·레이스 설정과 같은 그릇). 위는 항목 줄(이름 · 값), 아래는 포커스한 값의
- * 설명이 늘 같은 자리에 나온다. 덩어리는 조작 안내 줄 바로 위에 붙는다.
+ * 설명이 늘 같은 자리에 나온다(이름표 한 줄 → 설명 문장 → 표). 덩어리는 조작 안내 줄 바로 위에 붙는다.
  * 값은 ←→로 바로 바뀌고 저장된다. 화면을 다시 그리지 않고 설명 칸의 글자만 바꾼다.
  */
 export const settings: ScreenRender = (ctx, root) => {
@@ -74,8 +74,10 @@ export const settings: ScreenRender = (ctx, root) => {
   sheet.dataset.plateHost = '';
   const list = h('div', 'mn-set__list', sheet);
   const detail = h('div', 'mn-set__detail k-enter', sheet);
+  // 머리는 이름표 한 줄("그래픽 품질 · 높음"): 포커스한 값은 바로 위 흰 판에 이미 크게 있으므로 되풀이하지 않고, 설명 문장부터 읽힌다.
   const head = h('div', 'mn-set__dhead', detail);
   const headLabel = h('span', 'k-label', head);
+  h('span', 'mn-set__dsep', head, ' · ').setAttribute('aria-hidden', 'true');
   const headValue = h('strong', 'mn-set__dvalue', head);
   const views = h('div', 'mn-set__views', detail);
 

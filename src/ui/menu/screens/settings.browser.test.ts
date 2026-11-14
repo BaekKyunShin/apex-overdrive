@@ -1,5 +1,6 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { page, userEvent } from 'vitest/browser';
+import '../../styles/fonts';
 import { mount, press, type Mounted } from './screenTestKit';
 
 let m: Mounted;
@@ -35,6 +36,28 @@ describe('설정 — 항목 줄', () => {
   });
 });
 
+describe('설정 — 좁은 화면', () => {
+  const initialViewport = { width: window.innerWidth, height: window.innerHeight };
+  afterAll(() => page.viewport(initialViewport.width, initialViewport.height));
+
+  it('1280×720에서도 항목 이름이 한 줄이다("그래픽 품질"이 두 줄로 꺾이지 않는다)', async () => {
+    await page.viewport(1280, 720);
+    await document.fonts.ready;
+    m.menu.show('settings');
+    const names = m.$$('.mn-set__name');
+    expect(names).toHaveLength(3);
+    const heights = names.map((n) => Math.round(n.getBoundingClientRect().height));
+    expect(new Set(heights).size).toBe(1);
+    expect(heights[0]!).toBeLessThan(parseFloat(getComputedStyle(names[0]!).fontSize) * 2);
+    // 이름이 첫 값의 글자를 덮지 않는다.
+    const nameText = document.createRange();
+    nameText.selectNodeContents(names[0]!);
+    const valueText = document.createRange();
+    valueText.selectNodeContents(m.$('.mn-set__row .k-seg__opt')!);
+    expect(nameText.getBoundingClientRect().right).toBeLessThan(valueText.getBoundingClientRect().left);
+  });
+});
+
 describe('설정 — 포커스한 값의 설명', () => {
   it('처음에는 첫 줄의 지금 값을 설명한다', () => {
     m.menu.show('settings');
@@ -48,6 +71,24 @@ describe('설정 — 포커스한 값의 설명', () => {
     expect(m.$('.mn-set__dhead .mn-set__dnote')).toBeNull();
     expect(lineNames()).toEqual(['해상도', '계단 제거', '그림자', '장식 밀도']);
     expect(m.texts('.mn-set__row.is-active .mn-set__name')).toEqual(['그래픽 품질']);
+  });
+
+  it('설명 칸 머리는 이름표 한 줄("그래픽 품질 · 높음")이다 — 포커스한 값을 큰 글자로 되풀이하지 않고 설명 문장부터 읽힌다', async () => {
+    m.menu.show('settings');
+    const dhead = m.$('.mn-set__dhead')!;
+    expect(dhead.textContent).toBe('그래픽 품질 · 높음');
+    const label = m.$('.mn-set__dhead .k-label')!;
+    const value = m.$('.mn-set__dvalue')!;
+    // 한 줄, 같은 크기: 값이 이름표보다 크지 않다.
+    expect(getComputedStyle(value).fontSize).toBe(getComputedStyle(label).fontSize);
+    expect(dhead.getBoundingClientRect().height).toBeLessThan(parseFloat(getComputedStyle(label).fontSize) * 2);
+    expect(value.getBoundingClientRect().left).toBeGreaterThan(label.getBoundingClientRect().right);
+    // 칸에서 가장 큰 글자는 설명 문장이다.
+    const summary = view().querySelector<HTMLElement>('.mn-set__summary')!;
+    expect(parseFloat(getComputedStyle(summary).fontSize)).toBeGreaterThan(parseFloat(getComputedStyle(value).fontSize));
+    await press('{ArrowDown}');
+    await press('{ArrowRight}');
+    expect(dhead.textContent).toBe('주행 보조 · 드리프트만');
   });
 
   it('↑↓로 줄을 옮기면 그 항목의 설명으로 바뀐다 — 화면은 다시 그리지 않는다', async () => {

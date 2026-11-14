@@ -588,7 +588,7 @@ describe('레이스 설정', () => {
     menu.show('setup');
     await press('{ArrowUp}');
     expect(focusedText()).toBe('7대');
-    expect(root().querySelector('.mn-bar')?.textContent).toContain('Enter출발 버튼으로');
+    expect(root().querySelector('.mn-bar')?.textContent).toContain('Enter출발 준비');
     await press('{Enter}');
     expect(focusedText()).toBe('출발');
     await press('{ArrowUp}');
@@ -606,6 +606,56 @@ describe('레이스 설정', () => {
     expect(clicks).toBe(1);
     await press(' ');
     expect(clicks).toBe(2);
+  });
+
+  it('뿌리에 지금 장면 조건(data-tod · data-weather)을 적어 둔다: 뜰 때는 마지막으로 고른 값, 레이스 설정에서 바꾸면 따라 바뀐다', async () => {
+    const { menu, save } = make();
+    save.update((d) => {
+      d.last.timeOfDay = 'night';
+      d.last.weather = 'rain';
+    });
+    menu.show('main');
+    expect([root().dataset.tod, root().dataset.weather]).toEqual(['night', 'rain']);
+    menu.show('setup');
+    expect([root().dataset.tod, root().dataset.weather]).toEqual(['night', 'rain']);
+    await userEvent.click(button('낮'));
+    expect([root().dataset.tod, root().dataset.weather]).toEqual(['day', 'rain']);
+    await userEvent.click(button('눈'));
+    expect([root().dataset.tod, root().dataset.weather]).toEqual(['day', 'snow']);
+    // 키보드로 값을 바꿔도 같다(날씨 줄: 눈 ← 안개).
+    await press('{ArrowLeft}');
+    expect([root().dataset.tod, root().dataset.weather]).toEqual(['day', 'fog']);
+    // 다른 화면으로 가도 남는다(같은 장면이다).
+    await press('{Escape}');
+    expect([root().dataset.tod, root().dataset.weather]).toEqual(['day', 'fog']);
+  });
+
+  it('가림막 세기(--scrim-k)는 장면 조건을 따른다: 낮 눈·안개가 기준(1), 노을·밤 맑음은 그보다 옅다', () => {
+    const { menu, save } = make();
+    const k = (tod: TimeOfDay, weather: Weather): number => {
+      save.update((d) => {
+        d.last.timeOfDay = tod;
+        d.last.weather = weather;
+      });
+      // 세기는 부드럽게 바뀐다: 끝난 값을 본다.
+      for (const a of root().getAnimations()) a.finish();
+      return Number(getComputedStyle(root()).getPropertyValue('--scrim-k'));
+    };
+    menu.show('setup');
+    expect(k('day', 'snow')).toBe(1);
+    expect(k('day', 'fog')).toBe(1);
+    const sunset = k('sunset', 'clear');
+    const night = k('night', 'clear');
+    expect(sunset).toBeLessThan(1);
+    expect(night).toBeLessThanOrEqual(sunset);
+    // 너무 옅어지지 않는다: 어느 조건에서도 본문 밑을 받친다.
+    for (const tod of ['day', 'sunset', 'night'] as const) {
+      for (const weather of ['clear', 'rain', 'fog', 'snow'] as const) {
+        const v = k(tod, weather);
+        expect(v, `${tod} ${weather}`).toBeGreaterThanOrEqual(0.7);
+        expect(v, `${tod} ${weather}`).toBeLessThanOrEqual(1);
+      }
+    }
   });
 
   it('시간대·날씨를 고르면 previewConditions로 배경에 바로 알린다', async () => {
@@ -652,13 +702,13 @@ describe('차고', () => {
     expect(screen()).toBe('garage');
   });
 
-  it('둘러보는 차에는 지금 타는 차와의 차이(부호 숫자 + 단위)가 스탯에 붙는다', async () => {
+  it('둘러보는 차에는 지금 타는 차와의 차이(부호 숫자)가 스탯에 붙는다', async () => {
     const { menu } = make();
     menu.show('garage');
     expect(root().querySelector('.k-stat__d')?.textContent).toBe('');
     await press('{ArrowLeft}');
     const deltas = [...root().querySelectorAll('.k-stat__d')].map((d) => d.textContent ?? '');
-    expect(deltas.some((d) => /^[+−][\d.]+ \S+$/.test(d))).toBe(true);
+    expect(deltas.some((d) => /^[+−][\d.]+$/.test(d))).toBe(true);
     for (const d of deltas) expect(d).not.toMatch(/[▲▼]/);
   });
 

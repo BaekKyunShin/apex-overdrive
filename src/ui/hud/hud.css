@@ -900,17 +900,26 @@
   color: var(--mute);
 }
 
+/*
+ * 표의 열: 순위 │ 드라이버 │ 차 │ 기록 │ 최고 랩. 드라이버 칸의 폭은 가장 긴 이름에 맞고(auto), 줄은 표의 열을 그대로
+ * 물려받아(subgrid) 차 이름이 모든 줄에서 같은 자리에 선다 — 내 줄(흰 판)도 같다.
+ * 머리줄은 드라이버·차를 한 칸("드라이버 · 차")으로 쓰는 네 칸이고, 양끝 칸 폭과 틈이 같아 표와 맞는다.
+ * 줄의 좌우 여백(흰 판의 안쪽 여백)은 물려받은 양끝 칸에서 빠지므로, 표의 양끝 칸에 그만큼 더해 둔다.
+ */
 .hud-results__cols,
-.hud-results__row {
+.hud-results__table {
+  --col-pos: calc(44 * var(--u));
+  --col-time: calc(150 * var(--u));
+  --col-best: calc(140 * var(--u));
+  --row-pad: calc(12 * var(--u));
   display: grid;
-  grid-template-columns: calc(44 * var(--u)) minmax(0, 1fr) calc(150 * var(--u)) calc(140 * var(--u));
-  gap: calc(12 * var(--u));
-  align-items: center;
-  padding: 0 calc(12 * var(--u));
+  column-gap: calc(12 * var(--u));
 }
 
 .hud-results__cols {
-  padding-bottom: calc(10 * var(--u));
+  grid-template-columns: var(--col-pos) minmax(0, 1fr) var(--col-time) var(--col-best);
+  align-items: center;
+  padding: 0 var(--row-pad) calc(10 * var(--u));
   margin-bottom: calc(6 * var(--u));
   border-bottom: 1px solid var(--hair);
   font-size: var(--fs-12);
@@ -922,8 +931,17 @@
   text-align: right;
 }
 
+.hud-results__table {
+  grid-template-columns: calc(var(--col-pos) + var(--row-pad)) auto minmax(0, 1fr) var(--col-time) calc(var(--col-best) + var(--row-pad));
+}
+
 .hud-results__row {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
+  align-items: center;
   height: max(30px, calc(42 * var(--u)));
+  padding: 0 var(--row-pad);
   border-radius: var(--r-plate);
   font-size: max(14px, calc(19 * var(--u)));
   animation: hud-row-in 0.45s calc(0.18s + var(--i, 0) * 0.05s) cubic-bezier(0.16, 0.84, 0.3, 1) both;
@@ -941,18 +959,20 @@
   color: var(--mute);
 }
 
+/* 이름 쪽은 드라이버·차 두 칸에 걸친다. 드라이버 정보가 없는 표에서는 차 이름이 이 폭을 다 쓴다. */
 .hud-results__name {
+  grid-column: 2 / 4;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
-/* 상대 줄(드라이버 정보가 있을 때): 팀 색 띠 + 드라이버 이름 + 작은 차 이름. 띠는 순위와 이름 사이 틈에 놓여 이름 줄이 내 줄과 맞는다. */
+/* 드라이버 정보가 있는 표: 팀 색 띠 + 드라이버 이름 │ 작은 차 이름. 띠는 순위와 이름 사이 틈에 놓여 칸을 차지하지 않는다. */
 .hud-results__name.is-driver {
   position: relative;
-  display: flex;
+  display: grid;
+  grid-template-columns: subgrid;
   align-items: baseline;
-  gap: calc(12 * var(--u));
   overflow: visible;
 }
 
@@ -966,10 +986,6 @@
   translate: 0 -50%;
 }
 
-.hud-results__driver {
-  flex: none;
-}
-
 .hud-results__car {
   min-width: 0;
   overflow: hidden;
@@ -977,6 +993,19 @@
   font-size: var(--fs-14);
   font-weight: 500;
   color: var(--mute);
+}
+
+/* subgrid가 없는 브라우저: 드라이버 칸 폭을 고정해 같은 자리를 지킨다. */
+@supports not (grid-template-columns: subgrid) {
+  .hud-results__row {
+    grid-template-columns: var(--col-pos) calc(150 * var(--u)) minmax(0, 1fr) var(--col-time) var(--col-best);
+    column-gap: calc(12 * var(--u));
+  }
+
+  .hud-results__name.is-driver {
+    grid-template-columns: calc(150 * var(--u)) minmax(0, 1fr);
+    column-gap: calc(12 * var(--u));
+  }
 }
 
 .hud-results__time,
@@ -993,7 +1022,7 @@
   color: var(--best);
 }
 
-/* 내 줄은 흰 판(보라는 흰 바탕에서도 읽히게 짙게) */
+/* 내 줄은 흰 판(보라는 흰 바탕에서도 읽히게 짙게). 열 구조는 다른 줄과 같다: 드라이버 칸 "나" + 차 칸. */
 .hud-results__row.is-player {
   background: var(--paper);
   font-weight: 700;
@@ -1001,8 +1030,14 @@
 }
 
 .hud-results__row.is-player .hud-results__pos,
+.hud-results__row.is-player .hud-results__car,
 .hud-results__row.is-player .hud-results__best {
   color: rgba(var(--ink-rgb), 0.74);
+}
+
+/* 내 줄의 띠: 팀 색 대신 흰 판 위에서 보이는 먹색(다른 줄과 같은 자리·같은 크기). */
+.hud-results__row.is-player .hud-results__team {
+  background: var(--ink);
 }
 
 .hud-results__row.is-player .hud-results__best.is-fastest {

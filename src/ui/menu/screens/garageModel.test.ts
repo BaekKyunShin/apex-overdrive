@@ -7,7 +7,7 @@ import {
   carStatus,
   clampStripOffset,
   decide,
-  enterLabel,
+  enterLabels,
   fitName,
   isBrowsing,
   jumpClass,
@@ -71,22 +71,22 @@ describe('carStatus — 화면과 조작 안내 줄에 찍는 말', () => {
   });
 });
 
-describe('enterLabel — Enter가 지금 하는 일(조작 안내 줄과 화면의 Enter 안내)', () => {
+describe('enterLabels — Enter 안내 두 곳(이름 아래 버튼 · 조작 안내 줄)', () => {
   const owned = carStatus({ owned: P911, viewing: P911 }, CARS);
   const browsing = carStatus({ owned: P911, viewing: CHIRON }, CARS);
 
-  it('포커스가 보고 있는 차(또는 고른 색)에 있으면 그 차의 주 행동', () => {
-    expect(enterLabel(owned, null)).toBe('레이스 설정');
-    expect(enterLabel(browsing, null)).toBe('이 차로 바꾸기');
+  it('포커스가 보고 있는 차(또는 고른 색)에 있으면 두 곳 모두 그 차의 주 행동', () => {
+    expect(enterLabels(owned, null)).toEqual({ button: '레이스 설정', bar: '레이스 설정' });
+    expect(enterLabels(browsing, null)).toEqual({ button: '이 차로 바꾸기', bar: '이 차로 바꾸기' });
   });
 
-  it('마우스로 다른 차에 올려 두기만 했으면 Enter는 먼저 그 차를 본다', () => {
-    expect(enterLabel(owned, 'car')).toBe('이 차 보기');
-    expect(enterLabel(browsing, 'car')).toBe('이 차 보기');
+  it('마우스로 다른 차에 올려 두기만 했으면 조작 안내 줄만 "이 차 보기"다 — 버튼은 위에 적힌 차의 행동 그대로', () => {
+    expect(enterLabels(owned, 'car')).toEqual({ button: '레이스 설정', bar: '이 차 보기' });
+    expect(enterLabels(browsing, 'car')).toEqual({ button: '이 차로 바꾸기', bar: '이 차 보기' });
   });
 
-  it('고르지 않은 색에 올려 두었으면 Enter는 그 색을 고른다', () => {
-    expect(enterLabel(owned, 'paint')).toBe('이 색 고르기');
+  it('고르지 않은 색에 올려 두었으면 조작 안내 줄은 그 색을 고른다고 적는다', () => {
+    expect(enterLabels(owned, 'paint')).toEqual({ button: '레이스 설정', bar: '이 색 고르기' });
   });
 });
 

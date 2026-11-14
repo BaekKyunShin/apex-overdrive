@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { gapLabel, rowLabel, rowStripe } from './Standings';
+import { stripeColor } from './teamColor';
 
 describe('순위표 줄 이름', () => {
   it('상대 줄은 약칭이 있으면 차 이름 대신 약칭을 쓴다', () => {
@@ -21,6 +22,12 @@ describe('순위표 팀 색 띠', () => {
     expect(rowStripe({ color: '#ff8000', isPlayer: false })).toBe('#ff8000');
     expect(rowStripe({ color: '#ff8000', isPlayer: true })).toBe('');
     expect(rowStripe({ isPlayer: false })).toBe('');
+  });
+
+  it('어두운 팀 색(남색·보라)은 흑연 판 위에서 보이도록 밝기 바닥까지 올린다', () => {
+    expect(rowStripe({ color: '#0b3d91', isPlayer: false })).toBe(stripeColor('#0b3d91'));
+    expect(rowStripe({ color: '#0b3d91', isPlayer: false })).not.toBe('#0b3d91');
+    expect(rowStripe({ color: '#5b2a86', isPlayer: false })).toBe(stripeColor('#5b2a86'));
   });
 });
 

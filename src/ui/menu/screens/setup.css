@@ -153,9 +153,13 @@
   gap: max(5px, var(--s-8));
   white-space: nowrap;
 }
+/*
+ * 본문 단의 오른쪽 끝(가림막이 풀리기 시작하는 자리)에 놓이는 작은 회색 이름표: 조명 받은 피트·눈 덮인 노면 위에서
+ * 보조 글자색(0.72)으로는 4.5:1에 못 미쳐(캡처 픽셀 실측 3.3~4.4) 한 단계 밝힌다. 아래 최고 랩 이름표도 같다.
+ */
 .mn-setup__aside-k {
   font-size: var(--fs-14);
-  color: var(--mute);
+  color: rgba(var(--paper-rgb), 0.86);
 }
 .mn-setup__aside-v {
   font-size: var(--fs-20);
@@ -284,7 +288,7 @@
   max-width: 100%;
   overflow: hidden;
   font-size: var(--fs-12);
-  color: var(--mute);
+  color: rgba(var(--paper-rgb), 0.86);
   white-space: nowrap;
   text-overflow: ellipsis;
 }

@@ -91,6 +91,8 @@ export class Menu {
     this.bar = new PromptBar(this.root, 'mn-bar');
     this.focus = new FocusScope(this.root);
     this.ctx = this.makeContext();
+    // 레이스 설정에서 시간대·날씨를 바꾸면(저장 데이터가 바뀐다) 뿌리의 장면 조건도 따라 고친다.
+    save.subscribe(() => this.markConditions());
     window.addEventListener('keydown', (e) => this.onKey(e));
     // Space를 뗄 때 브라우저가 버튼을 한 번 더 누르지 않게 한다(선택은 누를 때 직접 처리한다).
     this.root.addEventListener('keyup', (e) => {
@@ -123,6 +125,16 @@ export class Menu {
     this.root.hidden = true;
   }
 
+  /**
+   * 뒤에 깔린 장면의 조건(시간대·날씨)을 뿌리에 적어 둔다 — 메뉴 배경은 마지막으로 고른 조건으로 떠 있다.
+   * 가림막 세기가 이것을 따른다(menu.css: 낮 눈·안개는 짙게, 노을·밤은 옅게).
+   */
+  private markConditions(): void {
+    const last = this.save.data.last;
+    this.root.dataset.tod = last.timeOfDay;
+    this.root.dataset.weather = last.weather;
+  }
+
   /** 화면을 그린다. mark = 돌아온 화면에서 포커스를 둘 자리(떠날 때 적어 둔 것). */
   private open(screen: MenuScreen, mark: FocusMark | null = null): void {
     if (HOME.has(screen)) this.history.clear();
@@ -130,6 +142,7 @@ export class Menu {
     this.screen = screen;
     this.root.hidden = false;
     this.root.dataset.screen = screen;
+    this.markConditions();
     this.on.stage(screen);
     const view = h('section', `mn-screen mn-screen--${screen}`);
     this.root.insertBefore(view, this.bar.el);

@@ -197,7 +197,7 @@ export function trackOutline(track: Pick<TrackDef, 'layout' | 'startS'>, width: 
 export interface StatDelta {
   /** 기준 차보다 좋아졌는가. 방향은 부호가 말하고, 좋음·나쁨은 색과 굵기로 보여 준다(화살표를 쓰지 않는다). */
   better: boolean;
-  /** 부호 붙은 수치 차이("+15", "−0.6"). 단위는 줄의 unit. */
+  /** 부호 붙은 수치 차이("+15", "−0.6"). 단위는 줄의 unit — 수치 칸에만 찍고 차이에는 붙이지 않는다. */
   text: string;
 }
 

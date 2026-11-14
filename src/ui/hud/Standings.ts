@@ -1,4 +1,5 @@
 import { AttrSlot, ClassSlot, HiddenSlot, TextSlot, h } from './dom';
+import { stripeColor } from './teamColor';
 
 export type SectorColor = 'purple' | 'green' | 'yellow' | null;
 
@@ -21,9 +22,12 @@ export function rowLabel(r: Pick<StandingRow, 'name' | 'tag' | 'isPlayer'>): { t
   return !r.isPlayer && r.tag ? { text: r.tag, tagged: true } : { text: r.name, tagged: false };
 }
 
-/** 줄 앞 팀 색 띠의 색(없으면 빈 문자열). 내 줄은 흰 판이 표시라 띠를 두지 않는다. */
+/**
+ * 줄 앞 팀 색 띠의 색(없으면 빈 문자열). 내 줄은 흰 판이 표시라 띠를 두지 않는다.
+ * 남색·보라처럼 어두운 팀 색은 흑연 판 위에서 보이도록 같은 색상으로 밝힌다(`teamColor.ts`).
+ */
 export function rowStripe(r: Pick<StandingRow, 'color' | 'isPlayer'>): string {
-  return r.isPlayer ? '' : (r.color ?? '');
+  return r.isPlayer || !r.color ? '' : stripeColor(r.color);
 }
 
 /** 격차 칸: 선두는 "선두", 그 밖에는 선두와의 차(+초, 소수 한 자리). 모르면 비운다. */
