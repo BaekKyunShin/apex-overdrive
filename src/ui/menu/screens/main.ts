@@ -11,6 +11,7 @@ import { trackHeadData } from './setupModel';
 
 /**
  * 메인: 상자 없는 큰 글자 목록(왼쪽 정렬선) + 오른쪽 아래 "다음 레이스" 요약. 가운데·오른쪽 위는 비운다.
+ * 조작 안내 줄의 C는 크레딧(에셋 출처와 라이선스).
  */
 export const main: ScreenRender = (ctx, root) => {
   // 작은 상표(왼쪽 위): 가로 로고.
@@ -49,8 +50,16 @@ export const main: ScreenRender = (ctx, root) => {
   h('span', 'k-label', best, '최고 랩');
   h('span', `mn-next__lap k-num${next.bestLap ? '' : ' is-empty'}`, best, next.bestLap ?? '아직 없음');
 
+  // 크레딧(에셋 출처)은 큰 목록에 넣지 않고 조작 안내 줄의 한 칸으로 둔다: 메인 목록은 넷이고 일시정지 화면이 그 자리에 맞춰져 있다.
+  const toCredits = (): void => ctx.go('credits');
+
   return {
-    prompts: [MOVE_V, SELECT, backPrompt(ctx, '타이틀')],
+    prompts: [MOVE_V, SELECT, backPrompt(ctx, '타이틀'), { keys: ['C'], label: '크레딧', action: toCredits }],
     focus: list.items[0],
+    onKey(e) {
+      if (e.code !== 'KeyC') return false;
+      if (!e.repeat) toCredits();
+      return true;
+    },
   };
 };

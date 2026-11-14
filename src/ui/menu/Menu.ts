@@ -11,6 +11,7 @@ import { stagger } from '../kit/parts';
 import { PromptBar } from '../kit/promptBar';
 import { ScreenHistory } from './history';
 import { PAINTS } from './model';
+import { credits } from './screens/credits';
 import { garage } from './screens/garage';
 import { main } from './screens/main';
 import { pause } from './screens/pause';
@@ -24,19 +25,19 @@ import type { MenuContext, MenuHandlers, MenuScreen, ScreenHandle, ScreenRender 
 export { PAINTS } from './model';
 export type { MenuContext, MenuHandlers, MenuScreen, ScreenHandle, ScreenRender } from './types';
 
-const SCREENS: Readonly<Record<MenuScreen, ScreenRender>> = { title, main, garage, setup, records, settings, pause, results };
+const SCREENS: Readonly<Record<MenuScreen, ScreenRender>> = { title, main, garage, setup, records, settings, credits, pause, results };
 
 /**
  * 이력이 비었을 때 뒤로(Esc/Backspace) 가는 곳: 그 화면의 윗단계. 평소에는 온 화면(이력)으로 돌아간다.
  * 일시정지는 레이스로 돌아가고, 타이틀·결과는 뒤가 없다.
  */
-const PARENT: Readonly<Partial<Record<MenuScreen, MenuScreen>>> = { main: 'title', garage: 'main', setup: 'main', records: 'main', settings: 'main' };
+const PARENT: Readonly<Partial<Record<MenuScreen, MenuScreen>>> = { main: 'title', garage: 'main', setup: 'main', records: 'main', settings: 'main', credits: 'main' };
 
 /** 이 화면에 닿으면 이력을 비운다(메뉴의 출발점). */
 const HOME: ReadonlySet<MenuScreen> = new Set<MenuScreen>(['title', 'main']);
 
 /**
- * 메뉴(타이틀 → 메인 → 차고 → 레이스 설정 → 출발), 기록·설정, 일시정지, 결과 뒤 행동.
+ * 메뉴(타이틀 → 메인 → 차고 → 레이스 설정 → 출발), 기록·설정·크레딧, 일시정지, 결과 뒤 행동.
  * 3D 장면은 뒤에서 계속 그려지고 메뉴는 그 위에 겹친 DOM이다. 장면이 주인공이라 화면 가장자리(왼쪽·아래)만 쓴다.
  *
  * 이 클래스는 화면 전환·키 입력 분배·조작 안내 줄·진입 연출만 맡는다. 화면 내용은 `screens/<이름>.ts`.

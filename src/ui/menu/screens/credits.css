@@ -1,0 +1,113 @@
+/*
+ * 크레딧: 왼쪽 단의 읽는 목록 — 머리말 + 종류별 에셋 출처(제목 · 제작자 · 라이선스).
+ * 그릇은 기록·설정과 같다: 가림막 위 맨 글자 + 헤어라인(먹색 상자를 쓰지 않는다).
+ * 본문은 제목 아래부터 조작 안내 줄 위까지 차지하고, 머리말은 서 있고 목록만 스크롤된다.
+ */
+.mn-credits {
+  gap: 0;
+}
+
+.mn-credits__note {
+  flex: none;
+  margin: 0;
+  padding-bottom: var(--s-16);
+  /* 머리말과 목록을 가르는 선: 목록이 아니라 머리말에 둔다(목록 끝을 흐리게 지워도 선은 또렷하다). */
+  border-bottom: 1px solid var(--hair);
+  font-size: var(--fs-14);
+  line-height: 1.6;
+  text-wrap: pretty;
+  color: var(--mute);
+}
+
+/*
+ * 방향키·휠로 스크롤한다. 막대는 감춘다 — 조작 안내 줄이 알려 준다.
+ * 위아래로 더 있는 쪽 끝만 흐리게 지운다(is-less = 위에 더 있다, is-more = 아래에 더 있다).
+ */
+.mn-credits__list {
+  --fade-top: 0px;
+  --fade-bottom: 0px;
+  flex: 1 1 auto;
+  min-height: 0;
+  scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 var(--fade-top), #000 calc(100% - var(--fade-bottom)), transparent);
+  mask-image: linear-gradient(to bottom, transparent, #000 var(--fade-top), #000 calc(100% - var(--fade-bottom)), transparent);
+}
+.mn-credits__list.is-less {
+  --fade-top: calc(40 * var(--u));
+}
+.mn-credits__list.is-more {
+  --fade-bottom: calc(64 * var(--u));
+}
+
+/* ── 종류 묶음: 이름 + 개수 → 줄들 ─────────────────────────────────── */
+.mn-credits__sec {
+  padding-top: var(--s-24);
+}
+.mn-credits__sec + .mn-credits__sec {
+  margin-top: var(--s-8);
+}
+.mn-credits__group {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s-8);
+  margin: 0 0 var(--s-12);
+  font-size: var(--fs-16);
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--paper);
+}
+.mn-credits__count {
+  font-size: var(--fs-14);
+  font-weight: 500;
+  color: var(--mute);
+}
+.mn-credits__rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* ── 한 줄: 제목(원본 링크) + 제작자 | 라이선스(오른쪽 끝) ──────────── */
+.mn-credit {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s-16);
+  padding: var(--s-12) 0;
+  border-top: 1px solid var(--hair);
+}
+.mn-credit__main {
+  display: grid;
+  gap: var(--s-4);
+  min-width: 0;
+}
+.mn-credit__title {
+  font-size: var(--fs-14);
+  font-weight: 500;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  color: var(--paper);
+  text-decoration: none;
+}
+a.mn-credit__title:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.22em;
+  text-decoration-thickness: 1px;
+}
+.mn-credit__by {
+  font-size: var(--fs-12);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  color: var(--mute);
+}
+.mn-credit__license {
+  flex: none;
+  font-size: var(--fs-12);
+  white-space: nowrap;
+  color: var(--mute);
+}
+
+.mn-credits__error {
+  margin: var(--s-24) 0 0;
+  line-height: 1.6;
+}

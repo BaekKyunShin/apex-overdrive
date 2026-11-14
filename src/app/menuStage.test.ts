@@ -47,7 +47,7 @@ function inside(inner: ScreenRect, outer: ScreenRect, eps = EPS): boolean {
 }
 
 /** 글만 읽는 화면: 왼쪽 단 뒤가 조용해야 한다(노면뿐). */
-const QUIET = ['records', 'settings'] as const;
+const QUIET = ['records', 'settings', 'credits'] as const;
 
 /**
  * 차 상자 가운데 기준 점 (앞 ahead, 왼쪽 left, 노면 위 up)의 화면 위치(왼쪽 위 0,0)와 카메라 축 거리.
@@ -735,7 +735,7 @@ describe('메뉴 배경 좌표·보조', () => {
 
   it('구도가 있는 화면만 가려낸다(일시정지·결과는 레이스 장면 위라 해당 없음)', () => {
     for (const s of STAGE_SCREENS) expect(isStageScreen(s)).toBe(true);
-    expect(STAGE_SCREENS).toHaveLength(6);
+    expect(STAGE_SCREENS).toHaveLength(7);
     expect(isStageScreen('pause')).toBe(false);
     expect(isStageScreen('results')).toBe(false);
   });

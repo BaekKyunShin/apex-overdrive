@@ -4,7 +4,7 @@ import type { CarSpec } from '../../sim/vehicle/types';
 import type { FocusScope } from '../kit/focus';
 import type { Prompt } from '../kit/promptBar';
 
-export type MenuScreen = 'title' | 'main' | 'garage' | 'setup' | 'records' | 'settings' | 'pause' | 'results';
+export type MenuScreen = 'title' | 'main' | 'garage' | 'setup' | 'records' | 'settings' | 'credits' | 'pause' | 'results';
 
 /** 메뉴가 게임(App)에 시키는 일. */
 export interface MenuHandlers {

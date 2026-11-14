@@ -9,9 +9,9 @@ import type { CamPose, CarPose } from '../render/camera/cinematic';
  * - 화면이 바뀌면 차를 중심으로 호를 그리며 새 구도로 옮겨 가고, 머무는 동안은 몇 도 범위를 아주 느리게 오간다.
  * - 움직임 줄이기(prefers-reduced-motion)에서는 전환도 숨쉬기도 없이 화면마다 멈춘 구도로 바로 바뀐다(MenuStage.setReducedMotion).
  */
-export type StageScreen = 'title' | 'main' | 'garage' | 'setup' | 'records' | 'settings';
+export type StageScreen = 'title' | 'main' | 'garage' | 'setup' | 'records' | 'settings' | 'credits';
 
-export const STAGE_SCREENS: readonly StageScreen[] = ['title', 'main', 'garage', 'setup', 'records', 'settings'];
+export const STAGE_SCREENS: readonly StageScreen[] = ['title', 'main', 'garage', 'setup', 'records', 'settings', 'credits'];
 
 /** 구도가 있는 화면인지(일시정지·결과는 레이스 장면 위라 메뉴 카메라와 무관). */
 export function isStageScreen(screen: string): screen is StageScreen {
@@ -130,6 +130,8 @@ export const MENU_SHOTS: Record<StageScreen, StageShot> = {
   records: { azimuth: 40, height: 7.5, fov: 36, frame: { x0: 0.54, y0: 0.16, x1: 0.95, y1: 0.64 }, sway: 2, period: 30, dolly: 0.04, blur: 1 },
   // 옆 3/4을 조금 낮은 데서 내려다본다: 값 칸 뒤는 노면뿐. 더 뒤로 돌면 같은 줄 앞차가 화면 왼쪽 끝에 걸린다.
   settings: { azimuth: 70, height: 6.5, fov: 36, frame: { x0: 0.53, y0: 0.18, x1: 0.96, y1: 0.6 }, sway: 2, period: 36, dolly: 0.04, blur: 1 },
+  // 기록과 같은 숏(메인에서만 오가므로 겹쳐도 된다): 긴 목록 뒤는 노면뿐.
+  credits: { azimuth: 40, height: 7.5, fov: 36, frame: { x0: 0.54, y0: 0.16, x1: 0.95, y1: 0.64 }, sway: 2, period: 30, dolly: 0.04, blur: 1 },
 };
 
 /** 카메라가 설 수 있는 쪽(1 = 차 왼쪽, −1 = 오른쪽)과 그쪽으로 나갈 수 있는 거리(m). */
