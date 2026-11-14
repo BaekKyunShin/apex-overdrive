@@ -146,6 +146,33 @@ export function occupiedSeats(slots: readonly SeatSlot[], length: number, xStart
   });
 }
 
+/** 관중석 앞벽 광고판(m): 첫 판이 시작하는 x, 판 간격·폭, 마지막 판 뒤에 남기는 끝 여유. */
+export const STAND_BOARD = { first: 3, pitch: 13, width: 10, endGap: 2 } as const;
+
+/** 관중석 앞벽 광고판 자리(길이 방향 x0~x1). */
+export function standBoards(length: number): { x0: number; x1: number }[] {
+  const out: { x0: number; x1: number }[] = [];
+  for (let x: number = STAND_BOARD.first; x + STAND_BOARD.width < length - STAND_BOARD.endGap; x += STAND_BOARD.pitch) out.push({ x0: x, x1: x + STAND_BOARD.width });
+  return out;
+}
+
+/**
+ * 메뉴 배경이 되는 구간(출발선 기준 m, 진행 방향이 +): 메뉴 차는 출발 그리드(출발선 뒤 6~62m)에 서고,
+ * 카메라는 그 옆 관중석 앞벽을 배경으로 쓴다(옆에서 보는 숏은 앞뒤 40m쯤, 뒤에서 보는 숏은 출발선 너머까지 담는다).
+ */
+export const MENU_BACKDROP = { from: -110, to: 30 } as const;
+
+/**
+ * 관중석 앞벽 판 k의 후원사 칸. fromStart = 판 가운데의 출발선 기준 위치(m), count = 후원사 수, house = 자사 칸.
+ * 차례대로 돌리되 메뉴 배경 구간에서는 자사 판을 쓰지 않는다: 메뉴 글자·로고 바로 뒤에서 같은 워드마크가 한 줄로 이어 읽힌다.
+ * 그 자리에는 반 바퀴 건너 후원사를 놓는다(양옆 판과 겹치지 않는다).
+ */
+export function standBoardSponsor(k: number, fromStart: number, count: number, house: number): number {
+  const i = ((k % count) + count) % count;
+  if (i !== house || fromStart <= MENU_BACKDROP.from || fromStart >= MENU_BACKDROP.to) return i;
+  return (i + Math.floor(count / 2)) % count;
+}
+
 /** 고가 상판 좌표계: x = 시작점에서 길이 방향, z = 가로(오른손계), y = 절대 높이. */
 export interface DeckFrame extends Frame {
   length: number;

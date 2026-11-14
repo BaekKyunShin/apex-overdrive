@@ -1,12 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { CITY_CIRCUIT, CITY_OVERPASS } from '../../../data/tracks/city';
 import { buildTrack } from '../../../sim/track/track';
+import { gridSlots } from '../../../sim/race/session';
+import { SPONSORS } from '../signage';
 import { planCity } from './cityPlan';
 import { TrackField } from './placement';
 import {
   DECK,
   GANTRY,
+  MENU_BACKDROP,
   STAND,
+  STAND_BOARD,
   deckFrame,
   deckLamps,
   gantryFrame,
@@ -18,6 +22,8 @@ import {
   seatSlots,
   sideStrip,
   standAisles,
+  standBoardSponsor,
+  standBoards,
   standDepth,
   standRows,
   toWorld,
@@ -137,6 +143,66 @@ describe('관중 자리(occupiedSeats)', () => {
     const near = (xs: typeof slots) => xs.filter((s) => Math.abs(s.x - xStart) < 25).length;
     const far = (xs: typeof slots) => xs.filter((s) => s.x < 25).length;
     expect(near(taken) / near(slots)).toBeGreaterThan(far(taken) / far(slots) + 0.1);
+  });
+});
+
+describe('관중석 앞벽 광고판', () => {
+  const st = plan.grandstands[0]!;
+  const f = sideStrip(track, st.index0, st.index1, st.side);
+  const boards = standBoards(f.length);
+  const HOUSE = SPONSORS.findIndex((s) => s.house);
+  const i0 = Math.round(CITY_CIRCUIT.startS / track.spacing) % track.count;
+  /** 출발선의 관중석 길이 방향 위치. */
+  const xStart = (track.px[i0]! - f.ox) * f.ux + (track.pz[i0]! - f.oz) * f.uz;
+  const sponsorOf = (k: number): number => standBoardSponsor(k, (boards[k]!.x0 + boards[k]!.x1) / 2 - xStart, SPONSORS.length, HOUSE);
+
+  it('판은 같은 간격으로 놓이고 서로 겹치지 않으며 양 끝 벽 안쪽에 든다', () => {
+    expect(boards.length).toBeGreaterThan(10);
+    boards.forEach((b, k) => {
+      expect(b.x1 - b.x0).toBeCloseTo(STAND_BOARD.width, 6);
+      expect(b.x0).toBeCloseTo(STAND_BOARD.first + k * STAND_BOARD.pitch, 6);
+      expect(b.x0).toBeGreaterThan(STAND.endMargin);
+      expect(b.x1).toBeLessThan(f.length - STAND.endMargin);
+      if (k > 0) expect(b.x0).toBeGreaterThan(boards[k - 1]!.x1);
+    });
+  });
+
+  it('후원사는 차례대로 돈다: 메뉴 배경 구간 밖에서는 자사 판도 제 차례에 나온다', () => {
+    for (let k = 0; k < 24; k++) {
+      expect(standBoardSponsor(k, MENU_BACKDROP.from - 1, SPONSORS.length, HOUSE)).toBe(k % SPONSORS.length);
+      expect(standBoardSponsor(k, MENU_BACKDROP.to + 1, SPONSORS.length, HOUSE)).toBe(k % SPONSORS.length);
+    }
+  });
+
+  it('메뉴 배경 구간에서는 자사 판을 쓰지 않는다: 양옆 판과 다른 남의 상표로 바꾼다(메뉴 글자 뒤에서 같은 워드마크가 겹쳐 읽힌다)', () => {
+    for (let k = 0; k < 24; k++)
+      for (const d of [MENU_BACKDROP.from + 1, -38, 0, MENU_BACKDROP.to - 1]) {
+        const i = standBoardSponsor(k, d, SPONSORS.length, HOUSE);
+        expect(i, `${k} ${d}`).not.toBe(HOUSE);
+        expect(SPONSORS[i]!.house, `${k} ${d}`).toBeFalsy();
+        // 자사 차례가 아니면 그대로, 자사 차례면 양옆 판과 다른 상표.
+        if (k % SPONSORS.length !== HOUSE) expect(i).toBe(k % SPONSORS.length);
+        else for (const n of [k - 1, k + 1]) expect(i, `${k} ${d}`).not.toBe(((n % SPONSORS.length) + SPONSORS.length) % SPONSORS.length);
+      }
+  });
+
+  it('메뉴 배경 구간은 출발 그리드 여덟 칸과 그 앞뒤(옆에서 보는 숏의 화면 폭)를 덮는다', () => {
+    const slots = gridSlots(8, CITY_CIRCUIT.startS, track.length).map((g) => g.s - CITY_CIRCUIT.startS);
+    expect(MENU_BACKDROP.from).toBeLessThan(Math.min(...slots) - 40);
+    expect(MENU_BACKDROP.to).toBeGreaterThan(Math.max(...slots) + 20);
+  });
+
+  it('도심 서킷: 메뉴 차가 서는 그리드 칸(출발선 뒤 38m) 옆 판은 자사 판이 아니고, 관중석의 다른 곳에는 자사 판이 남는다', () => {
+    const mine = gridSlots(8, CITY_CIRCUIT.startS, track.length)[4]!.s - CITY_CIRCUIT.startS;
+    expect(mine).toBeCloseTo(-38, 6);
+    const near = boards.map((b, k) => ({ k, d: (b.x0 + b.x1) / 2 - xStart })).filter((b) => Math.abs(b.d - mine) < 45);
+    expect(near.length).toBeGreaterThanOrEqual(6);
+    for (const b of near) expect(sponsorOf(b.k), `판 ${b.k}`).not.toBe(HOUSE);
+    // 원래 차례로는 이 구간에 자사 판이 하나 있었다.
+    expect(near.some((b) => b.k % SPONSORS.length === HOUSE)).toBe(true);
+    expect(boards.some((_, k) => sponsorOf(k) === HOUSE)).toBe(true);
+    // 이웃한 두 판이 같은 상표인 곳은 없다.
+    for (let k = 1; k < boards.length; k++) expect(sponsorOf(k), `판 ${k}`).not.toBe(sponsorOf(k - 1));
   });
 });
 

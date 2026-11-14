@@ -42,6 +42,9 @@ export const SPONSORS: readonly Sponsor[] = [
   { text: 'SKYWAY', bg: '#ffffff', fg: '#1d4ed8' },
 ];
 
+/** 자사 판의 칸 번호. */
+export const HOUSE_SPONSOR = SPONSORS.findIndex((s) => s.house);
+
 export interface Box {
   w: number;
   h: number;
