@@ -16,15 +16,16 @@ APEX OVERDRIVE — Three.js(WebGL) 기반 브라우저 3D 레이싱 게임. 순�
 | `npm run test:e2e` | Playwright. 직접 `vite build && vite preview`(4173)를 띄운다. 크로미움 전체 + WebKit은 `@smoke`만 |
 | `npm run typecheck` / `npm run build` | 타입 검사 / 타입 검사 + 빌드 |
 
-개발용 페이지(배포 빌드엔 안 들어감): `lab/{car,city,crowd,facade,hud,props,track,trees}.html` — dev 서버에서 `/lab/car.html` 식으로 연다.
+개발용 페이지(배포 빌드엔 안 들어감): `lab/{car,city,crowd,facade,hud,props,thumbs,track,trees}.html` — dev 서버에서 `/lab/car.html` 식으로 연다.
 
 ## URL 파라미터 (`src/app/launchParams.ts`)
 
-레이스 파라미터(`car`·`tod`·`weather`·`laps`·`ai`·`track`·`timescale`·`devmodel`, 또는 `autostart`·`autopilot`)가 하나라도 있으면 메뉴를 건너뛰고 바로 달린다(`skipsMenu`, `src/app/App.ts`).
+레이스 파라미터(`car`·`paint`·`tod`·`weather`·`laps`·`ai`·`track`·`timescale`·`devmodel`, 또는 `autostart`·`autopilot`)가 하나라도 있으면 메뉴를 건너뛰고 바로 달린다(`skipsMenu`, `src/app/App.ts`).
 
 | 키 | 값 | 내용 |
 |---|---|---|
 | `car` | 차 id(`src/data/cars.ts`, 예 `porsche-911-gt3-rs`) | 플레이어 차 |
+| `paint` | 여섯 자리 16진수(예 `2366c4`) | 플레이어 차 색 |
 | `track` | `city`(기본) · `proving`(시험 트랙) | `src/data/tracks/index.ts` |
 | `tod` / `weather` | `day`·`sunset`·`night` / `clear`·`rain`·`fog`·`snow` | 시간대·날씨 |
 | `laps` / `ai` | 1~10 / 0~7 | 랩 수 / AI 상대 수 |
@@ -46,25 +47,30 @@ APEX OVERDRIVE — Three.js(WebGL) 기반 브라우저 3D 레이싱 게임. 순�
 
 주행: W/↑ 가속 · S/↓ 브레이크·후진 · A D/← → 조향 · Space 핸드브레이크 · Shift(또는 N) 니트로 · Q/E 수동 변속 · C 카메라 · R 트랙 복귀 · Esc/P 일시정지 (`src/input/keyboard.ts`, `KeyboardEvent.code` 기준이라 한글 자판에서도 동작). B(`lookBack`, 뒤 보기)는 키만 정해져 있고 아직 연결되지 않았다.
 
-레이스 중 개발 키: `[` `]` 차 변경 · T 주행 보조 · 1 낮 2 노을 3 밤 · 4 맑음 5 비 6 안개 7 눈 · H 조작 안내 · F3 디버그 오버레이 · F4 튜닝 패널(lil-gui, dev 모드만).
+메뉴: ↑↓←→/WASD 포커스 이동 · Enter/Space 선택 · Esc/Backspace 뒤로(온 화면으로) · Tab 다음 칸 · 차고 Q/E 등급. 창이 포커스를 잃으면 레이스는 자동 일시정지(자동 주행 제외).
+
+레이스 중: H 조작 안내 · F3 디버그 오버레이. 개발 키(`[` `]` 차 변경 · T 주행 보조 · 1 낮 2 노을 3 밤 · 4 맑음 5 비 6 안개 7 눈 · F4 튜닝 패널)는 **dev 서버에서만, 카운트다운·경주 중에만** 듣는다(메뉴·일시정지·시네마틱·결과에서는 무시, 배포 빌드에는 없음). T로 넘긴 보조 단계는 그 레이스 동안만이고, 다음 레이스는 설정 메뉴 값으로 돌아간다.
 
 ## 구조
 
 ```
-src/app      App(저장소→Game→Menu) · Game(주행 장면·게임 루프) · Rivals(AI 차) · speedFeel(속도감 세기) · launchParams · fixedStep(120Hz)
+src/app      App(저장소→Game→Menu) · Game(주행 장면·게임 루프) · Rivals(AI 차) · lineup(상대 드라이버 배정) · menuStage(메뉴 화면별 카메라 구도)
+             settingsLink(설정 → 게임) · pageGuard(자동 일시정지·떠나기 확인) · speedFeel(속도감 세기) · launchParams · fixedStep(120Hz)
 src/sim      순수 시뮬레이션 — vehicle(물리·타이어·파워트레인·스탯 보정) · track(곡선·위치 조회·노면) · collision
              race(progress 체크포인트·섹터·역주행 · standings · session · slipstream · drift) · ai(racingLine 곡률 최소화 · driver)
 src/render   core(pipeline·후처리·motionBlur·speedEffect·quality) · env(사진 하늘·PMREM 반사맵) · car(실사 모델 로더 modelCar/carModels + 파라메트릭 차체)
              track(도로·지형, scenery/: city·cityPlan·venue·propsPlan/streetProps·trees·massing/rooftops/storefront·buildingMaterial) · fx · weather · camera(chase)
 src/audio    AudioEngine · engineSynth(코드 합성 엔진음) · passBy(스치는 휙 소리) · driftVoice(타이어 비명)
-src/ui       hud(속도계·랩·순위·미니맵·드리프트 계기·배너) · menu(타이틀·메인·차고·레이스 설정·기록·설정·일시정지·결과)
+src/ui       kit(디자인 토큰 tokens.css · 부품 kit.css/parts.ts · 방향키 포커스 focus.ts · 조작 안내 줄) · hud(타이밍 타워·속도계·미니맵·드리프트 계기·배너·결과표·시네마틱 자막)
+             menu(Menu.ts 화면 전환·이력 · model.ts 뷰모델 · screens/ 화면별 모듈: 타이틀·메인·차고·레이스 설정·기록·설정·일시정지·결과)
 src/save     localStorage 저장(키 `apex-overdrive:save`, 손상 시 `:backup-<시각>`으로 옮기고 기본값)
-src/data     차 12종 스펙 · 트랙 · 시간대·날씨 · 에셋 메타 JSON(스크립트가 생성)
+src/data     차 12종 스펙 · 트랙 · 시간대·날씨 · 가상 드라이버 명단(drivers) · 차 썸네일 경로(carThumbs) · 에셋 메타 JSON(스크립트가 생성)
 ```
 
 - `src/sim`은 렌더링과 분리된 순수 TS(120Hz 고정 스텝 + 렌더 보간, 시드 RNG로 결정론). 렌더러·오디오는 시뮬레이션 상태를 **읽기만** 한다. 날씨 그립 배수만 시뮬레이션으로 넘긴다.
 - AI 차는 플레이어와 같은 `Vehicle` 물리를 쓰고 입력(조향·가속·제동·니트로)만 만든다.
-- 차 화면: 파라메트릭 차체를 먼저 띄우고 실사 GLB가 도착하면 바꿔 끼운다(`upgradeCarView`). AI 차는 가벼운 버전(`lite`)을 쓴다.
+- 차 화면: 파라메트릭 차체를 먼저 띄우고 실사 GLB가 도착하면 바꿔 끼운다. 메뉴(차고) 미리보기에서는 지금 차를 보여 주다가 새 실사 모델이 준비되면 바꾼다. AI 차는 가벼운 버전(`lite`)을 쓴다.
+- UI 디자인 규칙("Pit Wall": 글꼴 세 벌 Wanted Sans·Zalando Sans SemiExpanded·Barlow Semi Condensed, 흰 포커스 판, 가림막·세그먼트·숫자 단위·언어 규칙)은 [`docs/plans/2026-11-12-ui-redesign-design.md`](docs/plans/2026-11-12-ui-redesign-design.md) 3절·8절. 새 화면·부품은 `src/ui/kit`의 토큰과 부품만 쓴다(기울임·skew·평행사변형 금지). 트랙 간판·노면 글자(캔버스 텍스처)는 Saira를 쓴다.
 
 ## 규칙
 
@@ -83,6 +89,7 @@ src/data     차 12종 스펙 · 트랙 · 시간대·날씨 · 에셋 메타 JS
 - 원본 캐시 `.assets-cache/`(gitignore) → 게임용 결과 `public/assets/**`(커밋) + 메타 `src/data/*Meta.json`. 출처 목록 `public/assets/credits.json`.
 - 출처: Poly Haven API(HDRI 하늘·텍스처·모델, CC0) · ambientCG(CC0) · Sketchfab API(차 12종).
 - 차: `cars.mjs`(Sketchfab에서 받아 구조 요약) → `optimize-car.mjs`(삼각형·텍스처 축소, meshopt 압축) → `public/assets/cars/<id>.glb`. 재질 이름 규칙·바퀴 찾기는 `src/render/car/carModels.ts`.
+- 차 썸네일: `car-thumbs.mjs`가 게임과 같은 로더로 12종 옆모습(960×320, 투명 배경, 같은 축척·접지선)을 굽는다 → `public/assets/cars/thumbs/<id>.webp` + `src/data/carThumbsMeta.json`. 차 모델·재질 규칙을 바꾸면 다시 굽는다. 확인은 `/lab/thumbs.html`.
 - 가로수: `trees.mjs`가 헤드리스 크로미움에서 임포스터(시점별 색·노멀 아틀라스)를 굽는다(`treeBake.browser.js`).
 - 관중: `crowd.mjs`가 Sketchfab 인물 스캔 8종(CC BY)을 자세 6가지 × 5방향 임포스터로 굽는다(`crowdBake.browser.js`, 토큰 필요). 확인은 `/lab/crowd.html`.
 - `dev-model.mjs`의 모델은 라이선스 확인 불가 → `public/dev-assets/`(gitignore)에만, 배포 금지.
@@ -98,4 +105,5 @@ src/data     차 12종 스펙 · 트랙 · 시간대·날씨 · 에셋 메타 JS
 - 헤드리스 크로미움 기본은 SwiftShader(CPU, 1fps 미만). 맥에서는 `--use-angle=metal --enable-gpu --ignore-gpu-blocklist`(`playwright.config.ts`).
 - E2E는 `reuseExistingServer: true` — 4173에 이미 떠 있는 preview가 있으면 그걸 쓴다(낡은 빌드로 시험할 수 있음).
 - 사용자 전역 dcg 훅이 `rm -rf`·`git checkout --`를 막는다. 우회하지 말고 다른 방법을 쓴다.
-- 서브에이전트 워크트리는 `.claude/worktrees/`(gitignore). 각자 커밋하지 않는 `vite.agent.config.ts`(`mergeConfig(base, { cacheDir: '.vite-agent-cache' })`)로 캐시를 나눈다. 메인 체크아웃은 병합 전용으로 두고 작업은 워크트리에서 한다.
+- 서브에이전트 워크트리는 `.claude/worktrees/`(gitignore). 각자 커밋하지 않는 `vite.agent.config.ts`(`mergeConfig(base, { cacheDir: '.vite-agent-cache', server: { fs: { allow: ['<저장소 루트>'] } } })`)로 캐시를 나눈다. `fs.allow`가 없으면 심볼릭 링크된 `node_modules`의 글꼴 파일이 403으로 막혀 화면이 시스템 글꼴로 찍힌다. 메인 체크아웃은 병합 전용으로 두고 작업은 워크트리에서 한다.
+- 차 모델의 고정 부품(캘리퍼 등)을 따로 떼면 재질별 합치기에서 빠져 그리기 횟수가 폭증한다(911 한 대 1000회) → `modelCar.browser.test.ts`의 차별 그리기 횟수 상한이 지킨다.
