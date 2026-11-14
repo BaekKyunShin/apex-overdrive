@@ -61,6 +61,10 @@
     ),
     linear-gradient(0deg, rgba(var(--ink-rgb), 0.8) 0%, rgba(var(--ink-rgb), 0.48) 11%, rgba(var(--ink-rgb), 0.14) 22%, rgba(var(--ink-rgb), 0) 30%);
 }
+/* 메인: 같은 가림막이되 내용(목록 + 힌트 한 줄)이 좁으므로 그 폭까지만 받치고 더 길게 푼다. */
+.mn[data-screen='main'] {
+  --scrim-a: min(26vw, calc(var(--safe-x) + 400 * var(--u)));
+}
 /* 타이틀: 로고가 있는 왼쪽 아래 모서리만. */
 .mn[data-screen='title']::before {
   background:
