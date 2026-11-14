@@ -1,15 +1,19 @@
 import '../src/ui/styles/fonts';
 import '../src/ui/styles/global.css';
+import '../src/ui/kit/kit.css';
 import { DEG, TAU, clamp, wrapAngle } from '../src/core/math';
 import { DriftScore } from '../src/sim/race/drift';
 import { SKILL_LABEL, SkillChain, type SkillKind } from '../src/sim/race/skillChain';
 import { CinemaOverlay } from '../src/ui/hud/Cinema';
 import { ControlsHint } from '../src/ui/hud/ControlsHint';
 import { Hud, type HudState, type MinimapMarker, type NotifyKind, type ResultRow, type SectorColor, type StandingRow } from '../src/ui/hud/Hud';
+import { PromptBar } from '../src/ui/kit/promptBar';
 
 // HUD 확인용: 가짜 경기(속도·기어·랩·순위)를 돌려 HUD·결과표·시네마틱 자막을 움직인다.
 // 주소 옵션: ?t=초(그 시점까지 빨리 감기) &pause(멈춤) &ev(전기차) &track=proving(실제 트랙) &juice(니어미스·추월·체인 자동 시연)
 //            &bg=snow(밝은 눈 장면 — 흰 바탕 위 가독성) &show=results|podium|title|finish|lights|hint(그 화면으로 바로 연다)
+//            &notag(드라이버 약칭·팀 색 없이 차 이름만 — 게임이 값을 안 줄 때의 순위표·결과표)
+//            &bars=0.55(레터박스 두께를 그 값으로 — 결승 연출 뒤 결과표가 뜬 상태 확인: show=results&bars=0.55)
 // 키: Space 멈춤, 1 정보 알림, 2 신기록, 3 경고, 4 드리프트 중 벽 충돌, E 전기차 전환
 //     5 니어미스, 6 추월, 7 슬립스트림 추월, 8 체인 끊김(충돌), 9 슬립스트림 켜기/끄기
 //     0 결과표(4위 → 우승 → 끔), L 출발 신호등, T 타이틀 카드, F 결승 자막, H 조작 안내
@@ -278,24 +282,60 @@ class FakeRace {
   /** 순위표 줄: 진행 거리 순, 선두와의 차는 지금 속도로 어림한 시간. */
   standings(): StandingRow[] {
     const me = this.progress();
-    const cars = [{ id: 'player', name: PLAYER_CAR, dist: me }, ...this.rivals.map((r, i) => ({ id: `r${i}`, name: RIVAL_CARS[i]!, dist: r.dist }))];
+    const cars: { id: string; name: string; dist: number; who?: Rider }[] = [
+      { id: 'player', name: PLAYER.car, dist: me },
+      ...this.rivals.map((r, i) => ({ id: `r${i}`, name: RIDERS[i]!.car, dist: r.dist, who: RIDERS[i]! })),
+    ];
     cars.sort((a, b) => b.dist - a.dist);
     const lead = cars[0]!.dist;
     const pace = Math.max(20, this.v);
-    return cars.map((c, i) => ({ id: c.id, position: i + 1, name: c.name, gapMs: ((lead - c.dist) / pace) * 1000, isPlayer: c.id === 'player' }));
+    return cars.map((c, i) => ({
+      id: c.id,
+      position: i + 1,
+      name: c.name,
+      ...(c.who && TAGGED ? { tag: c.who.tag, color: c.who.color } : {}),
+      gapMs: ((lead - c.dist) / pace) * 1000,
+      isPlayer: c.id === 'player',
+    }));
   }
 }
 
-const PLAYER_CAR = '911 GT3 RS';
-const RIVAL_CARS = ['Taycan Turbo GT', 'R8 V10 performance', 'GT-R NISMO', 'AMG GT Black Series', 'Huracán STO', '296 GTB', '765LT'];
+interface Rider {
+  brand: string;
+  car: string;
+  driver: string;
+  tag: string;
+  color: string;
+}
 
-/** 결과표 견본(4위 완주 / 우승). */
+/** ?notag: 드라이버 약칭·팀 색을 넘기지 않는다(게임이 아직 값을 채우지 않을 때의 화면). */
+const TAGGED = !params.has('notag');
+const PLAYER = { brand: 'Porsche', car: '911 GT3 RS' };
+/** 가짜 상대 7명: 게임처럼 같은 차종이 여러 대(약칭·팀 색이 없으면 구별이 안 되는 경우). */
+const RIDERS: Rider[] = [
+  { brand: 'Porsche', car: 'Taycan Turbo GT', driver: 'Kai Velasco', tag: 'VEL', color: '#ff8a1f' },
+  { brand: 'Audi', car: 'R8 V10 performance', driver: 'Mira Novak', tag: 'NOV', color: '#19c8b9' },
+  { brand: 'Nissan', car: 'GT-R NISMO', driver: 'Ren Okabe', tag: 'OKA', color: '#e8344c' },
+  { brand: 'Porsche', car: 'Taycan Turbo GT', driver: 'Jonas Hale', tag: 'HAL', color: '#3d7dff' },
+  { brand: 'Nissan', car: 'GT-R NISMO', driver: 'Sofia Brandt', tag: 'BRA', color: '#f2e24a' },
+  { brand: 'Audi', car: 'R8 V10 performance', driver: 'Theo Lindqvist', tag: 'LIN', color: '#c7ccd4' },
+  { brand: 'Nissan', car: 'GT-R NISMO', driver: 'Aya Sato', tag: 'SAT', color: '#f08bd0' },
+];
+
+/** 결과표 견본(4위 완주 / 우승): 8대, 마지막은 미완주. */
 function sampleResults(win: boolean): ResultRow[] {
-  const names = ['Porsche Taycan Turbo GT', 'Audi R8 V10 performance', 'Nissan GT-R NISMO', 'Porsche 911 GT3 RS', 'Mercedes-AMG GT Black Series', 'Lamborghini Huracán STO'];
-  if (win) names.unshift(names.splice(3, 1)[0]!);
-  const times = [262463, 265662, 266195, 266729, 329001, undefined];
-  const bests = [82447, 85619, 86068, 86708, 88120, undefined];
-  return names.map((name, i) => ({ position: i + 1, name, timeMs: times[i], bestLapMs: bests[i], isPlayer: name === 'Porsche 911 GT3 RS' }));
+  const times = [262463, 265662, 266195, 266729, 268030, 271884, 329001, undefined];
+  const bests = [82447, 85619, 86068, 86708, 86990, 87412, 88120, undefined];
+  const order: (Rider | null)[] = [...RIDERS];
+  order.splice(win ? 0 : 3, 0, null);
+  return order.map((who, i) => ({
+    position: i + 1,
+    name: who ? `${who.brand} ${who.car}` : `${PLAYER.brand} ${PLAYER.car}`,
+    ...(who && TAGGED ? { driver: who.driver, tag: who.tag, color: who.color } : {}),
+    timeMs: times[i],
+    bestLapMs: bests[i],
+    isPlayer: who === null,
+  }));
 }
 
 // ── 배경: 해 질 녘 도로를 대충 그린 가짜 게임 화면(유리 패널 흐림·대비 확인용) ──
@@ -434,13 +474,24 @@ async function main(): Promise<void> {
     skill(slipstream ? 'slipstreamPass' : 'overtake', slipstream ? 1500 : 800);
     hud.overtake(slipstream ? 'Taycan Turbo GT' : 'GT-R NISMO', slipstream);
   };
-  // 결과표: 4위 → 우승 → 끔
+  // 결과 화면의 조작 안내 줄(게임에서는 메뉴가 그린다): 같은 자리에 견본을 놓아 레터박스·결과표와 겹치지 않는지 본다.
+  const prompts = new PromptBar(uiRoot);
+  prompts.el.style.cssText = 'position:absolute;left:var(--safe-x);bottom:var(--safe-y);z-index:20;color:var(--paper);font-weight:600;font-size:var(--fs-16);display:none';
+  prompts.set([
+    { keys: ['R'], label: '다시 시작' },
+    { keys: ['M'], label: '메뉴로' },
+  ]);
+  // 결과표: 4위 → 우승 → 끔. 게임처럼 결승 자막만 걷고 레터박스 두께는 그대로 둔다(결과표가 떠 있는 동안 띠를 걷는 것은 CSS).
   let resultStep = 0;
   const results = (step: number): void => {
     resultStep = step % 3;
     hud.setCinema(resultStep > 0);
+    prompts.el.style.display = resultStep === 0 ? 'none' : '';
     if (resultStep === 0) hud.hideResults();
-    else hud.showResults(sampleResults(resultStep === 2), 'RACE RESULT', { position: resultStep === 2 ? 1 : 4, total: 6, subtitle: '네오 시티 서킷 · 3랩 · 노을 · 맑음' });
+    else {
+      cinema.hideFinish();
+      hud.showResults(sampleResults(resultStep === 2), undefined, { position: resultStep === 2 ? 1 : 4, total: 8, subtitle: '네오 시티 서킷 · 3랩 · 노을 · 맑음' });
+    }
   };
   // 출발 신호등: 1초에 하나씩 5개가 켜졌다 꺼지며 GO
   let lightsT = -1;
@@ -455,10 +506,12 @@ async function main(): Promise<void> {
   const finish = (on: boolean): void => {
     finishOn = on;
     hud.setCinema(on);
-    cinema.update({ letterbox: on ? 0.6 : 0, title: 0, fade: 0, skippable: false });
+    cinema.update({ letterbox: on ? 0.55 : 0, title: 0, fade: 0, skippable: false });
     if (on) cinema.showFinish(1, 8, '4:22.463', '1:22.447');
     else cinema.hideFinish();
   };
+  const bars = Number(params.get('bars') ?? 0);
+  if (bars > 0) cinema.update({ letterbox: bars, title: 0, fade: 0, skippable: false });
   switch (params.get('show')) {
     case 'results':
       results(1);
@@ -526,7 +579,7 @@ async function main(): Promise<void> {
       hud.setStart(Math.min(5, Math.floor(lightsT) + 1), counting, real);
       if (lightsT > 7) lightsT = -1;
     }
-    // 멈춘 동안에도 HUD 보간(G미터 등)은 마저 진행되게 한 프레임 시간을 넘긴다.
+    // 멈춘 동안에도 HUD 보간(리미터 붙잡기 등)은 마저 진행되게 한 프레임 시간을 넘긴다.
     if (dt > 0) {
       drift.update(dt, race.driftAngle * DEG, race.v, lab.wallHit);
       lab.wallHit = false;
