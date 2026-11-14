@@ -188,7 +188,7 @@
 
 /* 섹터(S1~S3)와 순위표 */
 .hud-stand {
-  padding: calc(12 * var(--u)) calc(12 * var(--u)) calc(10 * var(--u));
+  padding: calc(10 * var(--u)) calc(12 * var(--u)) calc(10 * var(--u));
 }
 
 .hud-stand__sectors {
@@ -198,38 +198,44 @@
   margin: 0 calc(8 * var(--u));
 }
 
+/*
+ * 섹터 칸: 지나기 전에는 판도 글자도 없이 헤어라인 세 칸만(빈 상자가 자리채움처럼 보이지 않게),
+ * 섹터를 지나면 색 판 + 검은 글자로 채운다. 칸 높이는 같아 채워져도 아래 줄이 움직이지 않는다.
+ * 줄은 칸 가운데 높이에 둔다: 세 칸이 모두 비면(출발 전) 내 랩(위)과 전체 순위(아래)를 가르는 구분선이 되고 위아래 여백이 같다.
+ */
 .hud-stand__sector {
   height: max(17px, calc(22 * var(--u)));
-  border-radius: calc(3 * var(--u));
-  background: rgba(var(--paper-rgb), 0.08);
+  background: linear-gradient(var(--faint), var(--faint)) center / 100% 1px no-repeat;
   font-family: var(--font-num);
   font-size: var(--fs-12);
   font-weight: 600;
   line-height: max(17px, calc(22 * var(--u)));
   text-align: center;
-  color: var(--mute);
+  color: transparent;
+  transition:
+    background-color 0.2s,
+    color 0.2s;
+}
+
+.hud-stand__sector:is(.is-purple, .is-green, .is-yellow) {
+  border-radius: calc(3 * var(--u));
+  color: var(--ink);
 }
 
 .hud-stand__sector.is-purple {
   background: var(--best);
-  color: var(--ink);
 }
 
 .hud-stand__sector.is-green {
   background: var(--gain);
-  color: var(--ink);
 }
 
 .hud-stand__sector.is-yellow {
   background: var(--caution);
-  color: var(--ink);
 }
 
 .hud-stand__list {
-  margin-top: calc(12 * var(--u));
-  padding-top: calc(8 * var(--u));
-  /* 판 양 끝까지 닿는 구분선: 위는 내 랩, 아래는 전체 순위 */
-  box-shadow: 0 -1px 0 var(--hair);
+  margin-top: calc(10 * var(--u));
 }
 
 .hud-stand__row {
@@ -316,6 +322,16 @@
 
 .hud-pos__p {
   color: var(--faint);
+}
+
+/*
+ * 순위 숫자 칸: 폭을 가장 넓은 숫자(0·4, 0.76em)에 맞춰 고정하고 가운데에 놓는다 —
+ * 넓은 글꼴은 1(0.49em)과 4(0.76em)의 폭이 달라 순위가 바뀔 때마다 배지가 출렁였다.
+ * 글꼴의 폭 고정 숫자(tnum)는 1에 받침이 붙은 다른 글자라 쓰지 않는다.
+ */
+.hud-pos__value {
+  min-width: 0.76em;
+  text-align: center;
 }
 
 .hud-pos__total {

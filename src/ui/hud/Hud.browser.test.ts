@@ -1,3 +1,5 @@
+// 순위 숫자 폭 시험이 실제 넓은 글꼴(숫자 폭이 제각각)로 재도록 싣는다.
+import '@fontsource-variable/zalando-sans-semiexpanded/wght.css';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hud, type StandingRow } from './Hud';
 import { rpmFraction, tachScale } from './gauge';
@@ -139,6 +141,25 @@ describe('Hud 글자 규칙(정보 라벨은 한글, 관례 기호는 영어)', 
   });
 });
 
+describe('Hud 순위 배지', () => {
+  it('순위 숫자가 바뀌어도 칸 폭과 자리가 그대로다', async () => {
+    // 글꼴 파일을 못 읽는 환경(작업 트리의 node_modules 링크)에서는 대체 글꼴로 같은 성질을 잰다.
+    await document.fonts.load('700 40px "Zalando Sans SemiExpanded Variable"', 'P12345678').catch(() => undefined);
+    const widths = new Set<number>();
+    const lefts = new Set<number>();
+    for (let p = 1; p <= 8; p++) {
+      hud.update(state({ position: p, totalCars: 8 }), [], DT);
+      // 숫자가 구르는 연출(transform)이 끝난 자리를 잰다.
+      for (const a of q('.hud-pos').getAnimations({ subtree: true })) a.finish();
+      const r = q('.hud-pos__value').getBoundingClientRect();
+      widths.add(Math.round(r.width * 10) / 10);
+      lefts.add(Math.round(r.left * 10) / 10);
+    }
+    expect([...widths]).toHaveLength(1);
+    expect([...lefts]).toHaveLength(1);
+  });
+});
+
 describe('Hud 타이밍 타워', () => {
   it('첫 랩 기록과 차이 딱지가 들어와도 타워 폭과 기록 칸 자리가 그대로다', () => {
     const box = (sel: string): number[] => {
@@ -217,6 +238,22 @@ describe('Hud 순위표', () => {
     observer.disconnect();
   });
 
+  it('섹터 칸: 지나기 전에는 판도 글자도 없이 비어 있고, 지나면 색 판이 된다', () => {
+    hud.setStandings(rows(), [null, null, null]);
+    const cells = [...host.querySelectorAll<HTMLElement>('.hud-stand__sector')];
+    expect(cells.map((c) => c.textContent)).toEqual(['S1', 'S2', 'S3']);
+    expect(cells.map((c) => c.className)).toEqual(['hud-stand__sector', 'hud-stand__sector', 'hud-stand__sector']);
+    expect(getComputedStyle(cells[0]!).backgroundColor).toBe('rgba(0, 0, 0, 0)');
+    expect(getComputedStyle(cells[0]!).color).toBe('rgba(0, 0, 0, 0)');
+    hud.setStandings(rows(), ['purple', 'yellow', null]);
+    expect(cells.map((c) => c.className)).toEqual(['hud-stand__sector is-purple', 'hud-stand__sector is-yellow', 'hud-stand__sector']);
+    // 색이 번지는 전환이 끝난 값을 본다(스타일을 한 번 읽어야 전환이 시작된다).
+    void getComputedStyle(cells[0]!).color;
+    for (const a of cells[0]!.getAnimations()) a.finish();
+    expect(getComputedStyle(cells[0]!).backgroundColor).not.toBe('rgba(0, 0, 0, 0)');
+    expect(getComputedStyle(cells[0]!).color).not.toBe('rgba(0, 0, 0, 0)');
+    expect(getComputedStyle(cells[2]!).backgroundColor).toBe('rgba(0, 0, 0, 0)');
+  });
 });
 
 describe('Hud tachometer', () => {
