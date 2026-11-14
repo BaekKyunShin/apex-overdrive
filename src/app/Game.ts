@@ -491,7 +491,7 @@ export class Game {
     this.cinema.hideFinish();
     // 결과표만 남기고 주행 HUD는 걷는다(연출을 끈 시험 모드에서도 같은 화면).
     this.hud.setCinema(true);
-    this.hud.showResults(rows, 'RACE RESULT', {
+    this.hud.showResults(rows, '레이스 결과', {
       position: me.position,
       total: rows.length,
       subtitle: `${this.def.name.ko} · ${this.laps}랩 · ${TIME_LABEL[this.time]} · ${WEATHER_LABEL[this.weather]}`,
@@ -1380,9 +1380,9 @@ export class Game {
         if (draft > 0) this.addSkill('slipstream', draft);
         v.nitro = Math.min(1, v.nitro + overtakeNitro(e.slipstream));
         this.addSkill(e.slipstream ? 'slipstreamPass' : 'overtake', overtakePoints(e.slipstream));
-        // 앞지른 상대: 순위표의 약칭과 차 이름을 같이(같은 차종이 여러 대여도 누구를 제쳤는지 보인다).
+        // 앞지른 상대는 드라이버 이름으로(같은 차종이 여러 대라 차 이름으로는 누구를 제쳤는지 알 수 없다. 순위표의 약칭 = 성의 앞 세 글자).
         const passed = this.rivals.list[e.index];
-        this.hud.overtake(passed ? `${passed.driver.tag} · ${passed.spec.model}` : '', e.slipstream);
+        this.hud.overtake(passed ? shortName(passed.driver) : '', e.slipstream);
         this.juiceCount(e.slipstream ? 'slipstreamPass' : 'overtake');
       }
       this.overtakeEvents.length = 0;
