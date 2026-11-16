@@ -31,7 +31,7 @@
 | 조작감 | 상용 레이싱 게임식 — 아케이드 그립·빠른 조향 |
 | 진행 순서 | M1 → M3 → M2 → M4 … (그래픽 먼저, 조작감은 실제 화면에서 판단) |
 | 작업 방식 | 서브에이전트 적극 활용(독립 작업은 워크트리에서 병렬) |
-| 배포 | 웹 배포는 사용자 승인 후. 2026-11-15 공개 배포 승인(진행 상황은 3-3절) |
+| 배포 | 웹 배포는 사용자 승인 후(다시 배포할 때도 마찬가지). 2026-11-15 공개 배포 승인 → 2026-11-16 Vercel 개인 계정으로 배포(3-3절). 회사 계정은 쓰지 않는다 |
 | 우선순위(2026-10-24) | ① 디자인 사실성 ② 세련됨 ③ 플레이 중 속도감·쾌감 |
 | UI 글꼴(2026-11-12) | "기본 글꼴이 투박하다" → Wanted Sans(본문) · Zalando Sans SemiExpanded(넓은 제목) · Barlow Semi Condensed(숫자). 12가지 조합을 실제 화면으로 비교해 확정 |
 | UI 언어(2026-11-14) | 정보 라벨은 한글(랩·최고·직전·선두), 순간 알림 낱말(DRIFT·OVERTAKE 등)과 기호(P3·km/h)는 영어 그대로 |
@@ -89,7 +89,8 @@
 | 크레딧 화면 | 출처 표기 라이선스(CC BY 계열) 에셋 21개의 제작자·라이선스를 게임 안에서 보여 준다. 메인의 조작 안내 줄 `C`. `credits.json`을 그대로 읽어 종류별로 묶는다 | `src/ui/menu/screens/{credits,creditsModel}.ts`, `src/data/credits.ts` |
 | 배포 빌드 | 라이선스 확인 안 된 `public/dev-assets`가 `dist`에 복사되던 것을 빌드 끝에 지운다 | `vite.config.ts`(`drop-dev-assets`), `e2e/build.spec.ts` |
 
-- **배포 상태: 아직 안 함.** 이 컴퓨터의 Vercel CLI가 로그인되어 있지 않다(`vercel login` 필요). 로그인 뒤 순서: `vercel link` → `vercel pull --yes --environment=production` → `vercel build --prod` → `vercel deploy --prebuilt --prod`. 결과물은 76MB·285파일.
+- **배포 완료(2026-11-16): <https://apex-overdrive-five.vercel.app>** — Vercel(사용자 개인 계정, 프로젝트 `apex-overdrive`, 무료 요금제). 로컬에서 만든 빌드를 그대로 올렸다(76MB·285파일, `main` `03afd11` 기준). 공개 주소에서 메뉴 → 크레딧(58줄), 자동 주행 1랩 완주, `/dev-assets/*` 404를 확인.
+- 다시 배포하는 법은 `CLAUDE.md`의 「배포」 절. git 저장소와는 연결하지 않았다(푸시해도 자동 배포되지 않는다. 원격 저장소도 없다).
 - 공개 조건: 무료 공개만 가능(차 10종이 비상업 라이선스 — 판매·광고 수익 불가). 키보드 전용이라 휴대폰에서는 조작할 수 없다.
 
 ## 4. 다음 할 일 (우선순위 순)

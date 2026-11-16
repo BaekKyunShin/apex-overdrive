@@ -95,6 +95,20 @@ src/data     차 12종 스펙 · 트랙 · 시간대·날씨 · 가상 드라이
 - 로고: `brand.mjs`가 공용 로고 모듈(`src/core/brand/logo.ts` — 직접 그린 글자 좌표, 메뉴 SVG·트랙 간판 캔버스가 같이 쓴다)에서 `public/assets/brand/`의 SVG·PNG와 `public/favicon.svg`를 만든다(자체 제작물, `credits.json` 항목 없음).
 - `dev-model.mjs`의 모델은 라이선스 확인 불가 → `public/dev-assets/`(gitignore)에만, 배포 금지. 빌드가 끝나면 `vite.config.ts`의 `drop-dev-assets`가 결과물(`dist/dev-assets`)에서 지우고, `e2e/build.spec.ts`가 지킨다.
 
+## 배포
+
+공개 주소 <https://apex-overdrive-five.vercel.app> (Vercel, 사용자 개인 계정의 프로젝트 `apex-overdrive`). **다시 배포할 때도 사용자 승인을 먼저 받는다.** git과 연결하지 않아 자동 배포는 없다. 메인 체크아웃에서:
+
+```
+vercel pull --yes --environment=production   # 프로젝트 설정을 .vercel/project.json으로 받는다
+vercel build --prod --yes                    # npm run build → .vercel/output
+vercel deploy --prebuilt --prod --yes        # 만든 결과물만 올린다
+```
+
+- `vercel build`가 `Found invalid or discontinued Node.js Version: "26.x"`로 멈추면: 프로젝트 기본값(26.x)을 CLI(53.2.0)가 모른다 → `.vercel/project.json`의 `settings.nodeVersion`을 `24.x`로 고치고 다시 빌드한다(`vercel pull`을 하면 되돌아간다. 정적 사이트라 서버 쪽 Node 버전은 쓰이지 않는다).
+- 올리기 전에 `.vercel/output/static/dev-assets`가 없는지 본다. 올린 뒤에는 공개 주소에서 메뉴·크레딧·레이스 한 번을 확인한다.
+- `.vercel/`은 로컬 전용(gitignore). 로그인은 `vercel login`(사용자가 직접, 개인 계정).
+
 ## 함정
 
 - 양자화(quantized) glTF 메시는 변환 행렬을 굽기 전에 float로 바꿔야 한다(`toFloat`, `modelCar.ts`·`streetProps.ts`).
