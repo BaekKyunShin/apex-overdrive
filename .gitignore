@@ -24,3 +24,6 @@ public/dev-assets
 
 # 보조 에이전트 작업 공간(git worktree)
 .claude/worktrees/
+
+# Vercel 연결 정보·빌드 결과물(로컬 전용)
+.vercel
