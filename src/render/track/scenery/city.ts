@@ -179,9 +179,10 @@ export function buildCityScenery(track: Track, def: TrackDef, quality: QualitySe
       const w = 18 + ((k * 29) % 5) * 7;
       boxes.push(placed(new BoxGeometry(w, h, w).translate(0, h / 2, 0), Math.sin(a) * r, -1, Math.cos(a) * r, a));
     }
-    bakeProps.add(new Mesh(merge(boxes), bakeWin));
-    const ground = new Mesh(new CircleGeometry(800, 32).rotateX(-Math.PI / 2), bakeGround);
-    bakeProps.add(ground);
+    const ring = merge(boxes);
+    const disc = new CircleGeometry(800, 32).rotateX(-Math.PI / 2);
+    geometries.push(ring, disc);
+    bakeProps.add(new Mesh(ring, bakeWin), new Mesh(disc, bakeGround));
   }
 
   return {

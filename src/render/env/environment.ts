@@ -325,7 +325,8 @@ export class Environment {
   private bake(c: Conditions, props?: Object3D): void {
     const envScene = new Scene();
     envScene.fog = new FogExp2(this.fog.color.getHex(), this.fog.density * 0.6);
-    envScene.add(this.sky.cloneForBake(1500));
+    const skyClone = this.sky.cloneForBake(1500);
+    envScene.add(skyClone);
     const sun = new DirectionalLight(this.sun.color, this.sun.intensity);
     sun.position.copy(this.sunDir).multiplyScalar(100);
     envScene.add(sun, new HemisphereLight(this.hemi.color, this.hemi.groundColor, this.hemi.intensity));
@@ -348,6 +349,8 @@ export class Environment {
     const pmrem = new PMREMGenerator(this.renderer);
     const target = pmrem.fromScene(envScene, 0, 0.5, 3000, { size: 512, position: BAKE_EYE });
     pmrem.dispose();
+    // 하늘 복제본의 구는 굽기마다 새로 만든다: 버리지 않으면 조건·트랙을 바꿀 때마다 GPU에 쌓인다(재질은 본 하늘 것).
+    skyClone.geometry.dispose();
     for (const [m, mat] of swapped) m.material = mat;
     if (props) envScene.remove(props);
     this.envTarget?.dispose();

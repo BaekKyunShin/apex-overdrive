@@ -24,13 +24,22 @@ import { WET_GLSL, WET_UNIFORMS } from '../weather/wetSurface';
 import { SIGN_FONT, SPONSORS, drawHouseLogo, tileZoom, whenSignFontsReady } from './signage';
 import { makeAsphaltTexture } from './textures';
 
-/** 실사 텍스처(public/assets/textures). 그림이 오기 전에도 재질 구성이 같도록 바로 Texture를 만든다. */
+const photoCache = new Map<string, Texture>();
+
+/**
+ * 실사 텍스처(public/assets/textures). 그림이 오기 전에도 재질 구성이 같도록 바로 Texture를 만든다.
+ * 같은 그림은 한 번만 받아 모든 트랙의 재질이 같이 쓴다(트랙을 바꿀 때 다시 받거나 새지 않게, 광고판·펜스 아틀라스와 같은 방식).
+ */
 export function photoTexture(key: string, map: 'color' | 'normal' | 'orm'): Texture {
-  const t = new TextureLoader().load(`${import.meta.env.BASE_URL}assets/textures/${key}_${map}.jpg`);
+  const id = `${key}_${map}`;
+  const hit = photoCache.get(id);
+  if (hit) return hit;
+  const t = new TextureLoader().load(`${import.meta.env.BASE_URL}assets/textures/${id}.jpg`);
   t.wrapS = RepeatWrapping;
   t.wrapT = RepeatWrapping;
   t.anisotropy = 8;
   if (map === 'color') t.colorSpace = SRGBColorSpace;
+  photoCache.set(id, t);
   return t;
 }
 
@@ -133,19 +142,27 @@ export function createRoadMaterial(startS: number, lamps?: LampLayout, line?: Ro
   });
   const mask = new DataTexture(maskData, present.length, 1, RGFormat, UnsignedByteType);
   mask.needsUpdate = true;
+  const lampPos = lampHeadTexture(lamps);
+  const lineTex = racingLineTexture(line);
+  // 트랙마다 만드는 표(가로등·레이싱 라인)는 재질과 함께 버린다(트랙을 바꿀 때 새지 않게).
+  m.addEventListener('dispose', () => {
+    mask.dispose();
+    lampPos.dispose();
+    lineTex.dispose();
+  });
   const road = patchMaterial(m, {
     key: 'apex-road',
     uniforms: {
       uStartS: { value: startS },
       uLampMask: { value: mask },
-      uLampPos: { value: lampHeadTexture(lamps) },
+      uLampPos: { value: lampPos },
       uLampI: { value: lamps?.head ? LAMP_CANDELA : 0 },
       uLampCount: { value: present.length },
       uLampSpacing: { value: lamps?.spacing ?? 1000 },
       uLampOffset: { value: lamps?.offset ?? 0 },
       uLampH: { value: lamps?.height ?? 8.7 },
       uLampColor: { value: new Color(1, 0.78, 0.52) },
-      uLine: { value: racingLineTexture(line) },
+      uLine: { value: lineTex },
       uLineLen: { value: line?.length ?? 1 },
       uLineOn: { value: line ? 1 : 0 },
       ...ROAD_SSR_UNIFORMS,

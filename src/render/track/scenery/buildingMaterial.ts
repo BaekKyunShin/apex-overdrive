@@ -748,6 +748,30 @@ function windowLookUniforms(): { uWinLook0: { value: Vector4 }; uWinLook1: { val
   };
 }
 
+type FacadeArrays = [DataArrayTexture, DataArrayTexture, DataArrayTexture, DataArrayTexture];
+let facadeLoad: Promise<FacadeArrays> | undefined;
+
+/**
+ * 외벽 사진 배열(색·법선·ORM·창 불빛). 한 번만 받아 모든 건물 재질이 같이 쓴다
+ * (옥상 텍스처·방 그림과 같은 방식: 트랙을 바꿀 때 다시 받거나 GPU에 쌓이지 않게). 못 받으면 다음에 다시 시도한다.
+ */
+function facadeArrays(): Promise<FacadeArrays> {
+  if (facadeLoad) return facadeLoad;
+  const url = (k: string, map: string) => `${import.meta.env.BASE_URL}assets/facades/${k}_${map}.jpg`;
+  const keys = FACADES.map((f) => f.key);
+  const load: Promise<FacadeArrays> = Promise.all([
+    loadTextureArray(keys.map((k) => url(k, 'color')), 1024, true),
+    loadTextureArray(keys.map((k) => url(k, 'normal')), 1024, false),
+    loadTextureArray(keys.map((k) => url(k, 'orm')), 1024, false),
+    loadTextureArray(keys.map((k) => url(k, 'emit')), 512, true),
+  ]);
+  facadeLoad = load;
+  load.catch(() => {
+    if (facadeLoad === load) facadeLoad = undefined;
+  });
+  return load;
+}
+
 export function createBuildingMaterial(): MeshStandardMaterial {
   const m = new MeshStandardMaterial({ color: 0xffffff, roughness: 0.8, metalness: 0 });
   const signs: Texture | undefined = signAtlas();
@@ -781,14 +805,7 @@ export function createBuildingMaterial(): MeshStandardMaterial {
   }
   // 사진 텍스처는 비동기로 받고, 오기 전에는 계산 외벽을 그린다.
   if (typeof document !== 'undefined' && FACADES.length > 0) {
-    const url = (k: string, map: string) => `${import.meta.env.BASE_URL}assets/facades/${k}_${map}.jpg`;
-    const keys = FACADES.map((f) => f.key);
-    void Promise.all([
-      loadTextureArray(keys.map((k) => url(k, 'color')), 1024, true),
-      loadTextureArray(keys.map((k) => url(k, 'normal')), 1024, false),
-      loadTextureArray(keys.map((k) => url(k, 'orm')), 1024, false),
-      loadTextureArray(keys.map((k) => url(k, 'emit')), 512, true),
-    ])
+    void facadeArrays()
       .then(([color, normal, orm, emit]) => {
         uniforms.uFacadeColor.value = color;
         uniforms.uFacadeNormal.value = normal;
