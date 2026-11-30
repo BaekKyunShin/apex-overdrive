@@ -95,6 +95,8 @@ export interface RaceSummary {
 export interface RaceSetup {
   carId: string;
   paint?: number;
+  /** 달릴 트랙(없거나 지금 트랙이면 그대로). */
+  trackId?: string;
   timeOfDay: TimeOfDay;
   weather: Weather;
   laps: number;
@@ -415,6 +417,38 @@ export class Game {
     }
     // 개발용: 콘솔·시험 스크립트에서 반사 프로브·AI 차 거리 단계를 들여다본다.
     if (import.meta.env.DEV) Object.assign(window, { __apexProbe: this.probe, __apexRivals: this.rivals });
+  }
+
+  /** 지금 트랙 id. */
+  get trackId(): string {
+    return this.def.id;
+  }
+
+  /**
+   * 다른 트랙으로 바꾼다(레이스 설정의 트랙 미리보기 등). 같은 트랙이거나 없는 id면 아무것도 하지 않는다.
+   * 메뉴 배경이면 새 트랙의 출발 그리드에 같은 상대들을 세우고, 달리는 중이면 새 트랙에서 시네마틱부터 다시 시작한다.
+   */
+  setTrack(id: string): void {
+    const def = trackById(id);
+    if (!def || def === this.def) return;
+    this.switchTrack(def);
+    if (this.mode === 'menu') {
+      this.startRace(MENU_RIVALS, this.rivals.list.length === MENU_RIVALS ? this.rivals.lineup : undefined);
+      this.setStage(true);
+    } else {
+      this.startRace();
+      this.beginShow(true);
+    }
+  }
+
+  /** 트랙을 갈아 끼우고 지금 시간대·날씨를 다시 적용한다(반사맵을 새 장면으로 굽는다). 그리드는 부르는 쪽이 세운다. */
+  private switchTrack(def: TrackDef): void {
+    const t0 = performance.now();
+    this.loadTrack(def);
+    this.applyConditions(false);
+    // 카메라가 다른 트랙으로 순간 이동한다: 지난 프레임 기록으로 번지지 않게.
+    this.pipeline.motionBlur?.resetHistory();
+    if (import.meta.env.DEV) console.info(`[trackswap] ${def.id} ${Math.round(performance.now() - t0)}ms`);
   }
 
   /** 시간대·날씨 적용: 조명·하늘·안개·후처리·반사맵·장식 불빛·그립. */
@@ -1032,12 +1066,19 @@ export class Game {
     this.applyConditions(false);
   }
 
-  /** 메뉴에서 고른 설정을 적용하고 신호등부터 레이스를 시작한다. */
+  /** 메뉴에서 고른 설정을 적용하고 신호등부터 레이스를 시작한다. 다른 트랙을 골랐으면 그 트랙으로 바꾼다. */
   beginRace(setup: RaceSetup): void {
     this.laps = setup.laps;
     this.rivalCount = setup.opponents;
     this.hudState.totalLaps = setup.laps;
-    this.setConditions(setup.timeOfDay, setup.weather);
+    const def = setup.trackId === undefined ? undefined : trackById(setup.trackId);
+    if (def && def !== this.def) {
+      // 트랙을 바꾸면 어차피 반사맵을 다시 구우므로, 시간대·날씨를 먼저 정해 두고 한 번만 적용한다.
+      this.preview.cancel();
+      this.time = setup.timeOfDay;
+      this.weather = setup.weather;
+      this.switchTrack(def);
+    } else this.setConditions(setup.timeOfDay, setup.weather);
     const i = CARS.findIndex((c) => c.id === setup.carId);
     if (i >= 0 && (i !== this.carIndex || setup.paint !== this.paint)) {
       this.carIndex = i;
