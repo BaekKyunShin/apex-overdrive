@@ -136,7 +136,7 @@ describe('레이스 설정 — 트랙 카드', () => {
   });
 
   it('트랙이 하나면 고르는 줄이 없다(카드만)', () => {
-    open();
+    mount([CITY_CIRCUIT]);
     expect(root().querySelector('[role="radiogroup"][aria-label="트랙"]')).toBeNull();
     expect(all('.mn-setup__row').map((r) => r.querySelector('.mn-setup__k')?.textContent)).toEqual(['시간대', '날씨', '랩 수', '상대 차']);
   });
@@ -285,18 +285,20 @@ describe('레이스 설정 — 차 · 최고 랩', () => {
 });
 
 describe('레이스 설정 — 포커스 흐름', () => {
-  it('↑↓는 항목, ←→는 값: 출발에서 위로 상대 → 랩 → 날씨 → 시간대, 한 번 더 올라가면 출발로 돈다', async () => {
+  it('↑↓는 항목, ←→는 값: 출발에서 위로 상대 → 랩 → 날씨 → 시간대 → 트랙, 한 번 더 올라가면 출발로 돈다', async () => {
     open();
     expect(focused()?.textContent).toBe('출발');
+    // 트랙 칸은 작은 지도라 글자 대신 이름표(aria-label)로 읽는다.
+    const name = (): string => focused()?.getAttribute('aria-label') ?? focused()?.textContent ?? '';
     const seen: string[] = [];
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 6; i++) {
       await press('{ArrowUp}');
-      seen.push(focused()?.textContent ?? '');
+      seen.push(name());
     }
-    expect(seen).toEqual(['7대', '3랩', '맑음', '노을', '출발']);
+    expect(seen).toEqual(['7대', '3랩', '맑음', '노을', '네오 시티 서킷', '출발']);
     // 아래로 돌면 맨 위 줄의 지금 값.
     await press('{ArrowDown}');
-    expect(focused()?.textContent).toBe('노을');
+    expect(name()).toBe('네오 시티 서킷');
   });
 
   it('흰 판은 하나, 빨강(주 행동)은 출발 하나뿐', async () => {

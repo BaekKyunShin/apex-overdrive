@@ -477,12 +477,13 @@ describe('Tab — 흰 판과 실제 포커스가 갈라지지 않는다', () => 
     menu.show('setup');
     const before = JSON.stringify(save.data.last);
     const seen: string[] = [];
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 7; i++) {
       await tab();
-      seen.push(focusedText());
+      // 트랙 칸은 작은 지도라 글자 대신 이름표(aria-label)로 읽는다.
+      seen.push(focused()?.getAttribute('aria-label') ?? focusedText());
       together();
     }
-    expect(seen).toEqual(['차 바꾸기', '노을', '맑음', '3랩', '7대', '출발']);
+    expect(seen).toEqual(['차 바꾸기', '네오 시티 서킷', '노을', '맑음', '3랩', '7대', '출발']);
     expect(JSON.stringify(save.data.last)).toBe(before);
     await shiftTab();
     expect(focusedText()).toBe('7대');
