@@ -84,6 +84,98 @@ describe('planCity', () => {
     for (const t of plan.trees) expect(site.overlaps(t.x, t.z, 0, 1, 1)).toBe(false);
   });
 
+  it('도심 배치가 같은 시드에서 바뀌지 않는다(배경 설정 일반화 회귀 고정)', () => {
+    const r = (v: number) => Math.round(v * 10) / 10;
+    const counts = (p: typeof plan) => ({
+      buildings: p.buildings.length,
+      skyline: p.skyline.length,
+      lamps: p.lamps.length,
+      trees: p.trees.length,
+      piers: p.piers.length,
+    });
+    expect({
+      ...counts(plan),
+      pit: plan.pit && [r(plan.pit.x), r(plan.pit.z), r(plan.pit.d)],
+      grandstands: plan.grandstands,
+      first: plan.buildings.slice(0, 20).map((b) => [r(b.x), r(b.z), r(b.h), b.style].join(' ')),
+      // 전체 지문: 하나라도 옮겨지면 바뀐다.
+      digest: [
+        plan.buildings.reduce((a, b) => a + b.x + 3 * b.z + 7 * b.h + 11 * b.style + 13 * b.yaw, 0),
+        plan.skyline.reduce((a, b) => a + b.x + 3 * b.z + 7 * b.h, 0),
+        plan.lamps.reduce((a, l) => a + l.x + 3 * l.z + 7 * l.headY, 0),
+        plan.trees.reduce((a, t) => a + t.x + 3 * t.z + 7 * t.scale, 0),
+        plan.piers.reduce((a, q) => a + q.x + 3 * q.z + 7 * q.h, 0),
+      ].map((v) => Math.round(v)),
+    }).toMatchInlineSnapshot(`
+      {
+        "buildings": 512,
+        "digest": [
+          748011,
+          -8207,
+          59173,
+          114782,
+          43047,
+        ],
+        "first": [
+          "34.1 -316.7 12.6 3",
+          "33.7 -257.1 22.3 2",
+          "35.4 -220.1 31.6 2",
+          "39.5 70.9 34.7 2",
+          "33.4 111.9 54.6 1",
+          "39 141.9 28.5 2",
+          "36.8 176.9 37.8 2",
+          "36.1 217.9 43.5 0",
+          "40.3 258.9 83.4 1",
+          "36.5 298.9 59.1 0",
+          "35.7 326.9 39.6 0",
+          "37 358.9 65.4 1",
+          "36 393 82.5 0",
+          "40.6 427 82.5 0",
+          "88 431.7 72.6 1",
+          "128 430.5 74.7 0",
+          "161.9 436 83.4 1",
+          "195.3 437.5 69 1",
+          "241.6 459.2 58.2 1",
+          "295.9 464.8 90.3 0",
+        ],
+        "grandstands": [
+          {
+            "index0": 180,
+            "index1": 400,
+            "side": -1,
+          },
+        ],
+        "lamps": 89,
+        "piers": 51,
+        "pit": [
+          30.3,
+          -78.1,
+          180,
+        ],
+        "skyline": 293,
+        "trees": 187,
+      }
+    `);
+    expect(counts(planCity(track, CITY_CIRCUIT, CITY_OVERPASS, 7, 0.55))).toMatchInlineSnapshot(`
+      {
+        "buildings": 378,
+        "lamps": 89,
+        "piers": 51,
+        "skyline": 181,
+        "trees": 129,
+      }
+    `);
+    expect(counts(planCity(track, CITY_CIRCUIT, CITY_OVERPASS, 7, 0.8))).toMatchInlineSnapshot(`
+      {
+        "buildings": 475,
+        "lamps": 89,
+        "piers": 51,
+        "skyline": 243,
+        "trees": 135,
+      }
+    `);
+  });
+
   it('앞줄 건물이 도로를 따라 촘촘히 늘어선다(벽 바깥 14m 지점의 40% 이상이 건물)', () => {
     // 앞줄은 벽에서 6~10m 물러나 16m 이상 깊으므로, 앞줄 건물이 있는 곳이면 벽 바깥 14m 지점이 건물 안이다.
     const inside = (b: { x: number; z: number; yaw: number; w: number; d: number }, x: number, z: number): boolean => {
