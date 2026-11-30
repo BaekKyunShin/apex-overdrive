@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { defaultSave } from '../save/store';
-import { REFERENCE_VOLUME, volumeGain, volumeStages } from './volume';
+import { OUTPUT_TRIM, REFERENCE_VOLUME, volumeGain, volumeStages } from './volume';
 
 const db = (x: number): number => 20 * Math.log10(x);
 
@@ -33,12 +33,17 @@ describe('소리 크기 설정 → 출력 배수', () => {
 describe('배수를 어디에 거는가', () => {
   it('줄일 때는 맨 끝에서(다듬은 소리 그대로 작게), 키울 때는 컴프레서 앞에서(출력이 넘치지 않게)', () => {
     expect(volumeStages(0)).toEqual({ drive: 1, output: 0 });
-    expect(volumeStages(0.4)).toEqual({ drive: 1, output: volumeGain(0.4) });
-    expect(volumeStages(REFERENCE_VOLUME)).toEqual({ drive: 1, output: 1 });
-    expect(volumeStages(1)).toEqual({ drive: volumeGain(1), output: 1 });
+    expect(volumeStages(0.4)).toEqual({ drive: 1, output: volumeGain(0.4) * OUTPUT_TRIM });
+    expect(volumeStages(REFERENCE_VOLUME)).toEqual({ drive: 1, output: OUTPUT_TRIM });
+    expect(volumeStages(1)).toEqual({ drive: volumeGain(1), output: OUTPUT_TRIM });
   });
 
-  it('맨 끝 배수는 1을 넘지 않는다(클리퍼가 막아 둔 상한을 다시 넘기지 않는다)', () => {
-    for (let v = 0; v <= 1; v += 0.1) expect(volumeStages(v).output).toBeLessThanOrEqual(1);
+  it('맨 끝에서 모든 단계를 6dB 줄여 둔다(시스템 소리를 가장 작게 해도 크다는 의견)', () => {
+    expect(db(OUTPUT_TRIM)).toBeCloseTo(-6, 0);
+    expect(db(volumeStages(REFERENCE_VOLUME).output)).toBeCloseTo(-6, 0);
+  });
+
+  it('맨 끝 배수는 줄여 둔 크기를 넘지 않는다(클리퍼가 막아 둔 상한을 다시 넘기지 않는다)', () => {
+    for (let v = 0; v <= 1; v += 0.1) expect(volumeStages(v).output).toBeLessThanOrEqual(OUTPUT_TRIM);
   });
 });
