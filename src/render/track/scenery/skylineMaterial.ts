@@ -185,7 +185,8 @@ void main() {
   float ph = fract(uTime * 0.6 + aPhase);
   float blink = smoothstep(0.0, 0.05, ph) * (1.0 - smoothstep(0.4, 0.5, ph));
   float d = -mv.z * ${glf(skylineFogScale)} * uFogDensity;
-  vA = blink * (1.0 - 0.8 * (1.0 - exp(-d * d))) * smoothstep(0.05, 0.4, uWindowLights);
+  // 안개에 건물과 같이 묻힌다(짙은 안개·비에는 3km 밖 불빛만 떠 보이지 않게). 맑은 밤 3km ≈ 0.5.
+  vA = blink * exp(-d * d) * smoothstep(0.05, 0.4, uWindowLights);
   gl_PointSize = 6.0 * uPixel;
 }
 `,
