@@ -22,10 +22,18 @@ export interface SwapSteps {
 /** 차 한 대(뷰 하나)의 모델 교체 요청을 순서대로 관리한다: 마지막 요청만 끼운다. */
 export class ModelSwap {
   private ticket = 0;
+  /** 마지막 요청이 아직 끝나지 않았는지. */
+  private running = false;
 
   /** 받고 있는 요청이 있으면 끼우지 않게 한다. */
   cancel(): void {
     this.ticket++;
+    this.running = false;
+  }
+
+  /** 마지막 요청을 아직 받거나 준비하는 중인지(끝나면 — 끼웠든 못 받았든 — 거짓). 취소하면 곧바로 거짓. */
+  get busy(): boolean {
+    return this.running;
   }
 
   /**
@@ -34,6 +42,15 @@ export class ModelSwap {
    */
   async request(view: CarView, scene: Scene, steps: SwapSteps): Promise<boolean> {
     const ticket = ++this.ticket;
+    this.running = true;
+    try {
+      return await this.run(view, scene, steps, ticket);
+    } finally {
+      if (ticket === this.ticket) this.running = false;
+    }
+  }
+
+  private async run(view: CarView, scene: Scene, steps: SwapSteps, ticket: number): Promise<boolean> {
     const stale = (): boolean => ticket !== this.ticket || !view.model.root.parent;
     let next: CarModel;
     try {
@@ -61,6 +78,29 @@ export class ModelSwap {
     view.model = next;
     (steps.retire ?? ((m: CarModel) => m.dispose()))(old);
     return true;
+  }
+}
+
+/**
+ * 받기 순서 문: 먼저 받을 것(플레이어 차)이 끝날 때까지 다른 받기(상대 차 원본)를 미뤄 둔다.
+ * 느린 망에서 첫 화면이 기다리는 플레이어 차가 쓰지도 않는 상대 차들과 대역폭을 나누지 않게 한다.
+ * 먼저 것이 실패해도 열고, 최대 대기(ms)가 지나도 연다.
+ */
+export class LoadGate {
+  private open: Promise<unknown> = Promise.resolve();
+
+  /** until이 끝날 때까지(최대 maxMs) 막는다. */
+  hold(until: Promise<unknown>, maxMs: number): void {
+    const settled = until.then(
+      () => undefined,
+      () => undefined,
+    );
+    this.open = Promise.race([settled, new Promise<void>((done) => setTimeout(done, maxMs))]);
+  }
+
+  /** 문이 열리면 load를 시작한다. */
+  run<T>(load: () => Promise<T>): Promise<T> {
+    return this.open.then(load);
   }
 }
 

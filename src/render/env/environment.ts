@@ -75,6 +75,8 @@ export class Environment {
   private lightningTimer = 3;
   private readonly photoSkies = new Map<SkyKey, Promise<Texture | null>>();
   private readonly loadedSkies = new Map<SkyKey, Texture>();
+  /** 하늘이 자리 잡은 조건: 사진을 끼웠거나 못 받아 계산 하늘로 정해졌다. */
+  private skyFinalFor?: Conditions;
   /** 미리 디코드해 둔 하늘 사진을 GPU에 올릴 차례. */
   private readonly skyWarm = new WarmQueue<SkyKey>(SKY_WARM_GAP);
   /** 디코드가 끝나 GPU에 올리는 중인(또는 차례를 기다리는) 하늘 사진과, 다 올렸을 때 알릴 곳. */
@@ -184,9 +186,14 @@ export class Environment {
     const tintTop = rgb(c.skyZenithTint);
     const fogBlend = Math.min(0.85, c.fogDensity / 0.006);
     this.sky.setPhoto(tex ?? null, meta.scale * c.skyIntensity, tint, tintTop, c.skyFlatten, c.skyRotationDeg * DEG, fog, fogBlend);
-    if (tex) return;
+    if (tex) {
+      this.skyFinalFor = c;
+      return;
+    }
     void this.loadPhotoSky(c.skyMap).then((loaded) => {
-      if (!loaded || this.conditions !== c) return;
+      if (this.conditions !== c) return;
+      this.skyFinalFor = c;
+      if (!loaded) return;
       this.sky.setPhoto(loaded, meta.scale * c.skyIntensity, tint, tintTop, c.skyFlatten, c.skyRotationDeg * DEG, fog, fogBlend);
       this.bake(c, this.bakeProps);
     });
@@ -310,6 +317,11 @@ export class Environment {
       this.loadedSkies.delete(key);
     }
     for (const key of [...this.photoSkies.keys()]) if (key !== keep) this.photoSkies.delete(key);
+  }
+
+  /** 지금 조건의 하늘이 자리 잡았는지: 사진을 받아 끼웠거나, 못 받아 계산 하늘로 정해졌다(받는 중이면 거짓). */
+  get skySettled(): boolean {
+    return this.conditions !== undefined && this.skyFinalFor === this.conditions;
   }
 
   /** 지금 GPU에 올라가 있어 바로 쓸 수 있는 하늘 사진(시험·디버그용). */

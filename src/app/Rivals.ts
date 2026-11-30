@@ -13,7 +13,7 @@ import type { Track } from '../sim/track/track';
 import { calibrate } from '../sim/vehicle/calibrate';
 import { FULL_ASSISTS, emptyInput, type CarSpec, type DriverInput } from '../sim/vehicle/types';
 import { Vehicle } from '../sim/vehicle/vehicle';
-import { ModelSwap, reusePlan } from './carSwap';
+import { LoadGate, ModelSwap, reusePlan } from './carSwap';
 import type { RivalEntry, Team } from './lineup';
 
 export interface Rival {
@@ -48,6 +48,8 @@ export class Rivals {
   private readonly ready = new Map<string, CarTemplate>();
   private readonly dist: number[] = [];
   private readonly near: boolean[] = [];
+  /** 차종 원본 받기 순서: 플레이어 차가 먼저 오도록 Game이 잠깐 막아 둘 수 있다. */
+  readonly loads = new LoadGate();
 
   /**
    * lod: 카메라 가까운 몇 대만 원본 텍스처 모델로 그리는 기준(나머지는 가벼운 버전).
@@ -68,7 +70,7 @@ export class Rivals {
 
   /** 차종 원본을 받아 둔다(같은 차종은 한 번만). 다 받으면 ready에 올라 그 뒤로는 바로 세울 수 있다. */
   private template(spec: CarSpec, fit: ModelFit): Promise<CarTemplate> {
-    return loadCarTemplate(spec, fit).then((t) => {
+    return this.loads.run(() => loadCarTemplate(spec, fit)).then((t) => {
       this.ready.set(`${spec.id}|${fit.url}`, t);
       return t;
     });
