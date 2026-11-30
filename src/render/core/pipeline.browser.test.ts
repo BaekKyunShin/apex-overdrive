@@ -1,4 +1,4 @@
-import { BoxGeometry, Color, Mesh, MeshBasicMaterial, PerspectiveCamera, Scene } from 'three';
+import { BoxGeometry, Color, Mesh, MeshBasicMaterial, PerspectiveCamera, PlaneGeometry, Scene, ShaderMaterial } from 'three';
 import { describe, expect, it } from 'vitest';
 import { RenderPipeline, type PipelineOptions } from './pipeline';
 import { qualitySettings } from './quality';
@@ -109,6 +109,40 @@ describe('RenderPipeline', () => {
     expect(Math.abs(center() - fixed)).toBeLessThanOrEqual(1);
     p.dispose();
   });
+
+  // 캔버스는 알파 채널을 갖고(three는 항상 alpha: true로 만든다) 페이지 위에 합성된다.
+  // 젖은 노면은 반사 표시로 장면 알파에 음수를 적는다(ssrState.ts) — 그 값이 화면까지 내려가면 사파리는 그 픽셀을 투명하게 보고
+  // 뒤의 페이지 배경(거의 검정)을 비춘다: 비 오는 날 노면이 통째로 까맣게 보였다.
+  for (const level of ['low', 'high'] as const) {
+    it(`장면 알파가 음수·1 미만이어도 화면 출력은 완전히 불투명하다(품질 ${level})`, () => {
+      const canvas = document.createElement('canvas');
+      const scene = new Scene();
+      scene.background = new Color(0x223344);
+      const alphaWriter = (a: number): ShaderMaterial =>
+        new ShaderMaterial({
+          vertexShader: 'void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+          fragmentShader: `void main() { gl_FragColor = vec4(0.4, 0.4, 0.4, ${a.toFixed(2)}); }`,
+        });
+      // 화면 왼쪽 절반: 반사 표시(−0.6), 오른쪽 절반: 1 미만 알파(0.25).
+      const left = new Mesh(new PlaneGeometry(2.5, 4), alphaWriter(-0.6));
+      left.position.x = -1.25;
+      const right = new Mesh(new PlaneGeometry(2.5, 4), alphaWriter(0.25));
+      right.position.x = 1.25;
+      scene.add(left, right);
+      const camera = new PerspectiveCamera(50, 1, 0.1, 100);
+      camera.position.z = 3;
+      const p = new RenderPipeline(canvas, scene, camera, qualitySettings(level), { preserveDrawingBuffer: true });
+      p.setSize(SIZE, SIZE);
+      p.render(1 / 60);
+      const gl = p.renderer.getContext();
+      const px = new Uint8Array(SIZE * SIZE * 4);
+      gl.readPixels(0, 0, SIZE, SIZE, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      p.dispose();
+      let minAlpha = 255;
+      for (let i = 3; i < px.length; i += 4) minAlpha = Math.min(minAlpha, px[i]!);
+      expect(minAlpha).toBe(255);
+    });
+  }
 
   it('톤매핑 결과는 0~255 안에서 어둡지도 하얗게 날아가지도 않는다', () => {
     const { px } = renderPixels({});

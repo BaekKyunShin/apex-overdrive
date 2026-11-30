@@ -6,7 +6,7 @@ export type ToneMode = keyof typeof TONE_MODES;
 
 /**
  * 마무리 효과 하나로 노출 → 화이트밸런스 → 필름 대비·스플릿 톤(장면 값, 로그 공간) → 톤매핑 → 채도 → 가장자리 채도 빼기 → 비네트 → 그레인 → 번쩍임.
- * 입력은 HDR 선형, 출력은 0~1 선형(sRGB 변환은 효과 패스가 마지막에 한다).
+ * 입력은 HDR 선형, 출력은 0~1 선형(sRGB 변환은 효과 패스가 마지막에 한다). 출력 알파는 늘 1이다(화면은 불투명).
  * 필름 대비는 중간 회색(0.18)을 축으로 밝기만 로그 기울기로 늘린다: 중간 회색·색상은 그대로, 검정은 검정(뿌옇게 들뜨지 않음).
  * 속도 비네트(speedVignette·speedDesaturate)는 빨라질수록 가장자리를 조이고 채도를 빼 시선을 가운데로 모은다. 0이면 원래와 같다.
  */
@@ -87,7 +87,9 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
   g += (grainHash(uv * resolution + fract(time) * 1000.0) - 0.5) * grain;
   g += flash;
   g = clamp(g, 0.0, 1.0);
-  outputColor = vec4(pow(g, vec3(2.2)), inputColor.a);
+  // 화면은 언제나 불투명하다. 장면 알파(젖은 노면의 음수 반사 표시, 1 미만 재질)를 그대로 내보내면
+  // 캔버스(three는 항상 alpha: true)가 그 픽셀을 투명하게 합성해 사파리에서 페이지 배경이 비친다.
+  outputColor = vec4(pow(g, vec3(2.2)), 1.0);
 }
 `;
 
