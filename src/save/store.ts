@@ -43,7 +43,7 @@ export function defaultSave(): SaveData {
   return {
     version: VERSION,
     settings: { quality: 'high', assists: 0, volume: 0.8 },
-    last: { carId: 'porsche-911-gt3-rs', trackId: 'city', timeOfDay: 'sunset', weather: 'clear', laps: 3, opponents: 7 },
+    last: { carId: 'lamborghini-aventador-svj', trackId: 'city', timeOfDay: 'sunset', weather: 'clear', laps: 3, opponents: 7 },
     records: {},
     stats: { races: 0, wins: 0, distanceKm: 0 },
   };

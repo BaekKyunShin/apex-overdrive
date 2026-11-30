@@ -17,8 +17,8 @@ describe('nextRace — 메인 화면 "다음 레이스" 요약', () => {
       { k: '랩', v: '3' },
       { k: '상대', v: '7대' },
     ]);
-    expect(n.carBrand).toBe('Porsche');
-    expect(n.carModel).toBe('911 GT3 RS');
+    expect(n.carBrand).toBe('Lamborghini');
+    expect(n.carModel).toBe('Aventador SVJ');
   });
 
   it('그 트랙의 최고 랩이 없으면 null, 있으면 랩 타임 글자', () => {
