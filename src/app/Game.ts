@@ -147,17 +147,18 @@ export class Game {
   private readonly pipeline: RenderPipeline;
   private readonly renderer: WebGLRenderer;
   private readonly env: Environment;
-  /** 플레이어 차를 따라다니는 실시간 반사(품질 낮음에서는 꺼져 구운 반사맵을 쓴다). */
-  private readonly probe: ReflectionProbe;
+  /** 플레이어 차를 따라다니는 실시간 반사(품질 낮음에서는 꺼져 구운 반사맵을 쓴다). 트랙마다 새로 짓는다. */
+  private probe!: ReflectionProbe;
   private probeCars: ProbeCar[] = [];
   private readonly chaseConfig = DEFAULT_CHASE;
   private readonly chase = new ChaseCamera(this.chaseConfig);
   private readonly far = new ChaseCamera({ ...DEFAULT_CHASE, distance: 9.5, height: 3.2, lookHeight: 1.2 });
   private closeTuning?: () => void;
-  private readonly def: TrackDef;
-  private readonly track: Track;
-  private readonly trackScene: TrackScene;
-  private readonly lampLights: LampLights;
+  // ── 트랙에 묶인 것: loadTrack이 (다시) 짓는다 ──
+  private def!: TrackDef;
+  private track!: Track;
+  private trackScene!: TrackScene;
+  private lampLights!: LampLights;
   private readonly precipitation: Precipitation;
   private readonly fx: CarFx;
   /** 고속에서 카메라 곁을 스치는 공기·먼지 줄무늬. */
@@ -178,8 +179,8 @@ export class Game {
   private readonly input = emptyInput();
   private readonly prev: Pose = { x: 0, y: 0, z: 0, yaw: 0 };
   private readonly hud: Hud;
-  private readonly line: RacingLine;
-  private readonly rivals: Rivals;
+  private line!: RacingLine;
+  private rivals!: Rivals;
   private session!: RaceSession;
   private readonly drift = new DriftScore();
   private driftVoice?: DriftVoice;
@@ -194,9 +195,9 @@ export class Game {
   private readonly cinema: CinemaOverlay;
   /** 아래 가운데 키캡 조작 안내(첫 레이스·H). */
   private readonly hint: ControlsHint;
-  /** 출발 게이트의 3D 신호등(도심 서킷만). */
+  /** 출발 게이트의 3D 신호등(도시형 배경 트랙만). */
   private gantryLights?: GantryLights;
-  private readonly startLine: StartLine;
+  private startLine!: StartLine;
   private readonly camPose: CamPose = newPose();
   private readonly chasePose: CamPose = newPose();
   private readonly showCar: CarPose = { x: 0, y: 0, z: 0, yaw: 0 };
@@ -276,7 +277,7 @@ export class Game {
   /** 모션 블러가 따로 계산할 차들(0번 = 플레이어). */
   private readonly blurBodies: Object3D[] = [];
   /** 가로등·벽 이음매·상대 차를 스칠 때 휙 소리(듣는 위치 = 카메라). */
-  private readonly passBy: PassBySounds;
+  private passBy!: PassBySounds;
   private readonly listener: PassByListener = { x: 0, z: 0, fx: 0, fz: 1 };
   private readonly rivalXs: number[] = [];
   private readonly rivalZs: number[] = [];
@@ -317,22 +318,15 @@ export class Game {
     this.renderer = this.pipeline.renderer;
     this.env = new Environment(this.scene, this.renderer, this.quality);
 
-    this.def = (params.track && trackById(params.track)) || TRACKS[0]!;
-    this.track = buildTrack(this.def.layout);
-    this.line = buildRacingLine(this.track, { margin: 1.5, lateralAccel: 10, brakeAccel: 9, topSpeed: 90 });
+    const def = (params.track && trackById(params.track)) || TRACKS[0]!;
     this.raceSeed = params.seed ?? 7;
-    this.laps = params.laps ?? this.def.laps;
+    this.laps = params.laps ?? def.laps;
     this.rivalCount = params.opponents ?? RIVAL_COUNT;
     this.timeScale = params.timeScale;
     // 배속이면 한 프레임에 더 많은 물리 스텝을 허용한다.
     this.stepper = new FixedStepper(STEP, 8 * this.timeScale);
     this.autopilot = params.autopilot;
     this.devModel = params.devModel;
-    this.trackScene = buildTrackScene(this.track, this.def, this.quality, params.seed ?? 7, this.line);
-    this.scene.add(this.trackScene.group);
-    const lamps = this.trackScene.lamps;
-    this.passBy = new PassBySounds({ xs: lamps.map((l) => l.x), zs: lamps.map((l) => l.z) }, wallJoints(this.track));
-    this.lampLights = new LampLights(this.scene, this.trackScene.lamps, this.quality.level === 'high' ? 4 : this.quality.level === 'medium' ? 3 : 2);
     this.precipitation = new Precipitation(this.scene, this.quality.maxParticles * 3);
     this.fx = new CarFx(this.scene, this.quality.maxParticles);
     this.air = new AirStreaks(this.scene, Math.round(this.quality.maxParticles / 6));
@@ -355,29 +349,14 @@ export class Game {
       this.headLights.push(l);
     }
 
-    // 반사 프로브: 하늘 + 트랙 띠(차 앞뒤 구간만) + 크거나 빛나는 장식(건물·가로등·나무·구조물).
-    this.probe = new ReflectionProbe(this.renderer, this.scene, probeSettings(this.quality.level));
-    this.probe.addStatic(this.env.sky.mesh);
-    const trackKids = this.trackScene.group.children;
-    this.probe.addStrips(trackKids.filter((c): c is Mesh => (c as Mesh).isMesh === true), this.track);
-    for (const c of trackKids) if (!(c as Mesh).isMesh) this.probe.addScenery(c);
-
     this.hud = new Hud(uiRoot);
-    this.hud.setTrack({ xs: this.track.px, zs: this.track.pz }, Math.round(this.def.startS / this.track.spacing) % this.track.count);
+    this.loadTrack(def);
     this.hudState.totalLaps = this.laps;
-    this.rivals = new Rivals(this.scene, this.track, this.line, lodPolicy(this.quality.level), (m) => this.warm(m));
     this.debug = new DebugOverlay(uiRoot, params.debug);
     this.hint = new ControlsHint(uiRoot);
     this.cinema = new CinemaOverlay(uiRoot);
     this.show = new Showtime(showOptionsFor(params));
-    this.startLine = startLineOf(this.track, this.def.startS);
-    if (this.def.scenery) {
-      this.gantryLights = buildGantryLights(gantryFrame(this.track, this.def.startS));
-      this.scene.add(this.gantryLights.group);
-    }
     this.listenShowKeys();
-    // 개발용: 콘솔·시험 스크립트에서 반사 프로브·AI 차 거리 단계를 들여다본다.
-    if (import.meta.env.DEV) Object.assign(window, { __apexProbe: this.probe, __apexRivals: this.rivals });
 
     this.applyConditions(false);
     this.spawnCar(CARS[this.carIndex]!);
@@ -392,6 +371,50 @@ export class Game {
     this.timer.connect(document);
     window.addEventListener('resize', () => this.resize());
     this.resize();
+  }
+
+  /**
+   * 트랙에 묶인 것을 (다시) 짓는다: 트랙·레이싱 라인·장면·스치는 소리 위치·가로등 불빛·반사 프로브·HUD 지도·AI 차의 트랙·출발 게이트.
+   * 앞서 지은 트랙이 있으면 그 장면·자원을 버린다. 조건 적용(반사맵 굽기)과 그리드 세우기는 부르는 쪽이 한다.
+   */
+  private loadTrack(def: TrackDef): void {
+    if (this.trackScene) {
+      this.scene.remove(this.trackScene.group);
+      this.trackScene.dispose();
+      this.lampLights.dispose();
+      this.probe.dispose();
+      if (this.gantryLights) {
+        this.scene.remove(this.gantryLights.group);
+        this.gantryLights.dispose();
+        this.gantryLights = undefined;
+      }
+    }
+    this.def = def;
+    this.track = buildTrack(def.layout);
+    this.line = buildRacingLine(this.track, { margin: 1.5, lateralAccel: 10, brakeAccel: 9, topSpeed: 90 });
+    this.trackScene = buildTrackScene(this.track, def, this.quality, this.raceSeed, this.line);
+    this.scene.add(this.trackScene.group);
+    const lamps = this.trackScene.lamps;
+    this.passBy = new PassBySounds({ xs: lamps.map((l) => l.x), zs: lamps.map((l) => l.z) }, wallJoints(this.track));
+    this.lampLights = new LampLights(this.scene, lamps, this.quality.level === 'high' ? 4 : this.quality.level === 'medium' ? 3 : 2);
+
+    // 반사 프로브: 하늘 + 트랙 띠(차 앞뒤 구간만) + 크거나 빛나는 장식(건물·가로등·나무·구조물).
+    this.probe = new ReflectionProbe(this.renderer, this.scene, probeSettings(this.quality.level));
+    this.probe.addStatic(this.env.sky.mesh);
+    const trackKids = this.trackScene.group.children;
+    this.probe.addStrips(trackKids.filter((c): c is Mesh => (c as Mesh).isMesh === true), this.track);
+    for (const c of trackKids) if (!(c as Mesh).isMesh) this.probe.addScenery(c);
+
+    this.hud.setTrack({ xs: this.track.px, zs: this.track.pz }, Math.round(def.startS / this.track.spacing) % this.track.count);
+    if (this.rivals) this.rivals.setTrack(this.track, this.line);
+    else this.rivals = new Rivals(this.scene, this.track, this.line, lodPolicy(this.quality.level), (m) => this.warm(m));
+    this.startLine = startLineOf(this.track, def.startS);
+    if (def.scenery) {
+      this.gantryLights = buildGantryLights(gantryFrame(this.track, def.startS));
+      this.scene.add(this.gantryLights.group);
+    }
+    // 개발용: 콘솔·시험 스크립트에서 반사 프로브·AI 차 거리 단계를 들여다본다.
+    if (import.meta.env.DEV) Object.assign(window, { __apexProbe: this.probe, __apexRivals: this.rivals });
   }
 
   /** 시간대·날씨 적용: 조명·하늘·안개·후처리·반사맵·장식 불빛·그립. */
