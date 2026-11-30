@@ -46,6 +46,10 @@ function make(opts: { canPause?: () => boolean } = {}): { menu: Menu; save: Save
     previewConditions: (t, w) => calls.conditions.push([t, w]),
   };
   const save = new SaveStore(null);
+  // 기본 차(처음 온 사람의 차)와 무관하게 911에서 시작한다: 띠 순서·이웃 차·등급을 이 차 기준으로 적었다.
+  save.update((d) => {
+    d.last.carId = 'porsche-911-gt3-rs';
+  });
   const menu = new Menu(host, save, handlers);
   menus.push(menu);
   return { menu, save, calls };

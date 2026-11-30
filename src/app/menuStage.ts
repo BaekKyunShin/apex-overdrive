@@ -22,6 +22,11 @@ export const STAGE = {
   /** 화면 전환 시간(초). */
   move: 0.9,
   /**
+   * 첫 등장(장면이 처음 밝아질 때, firstReveal.ts): 그 화면 구도보다 radius배 물러나고 azimuth도 앞쪽으로 비켜난 데서,
+   * 조금 높은(rise m) 데서 출발해 duration초 동안 천천히 다가가며 옆으로 돈다. 밝아지는 동안 대부분 움직이고 길게 감속한다.
+   */
+  arrive: { duration: 3.4, azimuth: 11, radius: 1.28, rise: 0.12 },
+  /**
    * UI가 놓이는 곳(화면 폭 비율, 16:9 기준): 왼쪽 단 본문은 uiBody에서 끝나고 그 가림막은 uiScrim에서 완전히 풀린다.
    * 차는 uiLeft 오른쪽에만 놓인다. 글만 읽는 화면(기록·설정)은 가림막이 풀리는 곳까지 조용해야 한다(노면뿐).
    */
@@ -359,6 +364,19 @@ export function stageEase(u: number): number {
   return 1 - v * v * v;
 }
 
+/** 첫 등장의 출발 자세: 구도(goal)에서 물러나고 앞쪽으로 비켜나고 조금 높다. 열린 쪽 벽·최대 거리는 넘지 않는다. */
+function arrivalStart(goal: StagePose, room: StageRoom, out: StagePose): StagePose {
+  const a = STAGE.arrive;
+  copyPose(out, goal);
+  const az = Math.abs(goal.azimuth);
+  const toward = Math.max(0, az - a.azimuth * DEG);
+  out.azimuth = Math.sign(goal.azimuth || room.side) * toward;
+  const limit = Math.min(STAGE.maxRadius, room.reach / Math.max(1e-3, Math.abs(Math.sin(out.azimuth))));
+  out.radius = Math.max(goal.radius, Math.min(goal.radius * a.radius, limit));
+  out.height = goal.height + a.rise;
+  return out;
+}
+
 /** 두 자세 사이: 방위각은 가까운 쪽으로 돌고(차를 중심으로 호), 나머지는 곧게 섞는다. */
 function mixPose(a: StagePose, b: StagePose, e: number, out: StagePose): StagePose {
   out.azimuth = a.azimuth + angleDelta(a.azimuth, b.azimuth) * e;
@@ -446,8 +464,12 @@ export class MenuStage {
   private readonly pose = newStagePose();
   private readonly from = newStagePose();
   private readonly goal = newStagePose();
-  /** 전환을 시작한 뒤 흐른 시간(초). move 이상이면 머무는 중. */
+  /** 지금 전환의 길이(초): 화면 전환은 move, 첫 등장은 arrive.duration. */
+  private span: number = STAGE.move;
+  /** 전환을 시작한 뒤 흐른 시간(초). span 이상이면 머무는 중. */
   private t: number = STAGE.move;
+  /** 다음 프레임에 첫 등장을 시작한다(출발 자세는 화면비를 아는 update에서 푼다). */
+  private arriving = false;
   /** 지금 화면에 들어온 뒤 흐른 시간(숨쉬기 시계). */
   private clock = 0;
   /** 한 번이라도 자세를 냈는지(전환을 시작할 직전 자세가 있는지). */
@@ -465,7 +487,7 @@ export class MenuStage {
 
   /** 화면 전환 중인지. */
   get moving(): boolean {
-    return this.t < STAGE.move;
+    return this.arriving || this.t < this.span;
   }
 
   /**
@@ -487,8 +509,19 @@ export class MenuStage {
     if (screen === this.current) return;
     this.current = screen;
     copyPose(this.from, this.pose);
+    this.arriving = false;
+    this.span = STAGE.move;
     this.t = 0;
     this.clock = 0;
+  }
+
+  /**
+   * 첫 등장: 지금 화면 구도보다 물러나고 앞쪽으로 비켜난 데서 천천히 다가온다(STAGE.arrive). 장면이 가려진 동안 부른다
+   * (출발 자세로 곧바로 옮기므로). 움직임 줄이기에서는 아무것도 하지 않는다.
+   */
+  arrive(): void {
+    if (this.still) return;
+    this.arriving = true;
   }
 
   /** 차가 바뀌었다: 구도는 그대로 두고 새 치수로 부드럽게 다시 맞춘다(snap이면 곧바로). */
@@ -503,7 +536,9 @@ export class MenuStage {
 
   /** 전환·차 치수 따라가기를 건너뛰고 지금 화면의 구도에서 다시 시작한다. */
   snap(): void {
-    this.t = STAGE.move;
+    this.arriving = false;
+    this.span = STAGE.move;
+    this.t = this.span;
     this.clock = 0;
     Object.assign(this.car, this.carGoal);
   }
@@ -519,9 +554,15 @@ export class MenuStage {
     c.height = damp(c.height, g.height, STAGE.carEase, dt);
     c.centerAhead = damp(c.centerAhead, g.centerAhead, STAGE.carEase, dt);
     solveShot(MENU_SHOTS[this.current], c, aspect, this.room, this.clock, this.goal);
-    if (this.t < STAGE.move) {
-      this.t = Math.min(STAGE.move, this.t + dt);
-      mixPose(this.from, this.goal, stageEase(this.t / STAGE.move), this.pose);
+    if (this.arriving) {
+      this.arriving = false;
+      arrivalStart(this.goal, this.room, this.from);
+      this.span = STAGE.arrive.duration;
+      this.t = 0;
+    }
+    if (this.t < this.span) {
+      this.t = Math.min(this.span, this.t + dt);
+      mixPose(this.from, this.goal, stageEase(this.t / this.span), this.pose);
     } else copyPose(this.pose, this.goal);
     this.drawn = true;
     return this.pose;

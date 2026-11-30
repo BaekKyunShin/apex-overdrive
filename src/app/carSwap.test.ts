@@ -1,8 +1,8 @@
 import { Group, Scene } from 'three';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { CarModel } from '../render/car/buildCar';
 import { CarView } from '../render/car/carView';
-import { ModelCache, ModelSwap, reusePlan } from './carSwap';
+import { LoadGate, ModelCache, ModelSwap, reusePlan } from './carSwap';
 
 /** 시험용 차 모델: 뿌리 노드와 dispose 기록만 있다. */
 function fake(name: string): CarModel & { disposed: boolean } {
@@ -116,6 +116,43 @@ describe('차 모델 바꿔 끼우기(받기 → 그릴 준비 → 교체)', () 
     expect(await done).toBe(false);
     expect(view.model).toBe(first);
   });
+
+  it('busy: 마지막 요청이 끝날 때까지(끼웠든 못 받았든) 참, 취소하면 곧바로 거짓', async () => {
+    const { scene, view } = staged();
+    const swap = new ModelSwap();
+    expect(swap.busy).toBe(false);
+    const a = gate<CarModel>();
+    const first = swap.request(view, scene, { load: () => a.promise });
+    expect(swap.busy).toBe(true);
+    a.open(fake('a'));
+    await first;
+    expect(swap.busy).toBe(false);
+
+    const fail = swap.request(view, scene, { load: () => Promise.reject(new Error('404')) });
+    expect(swap.busy).toBe(true);
+    await fail;
+    expect(swap.busy).toBe(false);
+
+    const c = gate<CarModel>();
+    void swap.request(view, scene, { load: () => c.promise });
+    swap.cancel();
+    expect(swap.busy).toBe(false);
+  });
+
+  it('busy: 옛 요청이 끝나도 더 새 요청이 받는 중이면 참이다', async () => {
+    const { scene, view } = staged();
+    const swap = new ModelSwap();
+    const old = gate<CarModel>();
+    const newer = gate<CarModel>();
+    const oldDone = swap.request(view, scene, { load: () => old.promise });
+    const newDone = swap.request(view, scene, { load: () => newer.promise });
+    old.open(fake('old'));
+    expect(await oldDone).toBe(false);
+    expect(swap.busy).toBe(true);
+    newer.open(fake('new'));
+    expect(await newDone).toBe(true);
+    expect(swap.busy).toBe(false);
+  });
 });
 
 describe('본 차 모델 잠깐 보관(차고에서 되돌아갈 때 다시 받지 않게)', () => {
@@ -202,5 +239,42 @@ describe('상대 차 다시 쓰기(레이스를 다시 세울 때 화면 모델�
 
   it('차종이나 색이 다르면 다시 쓰지 않는다', () => {
     expect(reusePlan([car('gtr', 1)], [car('gtr', 2), car('r8', 1)])).toEqual([-1, -1]);
+  });
+});
+
+describe('받기 순서 문(플레이어 차를 먼저 받고 상대 차는 그 뒤에)', () => {
+  it('막지 않았으면 곧바로 받는다', async () => {
+    const door = new LoadGate();
+    let called = 0;
+    expect(await door.run(() => Promise.resolve(++called))).toBe(1);
+  });
+
+  it('막아 두면 그 약속이 끝날 때까지 받기를 시작하지 않는다(실패로 끝나도 연다)', async () => {
+    const door = new LoadGate();
+    const first = gate<void>();
+    door.hold(first.promise, 60_000);
+    let called = 0;
+    const done = door.run(() => Promise.resolve(++called));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(called).toBe(0);
+    first.fail(new Error('404'));
+    expect(await done).toBe(1);
+  });
+
+  it('너무 오래 걸리면(최대 대기) 기다리지 않고 받는다', async () => {
+    vi.useFakeTimers();
+    try {
+      const door = new LoadGate();
+      door.hold(new Promise(() => {}), 8000);
+      let called = 0;
+      const done = door.run(() => Promise.resolve(++called));
+      await vi.advanceTimersByTimeAsync(7999);
+      expect(called).toBe(0);
+      await vi.advanceTimersByTimeAsync(2);
+      expect(await done).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

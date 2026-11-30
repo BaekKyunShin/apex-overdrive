@@ -27,6 +27,12 @@ describe('SaveStore', () => {
     expect(new SaveStore(storage).data.last.carId).toBe('mazda-rx7');
   });
 
+  it('처음 온 사람의 기본 차는 빨간(기본 색) 람보르기니 아벤타도르 SVJ다(첫 화면의 차)', () => {
+    const d = defaultSave();
+    expect(d.last.carId).toBe('lamborghini-aventador-svj');
+    expect(d.last.paint).toBeUndefined();
+  });
+
   it('랩 기록: 더 빠를 때만 최고 기록이 바뀌고 그때 true', () => {
     const s = new SaveStore(memoryStorage());
     const cond = { carId: 'porsche-911-gt3-rs', timeOfDay: 'sunset', weather: 'clear' } as const;
