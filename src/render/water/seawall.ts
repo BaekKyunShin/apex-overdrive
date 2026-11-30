@@ -344,10 +344,16 @@ diffuseColor.rgb *= mix(1.0, 0.45, ${prefix}Wet.x);
 
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 
+/** 바위 텍스처는 한 번만 받아 같이 쓴다(트랙을 바꿔 안벽을 다시 지어도 GPU 텍스처가 늘지 않게, trackMaterials.photoTexture와 같은 방식). */
+const rockTextures = new Map<string, Texture>();
 function rockTexture(key: string, map: 'color' | 'normal' | 'orm'): Texture {
-  const t = new TextureLoader().load(`${import.meta.env.BASE_URL}assets/props/tex/${key}_${map}.webp`);
+  const id = `${key}_${map}`;
+  const hit = rockTextures.get(id);
+  if (hit) return hit;
+  const t = new TextureLoader().load(`${import.meta.env.BASE_URL}assets/props/tex/${id}.webp`);
   t.anisotropy = 4;
   if (map === 'color') t.colorSpace = SRGBColorSpace;
+  rockTextures.set(id, t);
   return t;
 }
 

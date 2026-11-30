@@ -88,23 +88,48 @@ const SEA_LAMP_RANGE = 700;
 
 const ASSET = (name: string) => `${import.meta.env.BASE_URL}assets/water/${name}`;
 
-/** 받는 동안 쓰는 1×1 텍스처(평평한 법선 / 거품 없음). */
+/** 받는 동안 쓰는 1×1 텍스처(평평한 법선 / 거품 없음): 모든 바다가 같이 쓰고 버리지 않는다. */
+const placeholders = new Map<string, DataTexture>();
 function placeholder(r: number, g: number, b: number): DataTexture {
-  const t = new DataTexture(new Uint8Array([r, g, b, 255]), 1, 1);
-  t.wrapS = RepeatWrapping;
-  t.wrapT = RepeatWrapping;
-  t.needsUpdate = true;
+  const key = `${r},${g},${b}`;
+  let t = placeholders.get(key);
+  if (!t) {
+    t = new DataTexture(new Uint8Array([r, g, b, 255]), 1, 1);
+    t.wrapS = RepeatWrapping;
+    t.wrapT = RepeatWrapping;
+    t.needsUpdate = true;
+    placeholders.set(key, t);
+  }
   return t;
 }
 
-function loadInto(url: string, slot: { value: Texture }, onLoad: (t: Texture) => void): void {
-  new TextureLoader().load(url, (t) => {
-    t.wrapS = RepeatWrapping;
-    t.wrapT = RepeatWrapping;
-    t.anisotropy = 4;
-    onLoad(t);
-    slot.value = t;
-  });
+/**
+ * 수면 텍스처(법선·거품)는 한 번만 받아 모든 바다가 같이 쓴다(트랙을 바꿔 바다를 다시 지어도 GPU 텍스처가 늘지 않게).
+ * 받기 전이면 받은 뒤 slot에 넣는다(그 사이 바다를 버렸으면 넣지 않는다).
+ */
+const sharedTextures = new Map<string, { tex?: Texture; waiting: Set<(t: Texture) => void> }>();
+function useSharedTexture(url: string, use: (t: Texture) => void): () => void {
+  let s = sharedTextures.get(url);
+  if (!s) {
+    const entry: { tex?: Texture; waiting: Set<(t: Texture) => void> } = { waiting: new Set() };
+    sharedTextures.set(url, entry);
+    new TextureLoader().load(url, (t) => {
+      t.wrapS = RepeatWrapping;
+      t.wrapT = RepeatWrapping;
+      t.anisotropy = 4;
+      entry.tex = t;
+      for (const w of entry.waiting) w(t);
+      entry.waiting.clear();
+    });
+    s = entry;
+  }
+  if (s.tex) {
+    use(s.tex);
+    return () => undefined;
+  }
+  const entry = s;
+  entry.waiting.add(use);
+  return () => entry.waiting.delete(use);
 }
 
 /** 층 하나의 GLSL 상수(uv 축 = 바람에서 rot만큼 돌린 방향, 흐름 = 그 축 좌표로 m/s를 타일 단위로). */
@@ -152,9 +177,10 @@ export function buildOcean(opts: OceanOptions): Ocean {
 
   const normalSlot = { value: placeholder(128, 128, 255) as Texture };
   const foamSlot = { value: placeholder(0, 0, 0) as Texture };
-  const loaded: Texture[] = [];
-  loadInto(ASSET('ocean_normal.png'), normalSlot, (t) => loaded.push(t));
-  loadInto(ASSET('ocean_foam.png'), foamSlot, (t) => loaded.push(t));
+  const unuse = [
+    useSharedTexture(ASSET('ocean_normal.png'), (t) => (normalSlot.value = t)),
+    useSharedTexture(ASSET('ocean_foam.png'), (t) => (foamSlot.value = t)),
+  ];
 
   const uniforms = {
     ...shore,
@@ -541,9 +567,8 @@ if (uStreetLights > 0.01) {
       material.dispose();
       shore.uShoreTex.value.dispose();
       rockTex.dispose();
-      for (const t of loaded) t.dispose();
-      normalSlot.value.dispose();
-      foamSlot.value.dispose();
+      // 수면 텍스처·자리표시는 다른(다음) 바다와 같이 쓰므로 버리지 않는다.
+      for (const u of unuse) u();
     },
   };
 }
