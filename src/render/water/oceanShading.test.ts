@@ -6,7 +6,8 @@ import {
   oceanLodGlsl,
   oceanQuality,
   roughnessWithVariance,
-  shoreFoamBand,
+  foamAge,
+  shoreFoamDensity,
   surgeFromHeight,
 } from './oceanShading';
 import { SEA_WAVES, waveTerms } from './waves';
@@ -84,22 +85,54 @@ describe('분산을 더한 거칠기', () => {
   });
 });
 
-describe('안벽 앞 물거품 띠', () => {
-  it('안벽(거리 0 이하)에서 가장 진하고 멀어질수록 줄어 8m 밖은 없다', () => {
-    expect(shoreFoamBand(-1, 0.5, 0.35)).toBeCloseTo(1, 5);
-    expect(shoreFoamBand(0, 0.5, 0.35)).toBeCloseTo(1, 5);
-    let prev = 2;
-    for (let d = 0; d <= 10; d += 0.25) {
-      const v = shoreFoamBand(d, 0.5, 0.35);
-      expect(v).toBeLessThanOrEqual(prev + 1e-12);
-      prev = v;
+describe('안벽 앞 물거품(밀도·수명)', () => {
+  it('파 위상 → 마루가 지나간 뒤 경과(0~1): 마루에서 0, 반 주기 뒤 0.5', () => {
+    expect(foamAge(Math.PI / 2)).toBeCloseTo(0, 10);
+    expect(foamAge(Math.PI / 2 - Math.PI)).toBeCloseTo(0.5, 10);
+    expect(foamAge(Math.PI / 2 - 1e-3)).toBeLessThan(0.01);
+    for (let f = -20; f < 20; f += 0.37) {
+      const a = foamAge(f);
+      expect(a).toBeGreaterThanOrEqual(0);
+      expect(a).toBeLessThan(1);
     }
-    expect(shoreFoamBand(8, 1, 1)).toBe(0);
   });
 
-  it('파가 밀려오면(높은 물) 띠가 넓어지고 빠지면 좁아진다, 거품 양이 많으면 넓다', () => {
-    expect(shoreFoamBand(2.5, 1, 0.35)).toBeGreaterThan(shoreFoamBand(2.5, 0, 0.35));
-    expect(shoreFoamBand(2.5, 0.5, 0.8)).toBeGreaterThan(shoreFoamBand(2.5, 0.5, 0.2));
+  it('안벽에 붙은 띠는 끊기지 않는다: 벽 30cm 안은 어느 시점에도 0.5 이상', () => {
+    for (let age = 0; age < 1; age += 0.05) {
+      for (let d = 0; d <= 0.3; d += 0.05) expect(shoreFoamDensity(d, age, 0.35)).toBeGreaterThanOrEqual(0.5);
+    }
+    expect(shoreFoamDensity(-1, 0.7, 0.35)).toBe(1);
+  });
+
+  it('바다 쪽으로 갈수록 옅어지고(단조) 8m 밖은 없다', () => {
+    for (let age = 0; age < 1; age += 0.1) {
+      let prev = 2;
+      for (let d = 0; d <= 10; d += 0.2) {
+        const v = shoreFoamDensity(d, age, 0.8);
+        expect(v).toBeLessThanOrEqual(prev + 1e-12);
+        prev = v;
+      }
+      expect(shoreFoamDensity(8, age, 1)).toBe(0);
+    }
+  });
+
+  it('파가 부딪힌 뒤 거품이 바다 쪽으로 퍼지며(앞자락이 멀어짐) 시간이 지날수록 옅어진다', () => {
+    // 벽에서 3m: 마루가 막 부딪혔을 때는 아직 거품이 없고, 시간이 지나 퍼져 온 거품이 옅게 닿는다.
+    expect(shoreFoamDensity(3, 0.02, 0.35)).toBe(0);
+    expect(shoreFoamDensity(3, 0.6, 0.35)).toBeGreaterThan(0.05);
+    expect(shoreFoamDensity(1, 0.15, 0.35)).toBeGreaterThan(shoreFoamDensity(1, 0.85, 0.35));
+    // 멀리 퍼진 거품일수록 옅다: 한 주기 동안의 가장 진한 값이 벽에서 멀수록 작다.
+    const peak = (d: number): number => {
+      let m = 0;
+      for (let age = 0; age < 1; age += 0.01) m = Math.max(m, shoreFoamDensity(d, age, 0.35));
+      return m;
+    };
+    expect(peak(3)).toBeLessThan(peak(1.5));
+    expect(peak(1.5)).toBeLessThan(peak(0.6));
+  });
+
+  it('거품 양이 많으면(비바람) 더 넓게 퍼진다', () => {
+    expect(shoreFoamDensity(3, 0.4, 0.8)).toBeGreaterThan(shoreFoamDensity(3, 0.4, 0.2));
   });
 
   it('물 높이 → 밀려옴 0~1(그 자리 파 진폭 합으로 나눔)', () => {

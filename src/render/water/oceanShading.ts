@@ -1,6 +1,6 @@
 import type { QualityLevel } from '../core/quality';
 import { OCEAN_GRID_DEFAULTS, type OceanGridOptions } from './oceanGrid';
-import { SEA_WAVES, glf, lodFade, waveTerms, type Wave } from './waves';
+import { SEA_WAVES, glf, lodFade, waveTerms, type Wave, type WaveTerm } from './waves';
 
 /**
  * 바다 재질(ocean.ts)의 순수 계산: 품질별 구성, 멀어서 뺀 파의 기울기 분산 → 거칠기, 안벽 앞 물거품 띠.
@@ -71,32 +71,60 @@ float seaRoughnessWithVariance(float r, float variance) {
 }
 `;
 
-/** 물거품 띠가 닿는 가장 먼 거리(m): 밀려옴 0 → 1.8m, 1 → 5m, 거품 양에 따라 0.75~1.55배. 최대 7.75m. */
-function foamReach(surge: number, amount: number): number {
-  const s = Math.min(1, Math.max(0, surge));
-  const a = Math.min(1, Math.max(0, amount));
-  return (1.8 + 3.2 * s) * (0.75 + 0.8 * a);
+function smooth(e0: number, e1: number, x: number): number {
+  const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0)));
+  return t * t * (3 - 2 * t);
 }
 
 /**
- * 안벽 앞 물거품 띠 세기(0~1): 안벽(거리 ≤ 0)에서 1, 파가 밀려와 물이 높을 때(surge → 1) 더 멀리 퍼지고
- * 빠질 때 안벽 쪽으로 줄어든다. 재질은 이 값으로 거품 텍스처의 문턱을 낮춘다.
+ * 파 위상 f(= k·(D·p) − ωt) → 그 자리에서 마루가 지나간 뒤 경과(한 주기 = 1, 0~1).
+ * 시간이 흐르면 f가 줄어드므로 마루(sin f = 1, f = π/2)를 지난 뒤 위상 차 π/2 − f를 한 바퀴로 나눈다.
  */
-export function shoreFoamBand(d: number, surge: number, amount: number): number {
-  const reach = foamReach(surge, amount);
+export function foamAge(phase: number): number {
+  const a = (Math.PI / 2 - phase) / (2 * Math.PI);
+  return a - Math.floor(a);
+}
+
+/**
+ * 안벽 앞 물거품 밀도(0~1): 해안 거리 d(m), 마루가 벽에 부딪힌 뒤 경과 age(0~1), 거품 양 amount(seaState.foam).
+ * - 벽에 붙은 거품 띠(폭 2m 남짓): 늘 남는다(벽 30cm 안 ≥ 0.5) — 띠가 끊겨 흰 섬만 떠 있지 않게.
+ * - 파가 부딪힌 거품: 마루가 닿는 순간 벽 앞 1.5m에 진하게 생겨, 바다 쪽으로 퍼지며(최대 5.7m × 양) 옅어진다.
+ */
+export function shoreFoamDensity(d: number, age: number, amount: number): number {
   if (d <= 0) return 1;
-  if (d >= reach) return 0;
-  const t = d / reach;
-  return (1 - t) * (1 - t);
+  const a = Math.min(1, Math.max(0, amount));
+  const spread = (1.5 + 4.2 * age) * (0.75 + 0.5 * a);
+  const patch = Math.exp(-2.0 * age) * (1 - smooth(spread * 0.35, spread, d));
+  const line = (1 - smooth(0.6, 2.4, d)) * (0.5 + 0.25 * a);
+  return Math.min(1, Math.max(0, Math.max(patch, line)));
 }
 
 export const SHORE_FOAM_GLSL = /* glsl */ `
-float seaShoreFoamBand(float d, float surge, float amount) {
-  float reach = (1.8 + 3.2 * clamp(surge, 0.0, 1.0)) * (0.75 + 0.8 * clamp(amount, 0.0, 1.0));
-  float t = clamp(d / reach, 0.0, 1.0);
-  return (1.0 - t) * (1.0 - t);
+float seaFoamAge(float phase) {
+  return fract((1.5707963 - phase) * 0.15915494);
+}
+float seaShoreFoamDensity(float d, float age, float amount) {
+  if (d <= 0.0) return 1.0;
+  float a = clamp(amount, 0.0, 1.0);
+  float spread = (1.5 + 4.2 * age) * (0.75 + 0.5 * a);
+  float fresh = exp(-2.0 * age) * (1.0 - smoothstep(spread * 0.35, spread, d));
+  float line = (1.0 - smoothstep(0.6, 2.4, d)) * (0.5 + 0.25 * a);
+  return clamp(max(fresh, line), 0.0, 1.0);
 }
 `;
+
+/**
+ * 안벽 거품의 수명을 정하는 파 두 개(파장이 14m에 가장 가까운 것들 — 너울은 너무 길고 잔물결은 벽을 크게 치지 않는다):
+ * GLSL `vec2 seaFoamPhase(vec2 p, float t)` = 두 파의 위상(waves와 같은 식). 비스듬히 오는 파라 마루가 벽을 따라 미끄러진다.
+ */
+export function foamPhaseGlsl(waves: readonly Wave[]): string {
+  const terms = waveTerms(waves);
+  const order = terms.map((_, i) => i).sort((i, j) => Math.abs(waves[i]!.length - 14) - Math.abs(waves[j]!.length - 14));
+  const pick = order.slice(0, 2).map((i) => terms[i]!);
+  while (pick.length < 2) pick.push(pick[0]!);
+  const f = (w: WaveTerm) => `dot(p, vec2(${glf(w.k * w.dx)}, ${glf(w.k * w.dz)})) - ${glf(w.omega)} * t`;
+  return `vec2 seaFoamPhase(vec2 p, float t) { return vec2(${f(pick[0]!)}, ${f(pick[1]!)}); }\n`;
+}
 
 /** 그 자리 물 높이 dy(m)와 파 진폭 합 → 밀려옴 0(골)~1(마루). 진폭 합이 0이면 0.5. */
 export function surgeFromHeight(dy: number, ampSum: number): number {

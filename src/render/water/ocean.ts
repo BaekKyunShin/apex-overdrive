@@ -19,7 +19,7 @@ import { ROAD_SSR_UNIFORMS, SSR_RECEIVER_GLSL, WATER_SSR_UNIFORMS, trackWaterRec
 import { SKY_REFLECTION } from '../env/skyReflection';
 import { WET_GLSL, WET_UNIFORMS } from '../weather/wetSurface';
 import { oceanGrid } from './oceanGrid';
-import { ROUGHNESS_VARIANCE_GLSL, SHORE_FOAM_GLSL, oceanLodGlsl, oceanQuality } from './oceanShading';
+import { ROUGHNESS_VARIANCE_GLSL, SHORE_FOAM_GLSL, foamPhaseGlsl, oceanLodGlsl, oceanQuality } from './oceanShading';
 import { seaState } from './seaState';
 import { rockReach, type RockSpot } from './seawall';
 import { SHORE_GLSL, SHORE_TEX_WIDTH, shoreField, shoreUniforms } from './shoreField';
@@ -215,6 +215,7 @@ ${waves}
 ${oceanLodGlsl(q.waves)}
 ${ROUGHNESS_VARIANCE_GLSL}
 ${SHORE_FOAM_GLSL}
+${foamPhaseGlsl(q.waves)}
 ${WET_GLSL}
 ${NORMAL_LAYERS.slice(0, q.normalLayers)
   .map((l, i) => layerGlsl(i, l))
@@ -282,38 +283,47 @@ diffuseColor.rgb = mix(uSeaDeep, uSeaShallow, clamp(0.45 * sNear + 0.35 * sCrest
 // 바람 결(수백 m 크기로 바람이 센 곳·약한 곳): 잔물결 세기가 달라 먼바다에 밝고 어두운 얼룩이 생긴다.
 vec2 sGustP = sp / 170.0 + uSeaWind * (uTime * 0.012);
 float sGust = 0.62 + 0.55 * (rNoise(sGustP) * 0.65 + rNoise(sGustP * 2.3 + 5.1) * 0.35);
-// 물거품: 안벽 앞 띠 + 높은 물마루 + 먼 줄기. 텍스처는 그물 모양(밝은 줄기·어두운 칸)이고 밝을수록 먼저 나타난다.
-// 멀어질수록 문턱만 올리면 밝은 마디만 남아 종이 조각처럼 흩어지므로, 문턱은 조금만 올리고 세기(덮임)로 옅게 한다.
+// 물거품. 밀도는 해안 거리와 수명(비스듬히 오는 두 파의 마루가 벽에 부딪힌 뒤 경과)으로 정하고,
+// 모양은 그물 텍스처 두 축척(2.6m·7.5m, 축·흐름 다르게) + 저주파 얼룩(4~15m)으로 만든다 — 한 무늬가 되풀이되지 않고
+// 덩어리 경계가 깨진다. 옅은 곳은 문턱과 함께 세기도 줄여(종이 조각 같은 흰 섬 대신) 그물 줄기만 흐릿하게 남긴다.
 vec2 sWindP = vec2(-uSeaWind.y, uSeaWind.x);
-vec2 sFuv = vec2(dot(sp, uSeaWind), dot(sp, sWindP)) / 7.0 + vec2(0.0, uTime * 0.012);
-float sFoamT = texture2D(uSeaFoamTex, sFuv).r;
-float sBand = seaShoreFoamBand(sShore, sSurge, uSeaFoam);
-// 방파석 사이·둘레: 바위 바깥 끝까지 거품이 끼고, 그 너머로 바위에 부서진 거품이 옅어진다.
+vec2 sFw = vec2(dot(sp, uSeaWind), dot(sp, sWindP));
+float sF1 = texture2D(uSeaFoamTex, sFw / 2.6 + vec2(0.31, uTime * 0.02)).r;
+float sF2 = texture2D(uSeaFoamTex, mat2(0.8, 0.6, -0.6, 0.8) * sp / 7.5 + vec2(uTime * -0.008, 0.57)).r;
+float sFoamT = 0.5 * sF1 + 0.5 * sF2;
+float sMask = rNoise(sp * 0.11 + 3.3) * 0.6 + rNoise(sp * 0.29 + 7.1) * 0.4;
+float sPatch = rNoise(sp * 0.45 + 1.7);
+vec2 sPh = seaFoamPhase(sp, uTime);
+float sDen = max(seaShoreFoamDensity(sShore, seaFoamAge(sPh.x), uSeaFoam), 0.8 * seaShoreFoamDensity(sShore, seaFoamAge(sPh.y), uSeaFoam));
+// 방파석 사이·둘레: 바위 사이는 성긴 거품, 바위 바깥 끝 너머로 부서진 거품이 퍼지며 옅어진다.
 float sRock = seaRockReach(sp.x);
 if (sRock > 0.05) {
-  // 바위 사이는 성긴 거품(바위 바깥 끝 1.5m 안쪽에서 옅어짐), 바깥 끝 너머로는 띠처럼 퍼진다.
-  float sInside = 1.0 - smoothstep(sRock - 1.5, sRock, sShore);
-  float sEdge = seaShoreFoamBand(max(sShore - sRock, 0.0), sSurge, uSeaFoam) * smoothstep(0.05, 1.5, sRock);
-  sBand = max(sBand, max(sEdge * 0.85, 0.38 * sInside));
+  float sIn = 1.0 - smoothstep(sRock - 1.5, sRock, sShore);
+  float sEdge = seaShoreFoamDensity(max(sShore - sRock, 0.0) + 0.3, seaFoamAge(sPh.x + 1.3), uSeaFoam) * smoothstep(0.05, 1.5, sRock);
+  sDen = max(sDen, max(sEdge * 0.8, 0.4 * sIn));
 }
-// 1~3m 크기 얼룩: 거품이 고르게 깔리지 않고 뭉친 곳·성긴 곳이 생긴다.
-float sPatch = rNoise(sp * 0.35 + 1.7) * 0.6 + rNoise(sp * 1.1 + 4.2) * 0.4;
-float sLo = mix(0.5, -0.32, sBand) - 0.3 * (sPatch - 0.5);
-float sFoam = smoothstep(sLo, sLo + 0.35, sFoamT) * smoothstep(0.0, 0.4, sBand) * mix(0.5 + 0.5 * sPatch, 1.0, smoothstep(0.7, 1.0, sBand));
-// 높은 물마루 흰 거품(바람이 셀 때만: 맑은 날 거품 양 0.35면 거의 없음).
-float sCapT = texture2D(uSeaFoamTex, vec2(dot(sp, uSeaWind), dot(sp, sWindP)) / 12.0 + vec2(uTime * 0.01, 0.37)).r;
-float sCap = min(1.0, smoothstep(0.82, 1.0, sSurge) * max(0.0, uSeaFoam - 0.3) * 1.3 * sGust);
-sFoam = max(sFoam, smoothstep(0.2, 0.55, sCapT) * sCap * (0.4 + 0.6 * sPatch));
+float sD = sDen * (0.65 + 0.7 * sMask);
+float sThr = 0.62 - 0.8 * sD;
+float sFoam = smoothstep(sThr, sThr + 0.4, sFoamT) * smoothstep(0.02, 0.45, sD);
+// 벽 바로 앞 진한 곳은 그물 사이도 잔거품으로 차 부드러운 흰 띠가 된다.
+sFoam = max(sFoam, smoothstep(0.65, 1.05, sD) * (0.45 + 0.4 * sF2));
+// 벽에서 밀려난 거품이 해안선을 따라 길게 늘어져 흩어지는 옅은 줄기(해안 거리를 무늬 좌표로 써서 해안선과 나란하다).
+float sStT = texture2D(uSeaFoamTex, vec2(sp.x / 22.0 + uTime * 0.006, sShore / 3.2)).r;
+float sTrail = (0.3 + uSeaFoam) * (1.0 - smoothstep(3.0, 18.0, sShore)) * smoothstep(1.0, 3.5, sShore) * smoothstep(0.3, 0.8, sMask);
+sFoam = max(sFoam, smoothstep(0.5, 0.85, sStT) * sTrail * 0.5);
+// 높은 물마루 흰 거품: 바람이 셀 때만(맑음 0, 눈 드묾, 비 드문드문).
+float sCapT = texture2D(uSeaFoamTex, sFw / 12.0 + vec2(uTime * 0.01, 0.37)).r;
+float sCap = min(1.0, smoothstep(0.84, 1.0, sSurge) * max(0.0, uSeaFoam - 0.45) * 2.2 * sGust);
+sFoam = max(sFoam, smoothstep(0.3, 0.7, sCapT) * sCap * smoothstep(0.35, 0.75, sMask) * 0.8);
 #ifdef SEA_FOAM_STREAKS
-// 먼 거품 줄기: 안벽에서 밀려난 거품이 바람 방향으로 길게 늘어선 옅은 줄(안벽 가까이 진하게).
+// 먼 바다 바람 줄(비바람에만): 바람 방향으로 길게 늘어선 옅은 거품 줄.
 vec2 sSuv = vec2(dot(sp, uSeaWind) / 60.0, dot(sp, sWindP) / 14.0) + vec2(uTime * 0.004, 0.0);
 float sStreakT = texture2D(uSeaFoamTex, sSuv).r;
-// 가까우면(30m 안) 줄기 무늬가 굵은 붓자국처럼 보여 멀리서만 보인다. 바람이 셀수록(거품 양²) 진하다.
-float sStreakI = uSeaFoam * uSeaFoam * (0.2 + 0.5 * (1.0 - smoothstep(4.0, 60.0, sShore))) * smoothstep(15.0, 40.0, length(vViewPosition));
-sFoam = max(sFoam, smoothstep(0.55, 0.85, sStreakT) * sStreakI * (0.3 + 0.7 * sPatch));
+float sStreakI = smoothstep(0.45, 0.8, uSeaFoam) * 0.4 * smoothstep(15.0, 40.0, length(vViewPosition)) * smoothstep(0.4, 0.8, sMask);
+sFoam = max(sFoam, smoothstep(0.55, 0.85, sStreakT) * sStreakI);
 #endif
 // 두꺼운 거품은 희고, 얇은 그물은 물빛이 비쳐 회색에 가깝다.
-vec3 sFoamCol = vec3(0.86, 0.89, 0.9) * mix(0.62, 1.0, smoothstep(0.25, 0.85, sFoamT));
+vec3 sFoamCol = vec3(0.86, 0.89, 0.9) * mix(0.6, 1.0, smoothstep(0.3, 0.85, sFoamT * (0.6 + 0.6 * sD)));
 diffuseColor.rgb = mix(diffuseColor.rgb, sFoamCol, sFoam);
 `,
       ],
