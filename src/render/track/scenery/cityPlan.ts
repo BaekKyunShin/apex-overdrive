@@ -126,6 +126,9 @@ type Zone = 'downtown' | 'harbor' | 'mid' | 'seafront';
 const SEAFRONT_DEPTH = 160;
 const DOWNTOWN_DEPTH = 450;
 
+/** 해안 도로 바다 쪽 산책로 나무: 15m 칸 every개마다 하나, 방호벽에서 behind(m) 뒤. */
+const SEA_TREE = { every: 5, behind: 9.5 } as const;
+
 export const LAMP_SPACING = 36;
 export const LAMP_OFFSET = 14;
 
@@ -395,11 +398,14 @@ export function planCity(track: Track, def: TrackDef, seed: number, density: num
   const trees: TreeSpot[] = [];
   const TREE_BLOCK = 120;
   const rowBlocks = Array.from({ length: Math.ceil(track.length / TREE_BLOCK) * 2 }, () => rng.chance(0.5 * density));
-  for (let s = 6; s < track.length; s += 15) {
+  // 해안 도로(바다 쪽 낮은 방호벽 구간): 바다를 가리지 않게 SEA_TREE.every칸(75m)마다, 방호벽에서 더 물러서 드문드문.
+  for (let s = 6, slot = 0; s < track.length; s += 15, slot++) {
     const i = idx(s);
     for (const side of [1, -1] as const) {
       const wall = side > 0 ? track.wallLeft[i]! : track.wallRight[i]!;
-      const off = side * (wall + 4.5);
+      const seaSide = (side > 0 ? seawall.left : seawall.right)[i]! > 0;
+      if (seaSide && slot % SEA_TREE.every !== 0) continue;
+      const off = side * (wall + (seaSide ? SEA_TREE.behind : 4.5));
       const x = track.px[i]! + track.lx[i]! * off;
       const z = track.pz[i]! + track.lz[i]! * off;
       const promenade = isSea(track.px[i]! + track.lx[i]! * side * (wall + 24), track.pz[i]! + track.lz[i]! * side * (wall + 24));

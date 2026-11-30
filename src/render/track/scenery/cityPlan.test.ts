@@ -278,6 +278,22 @@ describe('planCity — 해안 코스(바다와의 거리로 구역 판정)', () 
     for (let i = st.index0; i !== st.index1; i = (i + 1) % ct.count) expect(left[i]! + right[i]!).toBe(0);
   });
 
+  it('바다 쪽 낮은 방호벽 구간의 산책로 나무는 60m 넘게 띄우고 방호벽에서 8m 넘게 떨어뜨린다(바다를 가리지 않게)', () => {
+    const seaTrees: { s: number; behind: number }[] = [];
+    for (const t of cp.trees) {
+      const i = cf.nearest(t.x, t.z);
+      const lat = (t.x - ct.px[i]!) * ct.lx[i]! + (t.z - ct.pz[i]!) * ct.lz[i]!;
+      const side = lat > 0 ? 1 : -1;
+      if ((side > 0 ? cp.seawall.left : cp.seawall.right)[i]! <= 0) continue;
+      seaTrees.push({ s: i * ct.spacing, behind: Math.abs(lat) - (side > 0 ? ct.wallLeft[i]! : ct.wallRight[i]!) });
+    }
+    seaTrees.sort((a, b) => a.s - b.s);
+    for (let k = 1; k < seaTrees.length; k++) expect(seaTrees[k]!.s - seaTrees[k - 1]!.s).toBeGreaterThan(60);
+    for (const t of seaTrees) expect(t.behind).toBeGreaterThan(8);
+    // 도시 쪽은 그대로 가로수 줄이 있다.
+    expect(cp.trees.length - seaTrees.length).toBeGreaterThan(60);
+  });
+
   it('관중석과 피트 건물은 바다에 걸리지 않는다', () => {
     const st = cp.grandstands[0]!;
     for (let i = st.index0; i !== st.index1; i = (i + 5) % ct.count) {

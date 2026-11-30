@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CITY_CIRCUIT, CITY_OVERPASS } from '../../../data/tracks/city';
+import { COAST_CIRCUIT } from '../../../data/tracks/coast';
 import { buildTrack } from '../../../sim/track/track';
 import { planCity } from './cityPlan';
 import { Footprints, TrackField } from './placement';
@@ -191,5 +192,21 @@ describe('footprintOf', () => {
       expect(f.d).toBeGreaterThan(0.1);
     }
     expect(footprintOf('bench', 0).w).toBeGreaterThan(2);
+  });
+
+  it('해안 코스: 바다 쪽 낮은 방호벽 구간에는 키 큰 소품(신호등·가로등·표지판)을 세우지 않는다(바다를 가리지 않게)', () => {
+    const ct = buildTrack(COAST_CIRCUIT.layout);
+    const cp = planCity(ct, COAST_CIRCUIT, 7, 1);
+    const coastProps = planStreetProps(ct, COAST_CIRCUIT, cp, 7, 1);
+    let tallSea = 0;
+    let tallLand = 0;
+    for (const p of coastProps) {
+      if (p.kind !== 'trafficLight' && p.kind !== 'lamp' && p.kind !== 'sign') continue;
+      const blend = (p.side > 0 ? cp.seawall.left : cp.seawall.right)[p.index]!;
+      if (blend > 0) tallSea++;
+      else tallLand++;
+    }
+    expect(tallSea).toBe(0);
+    expect(tallLand).toBeGreaterThan(40);
   });
 });
