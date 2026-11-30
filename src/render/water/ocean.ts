@@ -12,6 +12,7 @@ import {
 import type { Conditions } from '../../data/conditions';
 import { patchMaterial } from '../core/materialPatch';
 import type { QualityLevel } from '../core/quality';
+import { ROAD_SSR_UNIFORMS, SSR_RECEIVER_GLSL, WATER_SSR_UNIFORMS, trackWaterReceiver, waterSsrAlphaGlsl } from '../core/ssrState';
 import { SKY_REFLECTION } from '../env/skyReflection';
 import { WET_GLSL, WET_UNIFORMS } from '../weather/wetSurface';
 import { oceanGrid } from './oceanGrid';
@@ -142,6 +143,10 @@ export function buildOcean(opts: OceanOptions): Ocean {
     uSeaSpecMax: { value: 25 },
     uSeaNormalTex: normalSlot,
     uSeaFoamTex: foamSlot,
+    ...ROAD_SSR_UNIFORMS,
+    ...WATER_SSR_UNIFORMS,
+    /** 지금 카메라 투영 배율(P[0][0], P[1][1]): 물결 반사 흔들기를 화면 좌표로. */
+    uSeaProjScale: { value: new Vector2(1, 1) },
   };
 
   const material = new MeshStandardMaterial({ color: 0x0a2a46, roughness: 0.04, metalness: 0 });
@@ -205,6 +210,9 @@ uniform float uSeaSpecMax;
 uniform float uRain;
 uniform sampler2D uSeaNormalTex;
 uniform sampler2D uSeaFoamTex;
+uniform float uWaterSsrOn;
+uniform vec2 uSeaProjScale;
+${SSR_RECEIVER_GLSL}
 varying vec3 vSeaP;
 varying vec3 vSeaW;
 varying float vSeaAmpL;
@@ -292,8 +300,34 @@ sGrad *= 1.0 - 0.75 * sFoam;
 vec3 sN = normalize(vec3(-sGrad.x, 1.0, -sGrad.y));
 normal = normalize((viewMatrix * vec4(sN, 0.0)).xyz);
 roughnessFactor = mix(seaRoughnessWithVariance(roughnessFactor, sVar), 0.7, sFoam);
+// 화면 반사(SSR): 반사 버퍼는 평평한 수면 기준이다. 물결 법선으로 기울어진 반사 광선이 보는 곳(먼 물체 기준)을
+// 화면에서 찾아 그만큼 비켜 읽는다 — 반사가 물결 따라 일렁이고 불빛이 세로로 길게 끊어진 빛기둥이 된다.
+// 먼 물체 기준 식의 0.6배(가까운 물체는 덜 비켜난다), 화면 높이 ±20%까지.
+vec3 sVv = normalize(vViewPosition);
+vec3 sRv = reflect(-sVv, normal);
+vec3 sMv = sRv - 2.0 * dot(sRv, sUpV) * sUpV;
+vec2 sPm = uSeaProjScale * 0.5;
+vec2 sShake = sPm * (sMv.xy / max(-sMv.z, 0.05) - (-sVv.xy) / max(sVv.z, 0.05));
+sShake = clamp(sShake * 0.6, vec2(-0.2), vec2(0.2)) * (1.0 - sFoam);
+// 반사 번짐 거칠기를 반사 세기로 적는다(reflectionMath.coverageRoughness: 0.98 = 거울, 0.78 = 넓게 번짐).
+// 물결은 비켜 읽기로 이미 흔들리므로 번짐은 짧게(넓게 번지면 작은 불빛이 묽어져 사라진다), 먼 물만 조금 더.
+float sSsrW = (1.0 - sFoam) * mix(0.95, 0.86, smoothstep(0.12, 0.4, roughnessFactor));
 `,
       ],
+      // 하늘 반사맵 대신 화면 반사(지난 프레임 반사 패스, 정보 없는 곳은 하늘 반사 그대로).
+      [
+        '#include <lights_fragment_maps>',
+        /* glsl */ `
+if (uWaterSsrOn > 0.5) {
+  vec3 sEnv = radiance;
+  radiance = ssrRadiance(vSeaW, sShake, sEnv);
+  // 반사된 광원(가로등·창문·전조등)은 실제로는 장면 값보다 훨씬 밝다: 물결에 쪼개진 빛기둥이 보이도록 밝은 부분만 더 살린다.
+  vec3 sHit = max(radiance - sEnv, vec3(0.0));
+  radiance += sHit * (5.0 * smoothstep(0.5, 4.0, max(sHit.r, max(sHit.g, sHit.b))));
+}
+`,
+      ],
+      ['#include <dithering_fragment>', waterSsrAlphaGlsl('sSsrW')],
       [
         '#include <lights_physical_fragment>',
         // 물의 굴절률 1.33 → F0 0.02(표준 재질은 0.04).
@@ -323,8 +357,14 @@ reflectedLight.directSpecular = min(reflectedLight.directSpecular, vec3(uSeaSpec
     ],
   });
 
+  // 화면 반사를 받는 수면으로 등록(품질 낮음은 반사 패스가 없어 등록하지 않는다).
+  let receiving = opts.quality !== 'low';
+  if (receiving) trackWaterReceiver(1);
+
   const mesh = new Mesh(geometry, material);
   mesh.name = 'ocean';
+  // 확인 페이지(lab/water)에서 세기를 바로 바꿔 볼 수 있게.
+  mesh.userData.seaUniforms = uniforms;
   mesh.frustumCulled = false;
   mesh.receiveShadow = true;
   mesh.castShadow = false;
@@ -336,6 +376,8 @@ reflectedLight.directSpecular = min(reflectedLight.directSpecular, vec3(uSeaSpec
     const e = camera.matrixWorld.elements;
     mesh.position.set(Math.round(e[12]! / snap) * snap, opts.level, Math.round(e[14]! / snap) * snap);
     mesh.updateMatrixWorld();
+    const pe = camera.projectionMatrix.elements;
+    uniforms.uSeaProjScale.value.set(pe[0]!, pe[5]!);
     const env = SKY_REFLECTION.texture;
     if (env && material.envMap !== env) material.envMap = env;
     material.envMapIntensity = SKY_REFLECTION.intensity;
@@ -355,6 +397,8 @@ reflectedLight.directSpecular = min(reflectedLight.directSpecular, vec3(uSeaSpec
       material.roughness = s.roughness;
     },
     dispose() {
+      if (receiving) trackWaterReceiver(-1);
+      receiving = false;
       geometry.dispose();
       material.dispose();
       shore.uShoreTex.value.dispose();

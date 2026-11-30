@@ -16,7 +16,7 @@ import {
   type WebGLRenderer,
 } from 'three';
 import { REFLECTION_MATH_GLSL } from './reflectionMath';
-import { ROAD_REFLECTIONS, ROAD_SSR_UNIFORMS, roadReflectionsActive, trackReflectionPass } from './ssrState';
+import { ROAD_REFLECTIONS, ROAD_SSR_UNIFORMS, reflectionPassActive, trackReflectionPass } from './ssrState';
 
 export { ROAD_REFLECTIONS, ROAD_SSR_MIN_WETNESS, ROAD_SSR_UNIFORMS, roadReflectionsActive } from './ssrState';
 
@@ -29,7 +29,8 @@ export { ROAD_REFLECTIONS, ROAD_SSR_MIN_WETNESS, ROAD_SSR_UNIFORMS, roadReflecti
  *
  * 1) 추적(반 해상도): 노면 픽셀에서 위로 튄 광선을 깊이 버퍼 위로 걸어(가까운 곳 촘촘히 → 이분 탐색) 맞은 곳 색을 가져온다.
  * 2) 번짐(반 해상도): 거칠기·시선 각·접촉 거리로 세로로 긴 줄기 모양으로 모은다(밉맵으로 가로 폭).
- * 그리기 2회, 마른 날(젖음 < ROAD_SSR_MIN_WETNESS)에는 패스 전체를 건너뛴다.
+ * 그리기 2회. 마른 날(젖음 < ROAD_SSR_MIN_WETNESS)이고 반사 받는 수면(바다)도 없으면 패스 전체를 건너뛴다.
+ * 수면은 날씨와 무관하게 받는다(ssrState.waterReflectionsActive) — 마른 날에는 수면 픽셀만 알파에 표시해 광선을 쏜다.
  */
 
 const VERTEX = /* glsl */ `
@@ -73,6 +74,12 @@ uniform vec2 uFullSize;
 layout(location = 0) out vec4 outColor;
 layout(location = 1) out vec4 outInfo;
 
+/** 장면 알파 → 반사 세기: 노면은 −세기(−1~0), 수면은 −1 − 세기(−2~−1). 반사를 안 받으면 0. */
+float reflectWeight(float a) {
+  float m = max(-a, 0.0);
+  return m > 1.0 ? m - 1.0 : m;
+}
+
 void main() {
   ivec2 full = ivec2(uFullSize);
   ivec2 base = min(ivec2(gl_FragCoord.xy) * 2, full - 2);
@@ -92,7 +99,7 @@ void main() {
     return;
   }
   float cnt = step(a00, -0.004) + step(a10, -0.004) + step(a01, -0.004) + step(a11, -0.004);
-  float weight = clamp((max(-a00, 0.0) + max(-a10, 0.0) + max(-a01, 0.0) + max(-a11, 0.0)) / max(cnt, 1.0), 0.0, 1.0);
+  float weight = clamp((reflectWeight(a00) + reflectWeight(a10) + reflectWeight(a01) + reflectWeight(a11)) / max(cnt, 1.0), 0.0, 1.0);
 
   vec2 uv = (vec2(pick) + 0.5) / uFullSize;
   vec3 P = viewPosition(uv, texelFetch(tDepth, pick, 0).r);
@@ -132,6 +139,12 @@ void main() {
     float rayW = 1.0 / mix(k0, k1, t);
     float sw = sceneW(s0 + dir * t);
     if (rayW > sw && rayW - sw < hitThickness(sw, rayW - wPrev)) {
+      // 수면 픽셀(알파 −1 아래)은 가리개로 치지 않는다: 스치는 반사 광선이 앞 물결 마루에 막혀 반사가 사라지지 않게.
+      if (textureLod(tColor, s0 + dir * t, 0.0).a < -1.0) {
+        tPrev = t;
+        wPrev = rayW;
+        continue;
+      }
       tLo = tPrev;
       tHi = t;
       break;
@@ -152,6 +165,12 @@ void main() {
   vec2 hs = s0 + dir * tHi;
   float conf = edgeFade(hs, 0.08) * (1.0 - smoothstep(0.85, 1.0, tHi)) * smoothstep(-0.02, -0.12, R.z);
   vec3 c = textureLod(tColor, hs, 0.0).rgb;
+  if (amin < -1.0) {
+    // 수면: 먼 가로등처럼 화면에서 한두 픽셀인 광원도 물결에 쪼개진 빛기둥이 되도록 맞은 곳 둘레(4×4)의 가장 밝은 빛을 쓴다.
+    vec2 o = 1.5 / uFullSize;
+    c = max(max(c, textureLod(tColor, hs + o, 0.0).rgb), max(textureLod(tColor, hs - o, 0.0).rgb, textureLod(tColor, hs + vec2(o.x, -o.y), 0.0).rgb));
+    c = max(c, textureLod(tColor, hs + vec2(-o.x, o.y), 0.0).rgb);
+  }
   // 광원(가로등·간판·테일램프)은 실제로 장면 값보다 훨씬 밝다: 반사에서 조금 더 살려 줄기가 또렷하게.
   // 빨간 테일램프처럼 한 채널만 밝은 빛도 광원으로 본다(밝기 대신 가장 센 채널).
   // 아주 밝은 점 하나가 번짐 전체를 덮지 않게 상한(반짝임 방지).
@@ -266,10 +285,10 @@ export class RoadReflections extends Pass {
     // 장면 버퍼는 읽기만 한다(반사는 다음 프레임 재질이 읽는다).
     this.needsSwap = false;
     trackReflectionPass(1);
-    // 날씨가 마르면 합성기가 이 패스를 건너뛴다. 꺼지는 순간 반사 버퍼를 비워, 다시 켜질 때 옛 반사가 비치지 않게 한다.
+    // 날씨가 마르고 수면도 없으면 합성기가 이 패스를 건너뛴다. 꺼지는 순간 반사 버퍼를 비워, 다시 켜질 때 옛 반사가 비치지 않게 한다.
     Object.defineProperty(this, 'enabled', {
       get: () => {
-        const active = this.wanted && !this.disposed && roadReflectionsActive();
+        const active = this.wanted && !this.disposed && reflectionPassActive();
         if (!active && this.wasActive) this.clearReflections();
         this.wasActive = active;
         return active;

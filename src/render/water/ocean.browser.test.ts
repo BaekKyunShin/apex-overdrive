@@ -16,7 +16,9 @@ import {
 } from 'three';
 import { resolveConditions } from '../../data/conditions';
 import { GLOBAL_UNIFORMS } from '../core/materialPatch';
-import { QUALITY_LEVELS } from '../core/quality';
+import { RenderPipeline } from '../core/pipeline';
+import { QUALITY_LEVELS, qualitySettings } from '../core/quality';
+import { trackReflectionPass, waterReflectionsActive } from '../core/ssrState';
 import { SKY_REFLECTION } from '../env/skyReflection';
 import { buildOcean } from './ocean';
 
@@ -170,5 +172,39 @@ describe('바다 수면(ocean.ts)', () => {
     }
     expect(wetLand / land).toBe(0);
     expect(wetSea / sea).toBe(1);
+  });
+
+  it('수면 반사(SSR)는 품질 중간·높음 바다만 켠다(낮음은 수신자로 등록하지 않는다), 바다를 버리면 해제', () => {
+    trackReflectionPass(1);
+    try {
+      const low = buildOcean({ seaEdge: EDGE, level: -1.2, quality: 'low' });
+      expect(waterReflectionsActive()).toBe(false);
+      const high = buildOcean({ seaEdge: EDGE, level: -1.2, quality: 'high' });
+      expect(waterReflectionsActive()).toBe(true);
+      high.dispose();
+      high.dispose();
+      expect(waterReflectionsActive()).toBe(false);
+      low.dispose();
+    } finally {
+      trackReflectionPass(-1);
+    }
+  });
+
+  it('후처리 파이프라인(높음)으로 그려도 최종 알파는 1이다(수면이 알파에 −반사 세기를 적어도)', () => {
+    const { s, ocean } = scene('high');
+    const canvas = document.createElement('canvas');
+    const p = new RenderPipeline(canvas, s, seaCamera(), qualitySettings('high'), { preserveDrawingBuffer: true });
+    p.setSize(W, H, 1);
+    for (let f = 0; f < 3; f++) p.render(1 / 60);
+    const gl = p.renderer.getContext();
+    const px = new Uint8Array(W * H * 4);
+    gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    const glError = gl.getError();
+    p.dispose();
+    ocean.dispose();
+    let minAlpha = 255;
+    for (let i = 3; i < px.length; i += 4) minAlpha = Math.min(minAlpha, px[i]!);
+    expect(glError).toBe(0);
+    expect(minAlpha).toBe(255);
   });
 });

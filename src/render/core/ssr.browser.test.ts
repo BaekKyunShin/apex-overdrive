@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { GLOBAL_UNIFORMS } from './materialPatch';
 import { RenderPipeline } from './pipeline';
 import { qualitySettings } from './quality';
-import { ROAD_SSR_UNIFORMS, SSR_RECEIVER_GLSL } from './ssrState';
+import { ROAD_SSR_UNIFORMS, SSR_RECEIVER_GLSL, WATER_SSR_UNIFORMS, trackWaterReceiver, waterSsrAlphaGlsl } from './ssrState';
 
 const W = 160;
 const H = 120;
@@ -25,6 +25,22 @@ void main() {
   });
 }
 
+/** 수면 대역(바다 재질과 같은 약속): 젖음과 무관하게 uWaterSsrOn이면 알파에 −세기를 적고 반사 버퍼를 읽는다. */
+function waterMaterial(weight: number): ShaderMaterial {
+  return new ShaderMaterial({
+    uniforms: { ...ROAD_SSR_UNIFORMS, ...WATER_SSR_UNIFORMS },
+    vertexShader: 'varying vec3 vW;\nvoid main() { vW = (modelMatrix * vec4(position, 1.0)).xyz; gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0); }',
+    fragmentShader: `${SSR_RECEIVER_GLSL}
+uniform float uWaterSsrOn;
+varying vec3 vW;
+void main() {
+  vec3 r = uWaterSsrOn > 0.5 ? ssrRadiance(vW, vec2(0.0), vec3(0.0)) : vec3(0.0);
+  gl_FragColor = vec4(vec3(0.02) + r * 0.6, 1.0);
+  ${waterSsrAlphaGlsl(weight.toFixed(3))}
+}`,
+  });
+}
+
 interface Shot {
   px: Uint8Array;
   glError: number;
@@ -35,18 +51,34 @@ interface Shot {
  * 카메라(높이 1.2m) 앞 노면 위 14m 지점, 높이 2.2m에 밝은 상자. 상자의 거울상은 노면 약 5m 앞(화면 아래쪽 30% 높이)에 생긴다.
  * frames: 그릴 프레임 수(반사는 다음 프레임부터 보인다).
  */
-function render(opts: { reflections: boolean; wetness: number; weight?: number; frames?: number; box?: number; bloom?: boolean }): Shot {
+function render(opts: {
+  reflections: boolean;
+  wetness: number;
+  weight?: number;
+  frames?: number;
+  box?: number;
+  bloom?: boolean;
+  water?: boolean;
+  /** 거울상과 상자 사이에 반사 광선을 막는 낮은 턱(물결 마루 대역): 수면 픽셀로 표시하거나 보통 물체로. */
+  occluder?: 'water' | 'solid';
+}): Shot {
   GLOBAL_UNIFORMS.uWetness.value = opts.wetness;
   const canvas = document.createElement('canvas');
   const scene = new Scene();
   scene.background = new Color(0.01, 0.01, 0.012);
-  const road = new Mesh(new PlaneGeometry(40, 80).rotateX(-Math.PI / 2), roadMaterial(opts.weight ?? 1));
+  const road = new Mesh(new PlaneGeometry(40, 80).rotateX(-Math.PI / 2), (opts.water ? waterMaterial : roadMaterial)(opts.weight ?? 1));
   road.position.set(0, 0, -30);
   scene.add(road);
   const k = opts.box ?? 6;
   const box = new Mesh(new BoxGeometry(1.2, 0.6, 0.4), new MeshBasicMaterial({ color: new Color(k, k, k * 0.8) }));
   box.position.set(0, 2.2, -14);
   scene.add(box);
+  if (opts.occluder) {
+    const mat = opts.occluder === 'water' ? waterMaterial(opts.weight ?? 1) : new MeshBasicMaterial({ color: new Color(0.02, 0.02, 0.02) });
+    const crest = new Mesh(new BoxGeometry(6, 0.5, 0.3), mat);
+    crest.position.set(0, 0.25, -6.2);
+    scene.add(crest);
+  }
   const camera = new PerspectiveCamera(50, W / H, 0.2, 500);
   camera.position.set(0, 1.2, 0);
   camera.lookAt(0, 0.6, -10);
@@ -185,6 +217,62 @@ describe('젖은 노면 반사(SSR)', () => {
     }
     expect(b).toBeGreaterThan(120);
     expect(a).toBeGreaterThan(b * 0.8);
+  });
+
+  it('마른 날에도 수면 수신자가 있으면 패스가 돌아 수면에 거울상이 생긴다(노면 uSsrOn은 0)', () => {
+    trackWaterReceiver(1);
+    try {
+      const on = render({ reflections: true, wetness: 0, water: true });
+      const off = render({ reflections: false, wetness: 0, water: true });
+      let gain = 0;
+      for (let y = 26; y < 46; y++) gain = Math.max(gain, lum(on, W / 2, y) - lum(off, W / 2, y));
+      expect(gain).toBeGreaterThan(60);
+      expect(on.glError).toBe(0);
+    } finally {
+      trackWaterReceiver(-1);
+    }
+  });
+
+  it('수면 반사 광선은 다른 물결(수면 픽셀)에 막히지 않는다 — 보통 물체에는 막힌다', () => {
+    trackWaterReceiver(1);
+    try {
+      const gainOf = (occluder: 'water' | 'solid'): number => {
+        const on = render({ reflections: true, wetness: 0, water: true, occluder, bloom: false });
+        const off = render({ reflections: false, wetness: 0, water: true, occluder, bloom: false });
+        let g = 0;
+        for (let y = 26; y < 40; y++) g = Math.max(g, lum(on, W / 2, y) - lum(off, W / 2, y));
+        return g;
+      };
+      const throughWater = gainOf('water');
+      const blocked = gainOf('solid');
+      expect(throughWater).toBeGreaterThan(60);
+      expect(blocked).toBeLessThan(throughWater * 0.4);
+    } finally {
+      trackWaterReceiver(-1);
+    }
+  });
+
+  it('수면 반사 상태는 노면과 따로: 패스가 있고 수면이 있을 때만 uWaterSsrOn = 1, 노면 uSsrOn은 젖음을 따른다', () => {
+    const canvas = document.createElement('canvas');
+    const camera = new PerspectiveCamera(50, 1, 0.2, 100);
+    const p = new RenderPipeline(canvas, new Scene(), camera, qualitySettings('low'), { reflections: true });
+    try {
+      GLOBAL_UNIFORMS.uWetness.value = 0;
+      expect(WATER_SSR_UNIFORMS.uWaterSsrOn.value).toBe(0);
+      trackWaterReceiver(1);
+      expect(WATER_SSR_UNIFORMS.uWaterSsrOn.value).toBe(1);
+      expect(ROAD_SSR_UNIFORMS.uSsrOn.value).toBe(0);
+      expect(p.reflections!.enabled).toBe(true);
+      trackWaterReceiver(-1);
+      expect(WATER_SSR_UNIFORMS.uWaterSsrOn.value).toBe(0);
+      expect(p.reflections!.enabled).toBe(false);
+    } finally {
+      p.dispose();
+    }
+    // 패스가 없으면(품질 낮음 기본) 수면이 있어도 꺼진다.
+    trackWaterReceiver(1);
+    expect(WATER_SSR_UNIFORMS.uWaterSsrOn.value).toBe(0);
+    trackWaterReceiver(-1);
   });
 
   it('그리기는 2회만 늘어난다(추적·번짐, 반 해상도)', () => {
