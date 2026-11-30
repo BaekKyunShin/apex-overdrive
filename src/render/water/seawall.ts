@@ -303,11 +303,11 @@ vec2 seaWet(vec3 wp) {
   float water = uSeaLevel + seaDisplace(wp.xz, uTime, amp, n).y;
   // 최근 파가 친 높이: 파고 + 물보라(불규칙한 위 경계). 그 위는 마른 콘크리트.
   float splash = uSeaLevel + amp * ${glf(ampSum)} + 0.3 + 0.35 * rNoise(vec2(dot(wp.xz, vec2(0.71, 0.7)) * 0.45, 3.0)) + 0.12 * rNoise(wp.xz * 2.3);
-  float wetNow = 1.0 - smoothstep(water + 0.02, water + 0.3, wp.y);
-  float wetRecent = 1.0 - smoothstep(splash - 0.15, splash + 0.1, wp.y);
+  float wetNow = 1.0 - smoothstep(water + 0.02, water + 0.35, wp.y);
+  float wetRecent = 1.0 - smoothstep(splash - 0.25, splash + 0.15, wp.y);
   float wet = max(wetNow, 0.8 * wetRecent);
   // 물 닿는 높이 둘레(잔잔한 수면 −0.6 ~ +0.55): 이끼·따개비.
-  float band = smoothstep(uSeaLevel + 0.6 + 0.2 * rNoise(wp.xz * 0.9), uSeaLevel + 0.2, wp.y) * smoothstep(uSeaLevel - 1.4, uSeaLevel - 0.5, wp.y);
+  float band = smoothstep(uSeaLevel + 0.65 + 0.2 * rNoise(wp.xz * 0.7), uSeaLevel + 0.1, wp.y) * smoothstep(uSeaLevel - 1.4, uSeaLevel - 0.5, wp.y);
   return vec2(wet, band);
 }
 `;
@@ -317,17 +317,28 @@ vec2 seaWet(vec3 wp) {
  * 높이별 변화(prefix = 재질 varying 접두사, q = 표면 위 2차원 좌표(m) — 이끼·따개비 무늬용).
  * 따개비는 부드러운 잡음 점으로(계단 해시는 멀리서 바둑판처럼 깨진다), 화면 한 픽셀보다 작아지면 옅게 사라진다.
  */
-const WET_PARTS = (prefix: string, q: string) => /* glsl */ `
+const WET_PARTS = (prefix: string, q: string, barnacles = 1) => /* glsl */ `
 vec2 ${prefix}Wet = seaWet(${prefix}W);
-vec2 ${prefix}Q = ${q};
+// 무늬 좌표를 돌려 쓴다(값 잡음 격자가 가로세로 계단으로 보이지 않게).
+vec2 ${prefix}Q = mat2(0.8, -0.6, 0.6, 0.8) * (${q});
 float ${prefix}Fp = length(fwidth(${prefix}Q));
-float ${prefix}Moss = ${prefix}Wet.y * smoothstep(0.3, 0.62, rNoise(${prefix}Q * 1.6) * 0.65 + rNoise(${prefix}Q * 5.5) * 0.35);
-float ${prefix}Barn = ${prefix}Wet.y * smoothstep(0.62, 0.78, rNoise(${prefix}Q * 34.0) * 0.7 + rNoise(${prefix}Q * 3.0) * 0.3) * (1.0 - smoothstep(0.008, 0.03, ${prefix}Fp))
-  * smoothstep(uSeaLevel - 0.3, uSeaLevel + 0.3, ${prefix}W.y);
+// 이끼: 부드러운 얼룩(문턱을 넓게, 두 축척을 섞어 경계가 둥글게).
+float ${prefix}MossN = rNoise(${prefix}Q * 1.3) * 0.6 + rNoise(${prefix}Q * 3.7 + 2.1) * 0.4;
+float ${prefix}Moss = ${prefix}Wet.y * smoothstep(0.3, 0.72, ${prefix}MossN);
+// 따개비: 9cm 칸마다 둥근 점(가운데·크기 무작위). 칸이 화면 한 픽셀에 가까워지면 평균(회색 기운)으로 넘긴다.
+vec2 ${prefix}Bc = ${prefix}Q * 11.0;
+vec2 ${prefix}Bi = floor(${prefix}Bc);
+vec2 ${prefix}Bo = vec2(rHash(${prefix}Bi + 3.1), rHash(${prefix}Bi + 7.7)) * 0.6 + 0.2;
+float ${prefix}Br = 0.08 + 0.14 * rHash(${prefix}Bi + 11.3);
+float ${prefix}Bd = length(fract(${prefix}Bc) - ${prefix}Bo);
+float ${prefix}Bpx = ${prefix}Fp * 11.0;
+float ${prefix}Dot = (1.0 - smoothstep(${prefix}Br - ${prefix}Bpx, ${prefix}Br + ${prefix}Bpx, ${prefix}Bd)) * step(0.62, rHash(${prefix}Bi + 5.5));
+${prefix}Dot = mix(${prefix}Dot, 0.06, smoothstep(0.25, 0.8, ${prefix}Bpx));
+float ${prefix}Barn = ${glf(barnacles)} * ${prefix}Wet.y * ${prefix}Dot * smoothstep(0.35, 0.7, rNoise(${prefix}Q * 0.8 + 5.0)) * smoothstep(uSeaLevel - 0.3, uSeaLevel + 0.3, ${prefix}W.y);
 // 띠 바탕: 젖은 콘크리트보다 어두운 갈녹색 물때, 그 위에 이끼(짙은 녹색)·따개비(흰 회색).
 diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.55, 0.56, 0.45), ${prefix}Wet.y);
-diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.045, 0.06, 0.03), ${prefix}Moss * 0.9);
-diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.36, 0.35, 0.32), ${prefix}Barn * 0.5);
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.045, 0.06, 0.03), ${prefix}Moss * 0.85);
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.3, 0.3, 0.28), ${prefix}Barn * 0.45);
 diffuseColor.rgb *= mix(1.0, 0.45, ${prefix}Wet.x);
 `;
 
@@ -427,21 +438,37 @@ ${WET_PARTS('vWall', 'vWallUv')}
       roughnessMap: rorm,
       aoMap: rorm,
       // 원본은 갈색 풍화암: 방파제 사석(화강암·콘크리트)처럼 회색 쪽으로.
-      color: 0x9aa0a4,
+      color: 0xb6bcc0,
       roughness: 1,
       metalness: 0,
     });
     patchMaterial(mat, {
       key: 'apex-rock',
       uniforms: shared,
-      vertexHeader: 'varying vec3 vRockW;',
-      vertexAfter: [['#include <worldpos_vertex>', 'vRockW = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;']],
-      fragmentHeader: WET_GLSL + 'varying vec3 vRockW;\n' + wetGlsl(),
+      vertexHeader: 'varying vec3 vRockW;\nvarying vec3 vRockL;\nvarying vec3 vRockLN;',
+      vertexAfter: [
+        [
+          '#include <worldpos_vertex>',
+          // 바위 자기 좌표(m): 키운 크기만큼 늘여 바위에 붙은 세부 무늬(삼면 투영)를 실제 크기로.
+          'vRockW = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;\nvRockL = transformed * length(instanceMatrix[0].xyz);\nvRockLN = normal;',
+        ],
+      ],
+      fragmentHeader: WET_GLSL + 'varying vec3 vRockW;\nvarying vec3 vRockL;\nvarying vec3 vRockLN;\n' + wetGlsl(),
       fragmentAfter: [
         [
           '#include <map_fragment>',
-          'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.3, 0.55, 0.15))), 0.6);\n' +
-            WET_PARTS('vRock', 'vec2(vRockW.x + vRockW.y * 0.7, vRockW.z - vRockW.y * 0.7)'),
+          /* glsl */ `
+#ifdef USE_MAP
+// 작은 돌(20~50cm)을 1~3m로 키워 원래 uv 텍스처가 늘어져 보이므로, 같은 사진을 바위 자기 좌표로 삼면 투영(0.7m 한 장)해 섞는다.
+{
+  vec3 rw = pow(abs(normalize(vRockLN)), vec3(4.0));
+  rw /= rw.x + rw.y + rw.z;
+  vec3 rTri = texture2D(map, vRockL.yz / 0.7).rgb * rw.x + texture2D(map, vRockL.xz / 0.7 + 0.37).rgb * rw.y + texture2D(map, vRockL.xy / 0.7 + 0.71).rgb * rw.z;
+  diffuseColor.rgb = mix(diffuseColor.rgb, diffuse * rTri, 0.6);
+}
+#endif
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.3, 0.55, 0.15))), 0.6);
+` + WET_PARTS('vRock', 'vec2(vRockW.x + vRockW.y * 0.7, vRockW.z - vRockW.y * 0.7)', 0),
         ],
         ['#include <roughnessmap_fragment>', 'roughnessFactor = mix(roughnessFactor, 0.32, vRockWet.x);'],
       ],

@@ -320,7 +320,9 @@ float sCosV = clamp(dot(normalize(vViewPosition), sUpV), 0.0, 1.0);
 // 물 몸체: 깊은 남색 ↔ 연안(안벽 앞 부유물)·물마루(얇아 빛이 비침)·비스듬한 시선(물마루를 스쳐 봄) 청록.
 float sNear = 1.0 - smoothstep(1.0, 22.0, sShore);
 float sCrest = smoothstep(0.5, 0.95, sSurge);
-diffuseColor.rgb = mix(uSeaDeep, uSeaShallow, clamp(0.45 * sNear + 0.35 * sCrest + 0.1 * (1.0 - sCosV), 0.0, 1.0));
+// 가까이 내려다보는 물(카메라 15m 안, 시선이 가파를수록)은 물속까지 빛이 들어가 얕은 물빛(청록)이 비친다.
+float sLook = (1.0 - smoothstep(4.0, 15.0, length(vViewPosition))) * smoothstep(0.15, 0.6, sCosV);
+diffuseColor.rgb = mix(uSeaDeep, uSeaShallow, clamp(0.45 * sNear + 0.35 * sCrest + 0.1 * (1.0 - sCosV) + 0.15 * sLook, 0.0, 1.0));
 // 바람 결(수백 m 크기로 바람이 센 곳·약한 곳): 잔물결 세기가 달라 먼바다에 밝고 어두운 얼룩이 생긴다.
 vec2 sGustP = sp / 170.0 + uSeaWind * (uTime * 0.012);
 float sGust = 0.62 + 0.55 * (rNoise(sGustP) * 0.65 + rNoise(sGustP * 2.3 + 5.1) * 0.35);
@@ -350,7 +352,8 @@ float sFoam = smoothstep(sThr, sThr + 0.4, sFoamT) * smoothstep(0.02, 0.45, sD);
 sFoam = max(sFoam, smoothstep(0.65, 1.05, sD) * (0.45 + 0.4 * sF2));
 // 벽에서 밀려난 거품이 해안선을 따라 길게 늘어져 흩어지는 옅은 줄기(해안 거리를 무늬 좌표로 써서 해안선과 나란하다).
 float sStT = texture2D(uSeaFoamTex, vec2(sp.x / 22.0 + uTime * 0.006, sShore / 3.2)).r;
-float sTrail = (0.3 + uSeaFoam) * (1.0 - smoothstep(3.0, 18.0, sShore)) * smoothstep(1.0, 3.5, sShore) * smoothstep(0.3, 0.8, sMask);
+// 가까이(25m 안)서는 늘어진 무늬가 붓자국처럼 보이므로 멀리서만.
+float sTrail = (0.3 + uSeaFoam) * (1.0 - smoothstep(3.0, 18.0, sShore)) * smoothstep(1.0, 3.5, sShore) * smoothstep(0.3, 0.8, sMask) * smoothstep(25.0, 60.0, length(vViewPosition));
 sFoam = max(sFoam, smoothstep(0.5, 0.85, sStT) * sTrail * 0.5);
 // 높은 물마루 흰 거품: 바람이 셀 때만(맑음 0, 눈 드묾, 비 드문드문).
 float sCapT = texture2D(uSeaFoamTex, sFw / 12.0 + vec2(uTime * 0.01, 0.37)).r;
@@ -416,7 +419,7 @@ float sSsrW = (1.0 - sFoam) * mix(0.95, 0.86, smoothstep(0.12, 0.4, roughnessFac
         '#include <lights_fragment_maps>',
         /* glsl */ `
 // 물에 비친 하늘은 하늘보다 덜 파랗다(브루스터 각 근처에서 편광된 푸른 하늘빛이 덜 반사된다): 채도를 조금 뺀다.
-radiance = mix(radiance, vec3(dot(radiance, vec3(0.2126, 0.7152, 0.0722))), 0.28);
+radiance = mix(radiance, vec3(dot(radiance, vec3(0.2126, 0.7152, 0.0722))), 0.36);
 if (uWaterSsrOn > 0.5) {
   vec3 sEnv = radiance;
   radiance = ssrRadiance(vSeaW, sShake, sEnv);
