@@ -100,6 +100,8 @@ interface View {
   pos: Vector3;
   target: Vector3;
   tod?: TimeOfDay;
+  /** 세로 시야각(도). 없으면 기본(URL fov 또는 60). */
+  fov?: number;
 }
 function views(): Record<string, View> {
   const eyeDriver = P.clone().addScaledVector(seaSide, hw * 0.45).setY(P.y + 1.2);
@@ -134,6 +136,8 @@ function views(): Record<string, View> {
       tod: 'sunset',
     },
     night: { label: '밤 해안', pos: nightPos, target: nightPos.clone().addScaledVector(dNight, 80).setY(-2), tod: 'night' },
+    // 만 건너편 먼 스카이라인(2.6~3.4km)을 산책로에서 조금 당겨 본다(시야 28°).
+    skyline: { label: '건너편 스카이라인', pos: quayEye.clone(), target: quayEye.clone().addScaledVector(seaSide, 1000).setY(60), fov: 28 },
   };
 }
 let view = params.get('view') ?? 'driver';
@@ -142,6 +146,8 @@ function setView(name: string): void {
   const v = views()[name];
   if (!v) return;
   view = name;
+  camera.fov = v.fov ?? Number(params.get('fov') ?? 60);
+  camera.updateProjectionMatrix();
   camera.position.copy(v.pos);
   controls.target.copy(v.target);
   controls.update();
