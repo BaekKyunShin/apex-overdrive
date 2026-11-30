@@ -79,9 +79,25 @@ describe('Crescent Bay Circuit 레이아웃', () => {
     expect(track.tz[i]!).toBeGreaterThan(0.99);
   });
 
-  it('남쪽 해안 구간은 수면(-1.2)보다 0.5m 이상 높다', () => {
+  it('남쪽 해안 스위퍼는 방파제 위 도로: 수면(−1.2)보다 3.5~4.2m 위(노면 y 2.3~3.0)', () => {
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (let i = 0; i < track.count; i++) {
+      if (track.pz[i]! >= -150) continue;
+      lo = Math.min(lo, track.py[i]!);
+      hi = Math.max(hi, track.py[i]!);
+    }
+    expect(lo).toBeGreaterThanOrEqual(2.3);
+    expect(hi).toBeLessThanOrEqual(3.0);
     let minY = Infinity;
     for (let i = 0; i < track.count; i++) minY = Math.min(minY, track.py[i]!);
-    expect(minY).toBeGreaterThanOrEqual(0.5 - 1e-6);
+    expect(minY).toBeGreaterThanOrEqual(2.3);
+  });
+
+  it('오르내림이 완만하다(20m 구간 경사 2.5% 이하)', () => {
+    const w = Math.round(20 / track.spacing);
+    let grade = 0;
+    for (let i = 0; i < track.count; i++) grade = Math.max(grade, Math.abs(track.py[(i + w) % track.count]! - track.py[i]!) / 20);
+    expect(grade).toBeLessThanOrEqual(0.025);
   });
 });

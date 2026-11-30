@@ -294,6 +294,18 @@ describe('planCity — 해안 코스(바다와의 거리로 구역 판정)', () 
     expect(cp.trees.length - seaTrees.length).toBeGreaterThan(60);
   });
 
+  it('지면은 바다 직전까지 높인 해안 도로 높이를 따라간다(안벽이 노면 높이에서 물로 떨어진다)', () => {
+    for (let i = 0; i < ct.count; i += 25) {
+      if (Math.max(cp.seawall.left[i]!, cp.seawall.right[i]!) < 1) continue;
+      const x = ct.px[i]!;
+      const shore = cp.seaLimit(x) + 3;
+      // 그 열에서 해안선 바로 안쪽 땅 = 그 열에서 가장 가까운 트랙 샘플 높이(± 0.3m).
+      expect(Math.abs(cp.groundAt(x, shore) - ct.py[cf.nearest(x, shore)]!)).toBeLessThan(0.3);
+      expect(cp.groundAt(x, shore)).toBeGreaterThan(2.2);
+      expect(cp.groundAt(x, cp.seaLimit(x) - 3)).toBeLessThan(-1.2);
+    }
+  });
+
   it('관중석과 피트 건물은 바다에 걸리지 않는다', () => {
     const st = cp.grandstands[0]!;
     for (let i = st.index0; i !== st.index1; i = (i + 5) % ct.count) {
