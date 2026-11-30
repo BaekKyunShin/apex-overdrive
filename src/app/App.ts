@@ -42,7 +42,7 @@ export class App {
       preview: (carId, paint) => this.game.previewCar(carId, paint),
       start: () => {
         const l = this.save.data.last;
-        this.game.beginRace({ carId: l.carId, paint: l.paint, timeOfDay: l.timeOfDay, weather: l.weather, laps: l.laps, opponents: l.opponents });
+        this.game.beginRace({ carId: l.carId, paint: l.paint, trackId: l.trackId, timeOfDay: l.timeOfDay, weather: l.weather, laps: l.laps, opponents: l.opponents });
       },
       restart: () => this.game.restartRace(),
       backToMenu: () => this.game.showMenu(),
@@ -51,6 +51,7 @@ export class App {
       pause: () => this.game.setPaused(true),
       stage: (screen) => this.game.setMenuStage(screen),
       previewConditions: (timeOfDay, weather) => this.game.previewConditions(timeOfDay, weather),
+      previewTrack: (id) => this.game.previewTrack(id),
       raceInfo: () => this.game.raceSnapshot(),
     });
     this.game.onRaceFinished = (r) => {

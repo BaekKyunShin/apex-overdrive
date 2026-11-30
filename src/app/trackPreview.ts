@@ -1,0 +1,82 @@
+/** 가림막이 덮이는 시간·걷히는 시간(초). 덮인 동안 트랙을 바꾼다(트랙 짓기로 장면이 멈칫해도 보이지 않게). */
+export const CURTAIN = { cover: 0.1, reveal: 0.25 } as const;
+
+/** 가림막 세기를 한 프레임에 이만큼(초)까지만 움직인다: 트랙을 짓느라 긴 프레임이 와도 한 번에 걷히지 않게. */
+const MAX_STEP = 1 / 30;
+
+/**
+ * 바꾼 뒤에는 매끄러운 프레임(dt < smoothDt)이 smoothFrames개 이어질 때까지 다 덮어 둔다:
+ * 새 장면을 GPU에 올리고 반사를 다시 그리느라 몇 프레임 멈칫하는 것도 가린다. 그래도 maxSeconds를 넘기면 걷는다.
+ */
+const HOLD = { smoothFrames: 2, smoothDt: 1 / 20, maxSeconds: 1 } as const;
+
+export interface TrackPreviewFrame {
+  /** 메뉴 배경 가림막 세기(0 = 없음, 1 = 다 덮음). */
+  opacity: number;
+  /** 이번 프레임에 바꿀 트랙(가림막이 다 덮였을 때 한 번). */
+  swap?: string;
+}
+
+/**
+ * 레이스 설정의 트랙 미리보기(메뉴 배경): 트랙을 빠르게 넘기면 멈춘 뒤(delay) 마지막 것만,
+ * 가림막을 짧게 덮고(어둡게) 그 아래서 바꾼 다음 걷는다(밝게). 시간은 프레임 dt로만 흐른다(가짜 시간으로 시험).
+ */
+export class TrackPreview {
+  private readonly delay: number;
+  private target: string | undefined;
+  private wait = 0;
+  private opacity = 0;
+  /** 바꾼 뒤 걷기 전에 더 기다릴 매끄러운 프레임 수와, 그렇게 덮어 둔 시간(초). */
+  private hold = 0;
+  private held = 0;
+
+  constructor(delay: number) {
+    this.delay = delay;
+  }
+
+  /** 기다리는 트랙이 있거나 가림막이 아직 남아 있다. */
+  get busy(): boolean {
+    return this.target !== undefined || this.opacity > 0;
+  }
+
+  /** 트랙을 골랐다. current = 지금 배경 트랙(같으면 기다리던 것을 버리고 가림막을 걷는다). */
+  push(id: string, current: string): void {
+    if (id === current) {
+      this.target = undefined;
+      return;
+    }
+    this.target = id;
+    this.wait = this.delay;
+  }
+
+  /** 기다리던 것을 버리고 가림막을 바로 걷는다(레이스 시작·메뉴 떠남). */
+  cancel(): void {
+    this.target = undefined;
+    this.opacity = 0;
+    this.hold = 0;
+  }
+
+  update(dt: number): TrackPreviewFrame {
+    if (this.hold > 0 && this.target === undefined) {
+      this.held += dt;
+      if (dt < HOLD.smoothDt) this.hold--;
+      if (this.held >= HOLD.maxSeconds) this.hold = 0;
+      if (this.hold > 0) return { opacity: 1 };
+    }
+    const step = Math.min(dt, MAX_STEP);
+    if (this.target !== undefined && this.wait > 0) this.wait -= dt;
+    if (this.target !== undefined && this.wait <= 0) {
+      this.opacity = Math.min(1, this.opacity + step / CURTAIN.cover);
+      if (this.opacity >= 1) {
+        const swap = this.target;
+        this.target = undefined;
+        this.hold = HOLD.smoothFrames;
+        this.held = 0;
+        return { opacity: 1, swap };
+      }
+    } else {
+      this.opacity = Math.max(0, this.opacity - step / CURTAIN.reveal);
+    }
+    return { opacity: this.opacity };
+  }
+}

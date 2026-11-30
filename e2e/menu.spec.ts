@@ -22,6 +22,31 @@ test('타이틀 → 메인 → 레이스 설정 → 출발하면 시네마틱(�
   expect(errors).toEqual([]);
 });
 
+test('레이스 설정에서 해안 트랙을 고르면 메뉴 배경이 그 트랙으로 바뀌고, 출발하면 그 트랙으로 달린다', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('/?quality=low');
+  await expect(page.locator('html')).toHaveAttribute('data-ready', '1');
+  await expect(page.locator('html')).toHaveAttribute('data-track', 'city');
+  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: '레이스 시작' }).click();
+  await expect(page.locator('.mn-head')).toHaveText('레이스 설정');
+  await page.getByRole('radio', { name: '크레센트 베이 서킷' }).click();
+  // 가림막을 덮고 그 아래서 배경 트랙을 바꾼 뒤 걷는다.
+  await expect(page.locator('html')).toHaveAttribute('data-track', 'coast');
+  await expect(page.locator('.curtain')).toBeHidden();
+  await page.getByRole('button', { name: '출발', exact: true }).click();
+  await expect(page.locator('.mn')).toBeHidden();
+  await expect(page.locator('html')).toHaveAttribute('data-phase', 'intro');
+  await expect(page.locator('.cine-title')).toContainText(/crescent bay circuit/i);
+  await expect(page.locator('.cine-title__ko')).toHaveText('크레센트 베이 서킷');
+  await page.keyboard.press('Space');
+  await expect(page.locator('html')).toHaveAttribute('data-phase', 'grid');
+  await expect(page.locator('.hud')).not.toHaveClass(/is-hidden/);
+  expect(errors).toEqual([]);
+});
+
 test('완주 기록이 저장되고 새로고침 뒤 기록 화면에 남는다', async ({ page }) => {
   test.setTimeout(240_000);
   await page.setViewportSize({ width: 800, height: 450 });

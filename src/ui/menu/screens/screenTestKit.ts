@@ -51,6 +51,7 @@ export function mount(): Mounted {
     pause: () => {},
     stage: (s) => calls.stage.push(s),
     previewConditions: () => {},
+    previewTrack: () => {},
     raceInfo: () => mounted.raceInfo,
   };
   const save = new SaveStore(null);

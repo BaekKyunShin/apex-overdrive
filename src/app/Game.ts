@@ -57,6 +57,7 @@ import { calibrate } from '../sim/vehicle/calibrate';
 import { emptyInput, type CarSpec } from '../sim/vehicle/types';
 import { Vehicle } from '../sim/vehicle/vehicle';
 import { CinemaOverlay } from '../ui/hud/Cinema';
+import { Curtain } from '../ui/hud/Curtain';
 import { ControlsHint } from '../ui/hud/ControlsHint';
 import { formatLapTime } from '../ui/hud/format';
 import { Hud, type HudState, type MinimapMarker, type ResultRow, type SectorColor, type StandingRow } from '../ui/hud/Hud';
@@ -71,6 +72,7 @@ import { MenuStage, STAGE, Settled, inCameraZone, isStageScreen, openSide, stage
 import { raceInfo } from './raceInfo';
 import { Rivals } from './Rivals';
 import { ShiftKick } from './shiftKick';
+import { TrackPreview } from './trackPreview';
 import { Showtime, cooldownPedals, hintVisible, showOptionsFor, type ShowEvent } from './showtime';
 import { comfortFromQuery, SPEED_FEEL, SpeedFeel } from './speedFeel';
 import { openTuningPanel } from './TuningPanel';
@@ -234,6 +236,10 @@ export class Game {
   private readonly stageProbeCars: ProbeCar[] = [];
   /** 레이스 설정의 시간대·날씨 미리보기: 빠르게 넘기면 마지막 값만 적용한다. */
   private readonly preview = new Settled<{ time: TimeOfDay; weather: Weather }>(STAGE.previewDelay);
+  /** 레이스 설정의 트랙 미리보기: 빠르게 넘기면 마지막 것만, 가림막을 덮고 그 아래서 바꾼다(trackPreview.ts). */
+  private readonly trackPreview = new TrackPreview(STAGE.previewDelay);
+  /** 메뉴 배경 가림막(트랙을 바꾸는 동안 장면만 덮는다. 메뉴·HUD보다 먼저 붙어 그 아래에 깔린다). */
+  private readonly curtain: Curtain;
   /** 차고에서 고른 차에 맞춰 배경의 상대 그리드를 바꾸기: 차를 죽 넘기면 멈춘 뒤 한 번만 한다. */
   private readonly gridRefresh = new Settled<number>(STAGE.gridDelay);
   private paint?: number;
@@ -351,6 +357,7 @@ export class Game {
       this.headLights.push(l);
     }
 
+    this.curtain = new Curtain(uiRoot);
     this.hud = new Hud(uiRoot);
     this.loadTrack(def);
     this.hudState.totalLaps = this.laps;
@@ -415,6 +422,8 @@ export class Game {
       this.gantryLights = buildGantryLights(gantryFrame(this.track, def.startS));
       this.scene.add(this.gantryLights.group);
     }
+    // 지금 트랙(시험·E2E가 읽는다, data-phase와 같은 방식).
+    document.documentElement.dataset.track = def.id;
     // 개발용: 콘솔·시험 스크립트에서 반사 프로브·AI 차 거리 단계를 들여다본다.
     if (import.meta.env.DEV) Object.assign(window, { __apexProbe: this.probe, __apexRivals: this.rivals });
   }
@@ -439,6 +448,16 @@ export class Game {
       this.startRace();
       this.beginShow(true);
     }
+  }
+
+  /**
+   * 레이스 설정에서 트랙을 골랐다: 메뉴 배경이면 고르기가 멈춘 뒤(STAGE.previewDelay) 마지막 것만,
+   * 가림막을 짧게 덮고 그 아래서 바꾼 다음 걷는다(트랙 짓기가 300ms 안팎이라 멈칫하는 장면을 감춘다). 달리는 중이면 바로 바꾼다.
+   */
+  previewTrack(id: string): void {
+    if (!trackById(id)) return;
+    if (this.mode !== 'menu') this.setTrack(id);
+    else this.trackPreview.push(id, this.def.id);
   }
 
   /** 트랙을 갈아 끼우고 지금 시간대·날씨를 다시 적용한다(반사맵을 새 장면으로 굽는다). 그리드는 부르는 쪽이 세운다. */
@@ -1103,6 +1122,9 @@ export class Game {
   private leaveMenu(): void {
     this.mode = 'race';
     this.paused = false;
+    // 기다리던 트랙 미리보기는 버리고 가림막을 걷는다(출발은 고른 트랙으로 이미 바꿨다, beginRace).
+    this.trackPreview.cancel();
+    this.curtain.set(0);
     this.pipeline.clearFocus();
     // 메뉴에서 미리 받아 둔 다른 하늘 사진을 내놓는다(지금 것만 남긴다).
     this.env.releaseSkies();
@@ -1132,6 +1154,10 @@ export class Game {
 
   /** 메뉴 배경: 물리는 멈추고, 지금 메뉴 화면의 구도(menuStage.ts)로 출발 그리드의 차를 비춘다. */
   private menuFrame(dt: number): void {
+    // 트랙 미리보기: 가림막이 다 덮인 프레임에 바꾸고, 이 프레임부터 새 트랙을 (가림막 아래에서) 그린다.
+    const tp = this.trackPreview.update(dt);
+    if (tp.swap !== undefined) this.setTrack(tp.swap);
+    this.curtain.set(tp.opacity);
     const next = this.preview.update(dt);
     if (next) this.setConditions(next.time, next.weather);
     if (this.gridRefresh.update(dt) !== undefined) void this.refreshGrid();

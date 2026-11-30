@@ -77,6 +77,7 @@ export function createSetup(tracks: readonly TrackDef[]): ScreenRender {
         onChange: (id) => {
           track = tracks.find((t) => t.id === id) ?? track;
           save.update((d) => (d.last.trackId = id));
+          ctx.on.previewTrack(id);
           drawTrack();
           drawBest();
           drawDistance();

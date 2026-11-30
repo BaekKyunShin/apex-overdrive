@@ -31,6 +31,7 @@ afterEach(() => {
 
 interface Calls {
   conditions: [TimeOfDay, Weather][];
+  tracks: string[];
   start: number;
   went: MenuScreen[];
 }
@@ -46,12 +47,13 @@ function handlers(calls: Calls): MenuHandlers {
     pause: () => {},
     stage: () => {},
     previewConditions: (t, w) => calls.conditions.push([t, w]),
+    previewTrack: (id) => calls.tracks.push(id),
   };
 }
 
 /** 실제 메뉴로 띄운 설정 화면(트랙 하나 — 지금 게임 그대로). */
 function open(prepare?: (d: SaveData) => void): { menu: Menu; save: SaveStore; calls: Calls } {
-  const calls: Calls = { conditions: [], start: 0, went: [] };
+  const calls: Calls = { conditions: [], tracks: [], start: 0, went: [] };
   const save = new SaveStore(null);
   prepare?.(save.data);
   const menu = new Menu(host, save, handlers(calls));
@@ -62,7 +64,7 @@ function open(prepare?: (d: SaveData) => void): { menu: Menu; save: SaveStore; c
 
 /** 트랙 목록을 넣어 화면 모듈만 띄운다(트랙이 여럿일 때의 모습). 메뉴가 하는 일(틀·진입 차례·포커스)을 그대로 따라 한다. */
 function mount(tracks: readonly TrackDef[], prepare?: (d: SaveData) => void): { view: HTMLElement; save: SaveStore; focus: FocusScope; calls: Calls; handle: ScreenHandle } {
-  const calls: Calls = { conditions: [], start: 0, went: [] };
+  const calls: Calls = { conditions: [], tracks: [], start: 0, went: [] };
   const save = new SaveStore(null);
   prepare?.(save.data);
   const root = document.createElement('div');
@@ -170,6 +172,16 @@ describe('레이스 설정 — 트랙 카드', () => {
     expect(q('.k-track__road')).not.toBe(road);
     expect(q('.mn-head')).toBe(head);
     expect(view.querySelectorAll('.k-plate.is-on')).toHaveLength(1);
+  });
+
+  it('트랙 칸을 옮기면 previewTrack으로 배경에 알린다(고른 차례대로, 마지막이 지금 값)', () => {
+    const { focus, calls } = mount([CITY_CIRCUIT, COAST]);
+    focus.move('down');
+    expect(calls.tracks).toEqual([]);
+    focus.move('right');
+    focus.move('left');
+    focus.move('right');
+    expect(calls.tracks).toEqual(['coast', 'city', 'coast']);
   });
 
   it('저장된 트랙이 고를 수 없는 것이면 첫 트랙을 보여 준다', () => {

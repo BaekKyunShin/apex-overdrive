@@ -48,6 +48,7 @@ function make(): Made {
     pause: noop,
     stage: noop,
     previewConditions: noop,
+    previewTrack: noop,
   };
   const save = new SaveStore(null);
   const menu = new Menu(host, save, handlers);

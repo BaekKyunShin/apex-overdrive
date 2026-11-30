@@ -1,0 +1,12 @@
+/* 메뉴 배경 가림막: 트랙을 바꾸는 동안 3D 장면만 짙게 덮는다(메뉴는 그 위). 세기는 스크립트가 opacity로. */
+.curtain {
+  position: absolute;
+  inset: 0;
+  background: var(--ink);
+  opacity: 0;
+}
+
+#ui-root > .curtain,
+.curtain {
+  pointer-events: none;
+}

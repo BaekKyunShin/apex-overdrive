@@ -44,6 +44,7 @@ function make(opts: { canPause?: () => boolean } = {}): { menu: Menu; save: Save
     pause: () => calls.pause++,
     stage: (s) => calls.stage.push(s),
     previewConditions: (t, w) => calls.conditions.push([t, w]),
+    previewTrack: () => {},
   };
   const save = new SaveStore(null);
   const menu = new Menu(host, save, handlers);
