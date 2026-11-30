@@ -129,8 +129,10 @@ float skOn = (0.08 + 0.36 * clamp(vSkGlass.z, 0.0, 1.0)) * uWindowLights;
 vec2 skId = floor(skCell);
 float skFloorOn = step(0.3, skHash(vec2(skId.y + 0.5, skSeed * 91.0)));
 float skLit = step(skHash(skId + skSeed * 53.0), skOn) * skFloorOn;
-// 멀어 칸이 안 보이면 평균인데, 고르게 켜진 상자처럼 빛나지 않게 덩어리마다 크게 다르게(대부분 어둡고 일부 밝게).
-float skLitAvg = skOn * 0.55 * (0.12 + 1.6 * skBlock * skBlock);
+// 멀어 칸이 안 보이면 평균. 네모 덩어리로 얼룩지지 않게 층마다(가로 띠) 켜진 비율이 다르고, 세로로는 3칸 무리마다 조금만 다르다.
+float skRow = skHash(vec2(skId.y * 1.37 + 0.5, skSeed * 77.0));
+float skCol = skHash(vec2(floor(skCell.x / 3.0) + skSeed * 13.0, 9.1));
+float skLitAvg = skOn * skFloorOn * (0.15 + 1.3 * skRow * skRow) * (0.75 + 0.5 * skCol);
 float skL = skRoof ? 0.0 : mix(skLitAvg * skAvg, skLit * skWx * skWy, skFine);
 vec3 skLc = mix(vec3(1.0, 0.74, 0.46), vec3(0.82, 0.9, 1.0), step(0.55 + 0.35 * vSkGlass.w, skHash(skId * 1.7 + 3.0)));
 // 밝은 불빛은 연무를 뚫는다: 안개에 묻히는 만큼 조금 키운다.
@@ -139,7 +141,7 @@ float skFogK = 0.0;
   float skFd = fogDensity * vFogDepth * APEX_FOG_SCALE;
   skFogK = 1.0 - exp(-skFd * skFd);
 #endif
-totalEmissiveRadiance += skLc * skL * 1.5 * (1.0 + 1.2 * skFogK);
+totalEmissiveRadiance += skLc * skL * 1.2 * (1.0 + 0.6 * skFogK);
 `,
       ],
     ],
