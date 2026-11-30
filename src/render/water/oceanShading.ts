@@ -131,3 +131,41 @@ export function surgeFromHeight(dy: number, ampSum: number): number {
   if (ampSum <= 1e-6) return 0.5;
   return Math.min(1, Math.max(0, 0.5 + (0.5 * dy) / ampSum));
 }
+
+/**
+ * 수면 빛기둥을 계산할 가로등: 카메라(cx, cz)에서 수평 거리 maxDist 안의 것을 가까운 순으로 out 칸 수만큼
+ * (x, y, z, 1)로 채우고, 남은 칸은 (0, 0, 0, 0). lamps = 가로등 갓 위치 xyz 나열. 채운 수를 돌려준다.
+ * 매 프레임 부르므로 할당 없이(정렬 대신 칸 수만큼 가장 가까운 것을 차례로 고른다 — 칸 수가 적다).
+ */
+const pickScratch: number[] = [];
+export function pickSeaLamps(lamps: Float32Array, cx: number, cz: number, maxDist: number, out: Float32Array): number {
+  const slots = Math.floor(out.length / 4);
+  const n = Math.floor(lamps.length / 3);
+  const used = pickScratch;
+  used.length = 0;
+  const max2 = maxDist * maxDist;
+  let filled = 0;
+  for (let k = 0; k < slots; k++) {
+    let best = -1;
+    let bestD = max2;
+    for (let i = 0; i < n; i++) {
+      const dx = lamps[i * 3]! - cx;
+      const dz = lamps[i * 3 + 2]! - cz;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < bestD && !used.includes(i)) {
+        bestD = d2;
+        best = i;
+      }
+    }
+    if (best < 0) break;
+    used.push(best);
+    out[k * 4] = lamps[best * 3]!;
+    out[k * 4 + 1] = lamps[best * 3 + 1]!;
+    out[k * 4 + 2] = lamps[best * 3 + 2]!;
+    out[k * 4 + 3] = 1;
+    filled++;
+  }
+  for (let k = filled; k < slots; k++) out.fill(0, k * 4, k * 4 + 4);
+  return filled;
+}
+

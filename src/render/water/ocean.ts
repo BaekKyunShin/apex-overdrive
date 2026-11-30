@@ -10,6 +10,7 @@ import {
   RepeatWrapping,
   TextureLoader,
   Vector2,
+  Vector4,
   type Texture,
 } from 'three';
 import type { Conditions } from '../../data/conditions';
@@ -19,7 +20,7 @@ import { ROAD_SSR_UNIFORMS, SSR_RECEIVER_GLSL, WATER_SSR_UNIFORMS, trackWaterRec
 import { SKY_REFLECTION } from '../env/skyReflection';
 import { WET_GLSL, WET_UNIFORMS } from '../weather/wetSurface';
 import { oceanGrid } from './oceanGrid';
-import { ROUGHNESS_VARIANCE_GLSL, SHORE_FOAM_GLSL, foamPhaseGlsl, oceanLodGlsl, oceanQuality } from './oceanShading';
+import { ROUGHNESS_VARIANCE_GLSL, SHORE_FOAM_GLSL, foamPhaseGlsl, oceanLodGlsl, oceanQuality, pickSeaLamps } from './oceanShading';
 import { seaState } from './seaState';
 import { rockReach, type RockSpot } from './seawall';
 import { SHORE_GLSL, SHORE_TEX_WIDTH, shoreField, shoreUniforms } from './shoreField';
@@ -47,6 +48,8 @@ export interface OceanOptions {
   quality: QualityLevel;
   /** 안벽 앞 방파석(seawall.planRocks): 바위 둘레까지 물거품을 넓힌다. */
   rocks?: readonly RockSpot[];
+  /** 물가 가로등 갓 위치(밤에 수면에 세로로 일렁이는 빛기둥). 물에서 먼 것은 넣지 않아도 된다. */
+  lamps?: readonly (readonly [number, number, number])[];
 }
 
 export interface Ocean {
@@ -75,6 +78,13 @@ const NORMAL_LAYERS: readonly NormalLayer[] = [
   // 높음만: 가까운 물(배·안벽 앞)의 잔 물살(10~60cm). 멀면 밉맵으로 평균돼 거칠기로 넘어간다.
   { tile: 3.1, rot: 1.1, speed: 0.32, drift: 0.6, weight: 0.2 },
 ];
+
+/** 빛기둥을 계산할 가로등 수(가까운 순): 조각마다 반복하므로 고정 개수(재컴파일 없음). */
+const SEA_LAMPS = 12;
+/** 가로등 세기(노면 LAMP_CANDELA 650 기준). 수면은 반사가 좁은 각에 모이므로 장면 값 한계를 생각해 조금 키운다. */
+const SEA_LAMP_CANDELA = 1100;
+/** 가로등을 고를 카메라 수평 거리(m). */
+const SEA_LAMP_RANGE = 700;
 
 const ASSET = (name: string) => `${import.meta.env.BASE_URL}assets/water/${name}`;
 
@@ -161,6 +171,10 @@ export function buildOcean(opts: OceanOptions): Ocean {
     uSeaSpecMax: { value: 25 },
     /** 해(달) 반짝임 세기 0~1: 구름이 가리면 0에 가깝다(applyConditions). */
     uSeaGlint: { value: 1 },
+    /** 해·달 정반사 최소 거칠기: 밤 달빛을 반짝이 가루 대신 부드러운 길로(applyConditions). */
+    uSeaDirRough: { value: 0 },
+    /** 빛기둥을 계산할 가로등(가까운 순, w = 1이면 켜짐). */
+    uSeaLamps: { value: Array.from({ length: SEA_LAMPS }, () => new Vector4()) },
     uSeaRockTex: { value: rockTex },
     uSeaNormalTex: normalSlot,
     uSeaFoamTex: foamSlot,
@@ -230,6 +244,33 @@ uniform float uSeaRain;
 uniform vec2 uSeaWind;
 uniform float uSeaSpecMax;
 uniform float uSeaGlint;
+uniform float uSeaDirRough;
+uniform vec4 uSeaLamps[${SEA_LAMPS}];
+const vec3 SEA_LAMP_COLOR = vec3(1.0, 0.78, 0.52);
+/**
+ * 가로등이 수면에 만드는 빛기둥: 시선 방향(화면 세로)으로 늘인 비등방 GGX(노면 trackMaterials의 streakGGX와 같은 식).
+ * 물결 법선을 그대로 써 기둥이 물결 따라 끊기고 흔들린다.
+ */
+float seaStreakGGX(vec3 N, vec3 V, vec3 L, float alpha, float stretch) {
+  vec3 H = normalize(L + V);
+  vec3 Vp = V - N * dot(V, N);
+  float lv = length(Vp);
+  vec3 T = lv > 1e-4 ? Vp / lv : vec3(1.0, 0.0, 0.0);
+  vec3 B = cross(N, T);
+  float at = alpha * stretch;
+  float ab = alpha;
+  float ht = dot(H, T) / at;
+  float hb = dot(H, B) / ab;
+  float hn = dot(H, N);
+  float d = ht * ht + hb * hb + hn * hn;
+  float D = 1.0 / (3.14159265 * at * ab * d * d);
+  float nl = max(dot(N, L), 1e-3);
+  float nv = max(dot(N, V), 1e-3);
+  float a2 = at * ab;
+  float vis = 0.5 / max(nl * sqrt(nv * nv * (1.0 - a2) + a2) + nv * sqrt(nl * nl * (1.0 - a2) + a2), 1e-5);
+  float F = 0.02 + 0.98 * pow(1.0 - max(dot(V, H), 0.0), 5.0);
+  return F * vis * D * nl;
+}
 uniform float uRain;
 uniform sampler2D uSeaNormalTex;
 uniform sampler2D uSeaFoamTex;
@@ -388,14 +429,30 @@ if (uWaterSsrOn > 0.5) {
       ['#include <dithering_fragment>', waterSsrAlphaGlsl('sSsrW')],
       [
         '#include <lights_physical_fragment>',
-        // 물의 굴절률 1.33 → F0 0.02(표준 재질은 0.04).
-        'material.specularColor = vec3(0.02);\nmaterial.specularColorBlended = vec3(0.02);',
+        // 물의 굴절률 1.33 → F0 0.02(표준 재질은 0.04). 직접광(해·달·점광원)만 거칠기 하한을 둔다(밤 달빛 길을 부드럽게).
+        'material.specularColor = vec3(0.02);\nmaterial.specularColorBlended = vec3(0.02);\nfloat sRoughIbl = material.roughness;\nmaterial.roughness = max(material.roughness, uSeaDirRough);',
       ],
+      ['#include <lights_fragment_begin>', 'material.roughness = sRoughIbl;'],
       [
         '#include <lights_fragment_end>',
         /* glsl */ `
 // 해 정반사: 구름이 가리면 줄이고(흐린 날 수평선 해 반사가 혼자 번쩍이지 않게), 상한을 둔다(빛 번짐이 과하지 않게).
 reflectedLight.directSpecular = min(reflectedLight.directSpecular * uSeaGlint, vec3(uSeaSpecMax));
+// 밤 가로등 빛기둥(화면 반사와 별개로 해석적으로: 화면 밖·작은 불빛도 비친다).
+if (uStreetLights > 0.01) {
+  float sLa = max(sRoughIbl * sRoughIbl, 0.01);
+  float sStretch = mix(1.6, 5.5, 1.0 - sCosV);
+  vec3 sLampSpec = vec3(0.0);
+  for (int i = 0; i < ${SEA_LAMPS}; i++) {
+    vec4 lp = uSeaLamps[i];
+    if (lp.w < 0.5) continue;
+    vec3 toL = lp.xyz - vSeaW;
+    float d2 = dot(toL, toL);
+    vec3 L = normalize((viewMatrix * vec4(toL, 0.0)).xyz);
+    sLampSpec += vec3(seaStreakGGX(normal, geometryViewDir, L, sLa, sStretch) / max(d2, 9.0));
+  }
+  reflectedLight.directSpecular += SEA_LAMP_COLOR * sLampSpec * (${glf(SEA_LAMP_CANDELA)} * uStreetLights * (1.0 - sFoam));
+}
 #if NUM_DIR_LIGHTS > 0
 {
   // 하위 산란: 시선이 해 쪽이면(해를 등진 물마루) 물마루를 통과한 빛이 밝은 청록으로 비친다.
@@ -419,6 +476,12 @@ reflectedLight.directSpecular = min(reflectedLight.directSpecular * uSeaGlint, v
   let receiving = opts.quality !== 'low';
   if (receiving) trackWaterReceiver(1);
 
+  // 물가 가로등만(육지 안쪽 40m 넘는 것은 수면에 비칠 일이 거의 없다).
+  const lampList = (opts.lamps ?? []).filter(([x, , z]) => field.distance(x, z) > -40);
+  const lampData = new Float32Array(lampList.length * 3);
+  lampList.forEach(([x, y, z], i) => lampData.set([x, y, z], i * 3));
+  const lampOut = new Float32Array(SEA_LAMPS * 4);
+
   const mesh = new Mesh(geometry, material);
   mesh.name = 'ocean';
   // 확인 페이지(lab/water)에서 세기를 바로 바꿔 볼 수 있게.
@@ -434,6 +497,8 @@ reflectedLight.directSpecular = min(reflectedLight.directSpecular * uSeaGlint, v
     const e = camera.matrixWorld.elements;
     mesh.position.set(Math.round(e[12]! / snap) * snap, opts.level, Math.round(e[14]! / snap) * snap);
     mesh.updateMatrixWorld();
+    pickSeaLamps(lampData, e[12]!, e[14]!, SEA_LAMP_RANGE, lampOut);
+    uniforms.uSeaLamps.value.forEach((v, k) => v.fromArray(lampOut, k * 4));
     const pe = camera.projectionMatrix.elements;
     uniforms.uSeaProjScale.value.set(pe[0]!, pe[5]!);
     const env = SKY_REFLECTION.texture;
@@ -458,6 +523,8 @@ reflectedLight.directSpecular = min(reflectedLight.directSpecular * uSeaGlint, v
       const t = Math.min(1, Math.max(0, (0.78 - c.cloudCover) / 0.4));
       const clear = t * t * (3 - 2 * t);
       uniforms.uSeaGlint.value = 0.03 + 0.97 * clear * clear;
+      // 밤: 달빛이 물결 하나하나에 반짝이 가루처럼 흩어지지 않고 부드러운 달빛 길이 되게(직접광만 거칠게).
+      uniforms.uSeaDirRough.value = c.time === 'night' ? 0.22 : 0;
     },
     dispose() {
       if (receiving) trackWaterReceiver(-1);

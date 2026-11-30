@@ -17,7 +17,7 @@ import { GLASS_TYPES } from './windowRooms';
 export const skylineFogScale = 0.32;
 
 /** 항공 장애등: 꼭대기 높이(m) 이상인 건물에, 지붕 위 이만큼 띄워. */
-export const AVIATION = { minTop: 75, above: 1.5 } as const;
+export const AVIATION = { minTop: 100, above: 1.5 } as const;
 
 export interface AviationLight {
   x: number;

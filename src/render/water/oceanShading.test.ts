@@ -5,6 +5,7 @@ import {
   lostSlopeVariance,
   oceanLodGlsl,
   oceanQuality,
+  pickSeaLamps,
   roughnessWithVariance,
   foamAge,
   shoreFoamDensity,
@@ -141,5 +142,28 @@ describe('안벽 앞 물거품(밀도·수명)', () => {
     expect(surgeFromHeight(-0.5, 0.5)).toBeCloseTo(0, 10);
     expect(surgeFromHeight(9, 0.5)).toBe(1);
     expect(surgeFromHeight(0.1, 0)).toBeCloseTo(0.5, 10);
+  });
+});
+
+describe('수면 빛기둥을 계산할 가로등 고르기', () => {
+  it('카메라에서 가까운 순으로 최대 n개를 (x, y, z, 1)로 채우고 나머지 칸은 0', () => {
+    const lamps = new Float32Array([100, 9, 0, 10, 9, 0, 50, 9, 0, 2000, 9, 0]);
+    const out = new Float32Array(3 * 4).fill(7);
+    const n = pickSeaLamps(lamps, 0, 0, 1000, out);
+    expect(n).toBe(3);
+    expect(Array.from(out.slice(0, 4))).toEqual([10, 9, 0, 1]);
+    expect(out[4]).toBe(50);
+    expect(out[8]).toBe(100);
+    const two = new Float32Array(2 * 4);
+    expect(pickSeaLamps(lamps, 0, 0, 1000, two)).toBe(2);
+    expect(two[4]).toBe(50);
+  });
+
+  it('최대 거리 밖은 넣지 않고 빈 칸은 w = 0', () => {
+    const out = new Float32Array(4 * 4).fill(5);
+    expect(pickSeaLamps(new Float32Array([0, 9, 800, 0, 9, 10]), 0, 0, 500, out)).toBe(1);
+    expect(out[3]).toBe(1);
+    expect(out[7]).toBe(0);
+    expect(out[15]).toBe(0);
   });
 });

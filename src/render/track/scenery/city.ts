@@ -25,6 +25,7 @@ import { buildTerrainGeometry, createPavementMaterial } from '../terrain';
 import { buildCityBuildings } from './cityBuildings';
 import { planCity, type CityPlan, type LampSpot } from './cityPlan';
 import { buildVenue } from './venue';
+import { deckLampHeads } from './venueLayout';
 import { planStreetProps } from './propsPlan';
 import { buildStreetProps } from './streetProps';
 import { buildStreetTrees } from './trees';
@@ -116,7 +117,9 @@ export function buildCityScenery(track: Track, def: TrackDef, quality: QualitySe
     coverage: quality.level === 'low' ? 0.15 : 0.3,
     excluded: (x, z) => avoid.some(([ax, az, r]) => (x - ax) ** 2 + (z - az) ** 2 < r * r),
   });
-  const ocean = buildOcean({ seaEdge: plan.seaEdge, level: SEA_LEVEL, quality: quality.level, rocks });
+  // 밤 수면 빛기둥: 해안 도로 가로등 + 바다 위 고가 가로등.
+  const seaLamps: [number, number, number][] = [...plan.lamps.map((l): [number, number, number] => [l.headX, l.headY - 0.3, l.headZ]), ...deckLampHeads(CITY_OVERPASS)];
+  const ocean = buildOcean({ seaEdge: plan.seaEdge, level: SEA_LEVEL, quality: quality.level, rocks, lamps: seaLamps });
   group.add(ocean.mesh);
   const seawall = buildSeawall({
     seaEdge: plan.seaEdge,
