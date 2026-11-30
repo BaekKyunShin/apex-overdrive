@@ -18,7 +18,10 @@ import { resolveConditions } from '../../data/conditions';
 import { GLOBAL_UNIFORMS } from '../core/materialPatch';
 import { RenderPipeline } from '../core/pipeline';
 import { QUALITY_LEVELS, qualitySettings } from '../core/quality';
-import { trackReflectionPass, waterReflectionsActive } from '../core/ssrState';
+import { trackReflectionPass, waterReceiverCount, waterReflectionsActive } from '../core/ssrState';
+import { trackById } from '../../data/tracks';
+import { buildTrack } from '../../sim/track/track';
+import { buildTrackScene } from '../track/trackScene';
 import { SKY_REFLECTION } from '../env/skyReflection';
 import { buildOcean } from './ocean';
 
@@ -206,5 +209,16 @@ describe('바다 수면(ocean.ts)', () => {
     for (let i = 3; i < px.length; i += 4) minAlpha = Math.min(minAlpha, px[i]!);
     expect(glError).toBe(0);
     expect(minAlpha).toBe(255);
+  });
+
+  it('트랙을 바꿔 장면을 버리고 다시 지어도 수면 수신자는 하나뿐이다(해안 → 도심 → 해안)', { timeout: 120_000 }, () => {
+    const start = waterReceiverCount();
+    for (const id of ['coast', 'city', 'coast']) {
+      const def = trackById(id)!;
+      const ts = buildTrackScene(buildTrack(def.layout), def, qualitySettings('high'), 7);
+      expect(waterReceiverCount(), id).toBe(start + 1);
+      ts.dispose();
+      expect(waterReceiverCount(), id).toBe(start);
+    }
   });
 });

@@ -40,6 +40,11 @@ export function trackWaterReceiver(delta: 1 | -1): void {
   waterReceivers = Math.max(0, waterReceivers + delta);
 }
 
+/** 지금 등록된 수면 수(트랙을 바꿀 때 누수·중복 확인용). */
+export function waterReceiverCount(): number {
+  return waterReceivers;
+}
+
 /** 이번 프레임에 수면이 반사를 받는다: 반사 패스가 있고 수면이 하나라도 있으면. */
 export function waterReflectionsActive(): boolean {
   return liveInstances > 0 && ROAD_REFLECTIONS.enabled && waterReceivers > 0;
