@@ -11,7 +11,7 @@
     "test": "vitest run --project unit",
     "test:watch": "vitest --project unit",
     "test:browser": "vitest run --project browser",
-    "test:slow": "vitest run --project slow",
+    "test:slow": "vitest run --project slow --project browser-slow",
     "test:e2e": "playwright test"
   },
   "dependencies": {

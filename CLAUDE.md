@@ -12,7 +12,7 @@ APEX OVERDRIVE — Three.js(WebGL) 기반 브라우저 3D 레이싱 게임. 순�
 | `npm run dev` | 개발 서버 `http://localhost:5173` (포트 고정 — 바뀌면 localStorage 출처가 달라져 저장 기록이 안 보인다) |
 | `npm test` | 단위 테스트(vitest `unit`, node) — `src/**/*.test.ts` |
 | `npm run test:browser` | 실제 크로미움에서 WebGL·셰이더·DOM — `*.browser.test.ts` |
-| `npm run test:slow` | 긴 시뮬레이션(AI 완주 등) — `*.slow.test.ts` |
+| `npm run test:slow` | 긴 시뮬레이션(AI 완주 등) — `*.slow.test.ts` + 게임 전체를 짓는 브라우저 시험(트랙 바꾸기) — `*.browser.slow.test.ts`(다른 브라우저 시험과 같이 돌면 탭 메인 스레드를 막아 그쪽이 시간 초과) |
 | `npm run test:e2e` | Playwright. 직접 `vite build && vite preview`(4173)를 띄운다. 크로미움 전체 + WebKit은 `@smoke`만 |
 | `npm run typecheck` / `npm run build` | 타입 검사 / 타입 검사 + 빌드 |
 
