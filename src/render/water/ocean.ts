@@ -82,7 +82,7 @@ const NORMAL_LAYERS: readonly NormalLayer[] = [
 /** 빛기둥을 계산할 가로등 수(가까운 순): 조각마다 반복하므로 고정 개수(재컴파일 없음). */
 const SEA_LAMPS = 12;
 /** 가로등 세기(노면 LAMP_CANDELA 650 기준). 수면은 반사가 좁은 각에 모이므로 장면 값 한계를 생각해 조금 키운다. */
-const SEA_LAMP_CANDELA = 1100;
+const SEA_LAMP_CANDELA = 1600;
 /** 가로등을 고를 카메라 수평 거리(m). */
 const SEA_LAMP_RANGE = 700;
 
@@ -383,6 +383,8 @@ vec2 sGrad = -sWaveN.xz / max(sWaveN.y, 0.2);
 float sLost;
 sGrad += seaLayerGrad(sp, SEA_L0_T, SEA_L0_B, SEA_L0_S, SEA_L0_V, SEA_L0_W * uSeaChop * sGust, sLost);
 sVar += sLost;
+// 가로등 빛기둥용 낮은 주파수 법선(파 + 큰 잔물결 반만): 잔 물살까지 쓰면 빛기둥이 프레임마다 번쩍이는 점으로 깨진다.
+vec2 sGradLow = mix(-sWaveN.xz / max(sWaveN.y, 0.2), sGrad, 0.7);
 #if SEA_NORMAL_LAYERS > 1
 sGrad += seaLayerGrad(sp, SEA_L1_T, SEA_L1_B, SEA_L1_S, SEA_L1_V, SEA_L1_W * uSeaChop * sGust, sLost);
 sVar += sLost;
@@ -398,6 +400,7 @@ sVar += 0.012 * uRain * uSeaRain;
 // 거품은 수면을 덮어 매끈한 반사를 지운다.
 sGrad *= 1.0 - 0.75 * sFoam;
 vec3 sN = normalize(vec3(-sGrad.x, 1.0, -sGrad.y));
+vec3 sNLow = normalize((viewMatrix * vec4(normalize(vec3(-sGradLow.x, 1.0, -sGradLow.y)), 0.0)).xyz);
 normal = normalize((viewMatrix * vec4(sN, 0.0)).xyz);
 roughnessFactor = mix(seaRoughnessWithVariance(roughnessFactor, sVar), 0.7, sFoam);
 // 화면 반사(SSR): 반사 버퍼는 평평한 수면 기준이다. 물결 법선으로 기울어진 반사 광선이 보는 곳(먼 물체 기준)을
@@ -443,8 +446,9 @@ if (uWaterSsrOn > 0.5) {
 reflectedLight.directSpecular = min(reflectedLight.directSpecular * uSeaGlint, vec3(uSeaSpecMax));
 // 밤 가로등 빛기둥(화면 반사와 별개로 해석적으로: 화면 밖·작은 불빛도 비친다).
 if (uStreetLights > 0.01) {
-  float sLa = max(sRoughIbl * sRoughIbl, 0.01);
-  float sStretch = mix(1.6, 5.5, 1.0 - sCosV);
+  // 빼낸 잔 물살만큼 넓힌다(기울기 RMS ≈ 0.1 → α² 0.02).
+  float sLa = sqrt(max(sRoughIbl * sRoughIbl, 0.04) * max(sRoughIbl * sRoughIbl, 0.04) + 0.02 * uSeaChop);
+  float sStretch = mix(2.0, 6.0, 1.0 - sCosV);
   vec3 sLampSpec = vec3(0.0);
   for (int i = 0; i < ${SEA_LAMPS}; i++) {
     vec4 lp = uSeaLamps[i];
@@ -452,7 +456,7 @@ if (uStreetLights > 0.01) {
     vec3 toL = lp.xyz - vSeaW;
     float d2 = dot(toL, toL);
     vec3 L = normalize((viewMatrix * vec4(toL, 0.0)).xyz);
-    sLampSpec += vec3(seaStreakGGX(normal, geometryViewDir, L, sLa, sStretch) / max(d2, 9.0));
+    sLampSpec += vec3(seaStreakGGX(sNLow, geometryViewDir, L, sLa, sStretch) / max(d2, 9.0));
   }
   reflectedLight.directSpecular += SEA_LAMP_COLOR * sLampSpec * (${glf(SEA_LAMP_CANDELA)} * uStreetLights * (1.0 - sFoam));
 }
@@ -527,7 +531,7 @@ if (uStreetLights > 0.01) {
       const clear = t * t * (3 - 2 * t);
       uniforms.uSeaGlint.value = 0.03 + 0.97 * clear * clear;
       // 밤: 달빛이 물결 하나하나에 반짝이 가루처럼 흩어지지 않고 부드러운 달빛 길이 되게(직접광만 거칠게).
-      uniforms.uSeaDirRough.value = c.time === 'night' ? 0.22 : 0;
+      uniforms.uSeaDirRough.value = c.time === 'night' ? 0.42 : 0;
     },
     dispose() {
       if (receiving) trackWaterReceiver(-1);
