@@ -27,6 +27,6 @@ export const COAST_CIRCUIT: TrackDef = {
   theme: 'coastal',
   laps: 3,
   startS: 380,
-  scenery: { zoning: 'coast', seawall: true },
+  scenery: { zoning: 'coast', seaside: true },
   layout: { points: fillet.points, defaultWidth: 16, defaultRunoff: 9, defaultRunoffSurface: 'asphalt' },
 };

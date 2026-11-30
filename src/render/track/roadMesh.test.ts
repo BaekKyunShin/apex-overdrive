@@ -5,7 +5,7 @@ import { PROVING_GROUND } from '../../data/tracks/proving';
 import { buildTrack, createTrackQuery } from '../../sim/track/track';
 import { buildRoadGeometry, buildRunoffGeometry, buildCurbGeometry, buildFenceGeometry, buildRailGeometry, buildWallGeometry } from './roadMesh';
 import { planCity } from './scenery/cityPlan';
-import { LOW_WALL } from './seawall';
+import { SEASIDE_KERB } from './seaside';
 
 const track = buildTrack(PROVING_GROUND.layout);
 
@@ -88,7 +88,7 @@ describe('면 방향(뒷면 제거)', () => {
 
 describe('해안 도로: 바다 쪽 낮은 방호벽 + 유리 난간', () => {
   const coast = buildTrack(COAST_CIRCUIT.layout);
-  const low = planCity(coast, COAST_CIRCUIT, 7, 1).seawall;
+  const low = planCity(coast, COAST_CIRCUIT, 7, 1).seaside;
   const rings = coast.count + 1;
   const blendAt = (side: 1 | -1, r: number): number => (side > 0 ? low.left : low.right)[r % coast.count]!;
   /** 벽 정점 묶음(쪽별 링마다 4개: 안쪽 아래·안쪽 위·윗면 안·윗면 밖)에서 안쪽 면 높이. */
@@ -117,7 +117,7 @@ describe('해안 도로: 바다 쪽 낮은 방호벽 + 유리 난간', () => {
   it('바다 쪽 구간 한가운데는 낮은 방호벽(광고판 없음), 반대쪽과 구간 밖은 원래 높이(광고판 있음)', () => {
     const board = wall.getAttribute('aBoard');
     const r = sea(seaSide)[Math.floor(sea(seaSide).length / 2)]!;
-    expect(wallRise(wall, seaSide, r)).toBeCloseTo(LOW_WALL, 3);
+    expect(wallRise(wall, seaSide, r)).toBeCloseTo(SEASIDE_KERB, 3);
     expect(board.getX((seaSide > 0 ? 0 : rings * 4) + r * 4 + 1)).toBe(0);
     expect(wallRise(wall, (-seaSide) as 1 | -1, r)).toBeCloseTo(0.95, 3);
     let far = 0;

@@ -17,7 +17,7 @@ export interface CitySceneryDef {
   zoning: 'city' | 'coast';
   overpass?: Overpass;
   /** 해안 도로: 바다 쪽 방호벽을 낮추고(광고판 없음) 그 위에 유리 난간, 산책로 나무는 성기게(바다가 보이게). */
-  seawall?: boolean;
+  seaside?: boolean;
 }
 
 export interface TrackDef {

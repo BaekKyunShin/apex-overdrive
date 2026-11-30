@@ -111,7 +111,7 @@ export function planStreetProps(track: Track, def: TrackDef, city: CityPlan, see
     const tall = TALL.has(kind);
     if (tall && belowDeck(x, z)) return false;
     // 해안 도로 바다 쪽(낮은 방호벽 구간): 키 큰 소품은 바다를 가리므로 세우지 않는다.
-    if (tall && (side > 0 ? city.seawall.left : city.seawall.right)[i]! > 0) return false;
+    if (tall && (side > 0 ? city.seaside.left : city.seaside.right)[i]! > 0) return false;
     if (placed.overlaps(x, z, yaw, w, d, 0.3)) return false;
     if (buildings.overlaps(x, z, yaw, w, d, tall ? 2.2 : 0.6)) return false;
     if (pits.overlaps(x, z, yaw, w, d, 4)) return false;

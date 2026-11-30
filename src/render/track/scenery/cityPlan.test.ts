@@ -46,7 +46,7 @@ describe('planCity', () => {
 
   it('도심 코스는 배경 설정에 고가도로를 갖고, 바다 쪽 방호벽을 낮추지 않는다', () => {
     expect(CITY_CIRCUIT.scenery).toEqual({ zoning: 'city', overpass: CITY_OVERPASS });
-    expect(Math.max(...plan.seawall.left, ...plan.seawall.right)).toBe(0);
+    expect(Math.max(...plan.seaside.left, ...plan.seaside.right)).toBe(0);
   });
 
   it('고가도로가 없는 트랙: 교각 0개, 고가 자리 아래에도 가로등이 선다', () => {
@@ -267,7 +267,7 @@ describe('planCity — 해안 코스(바다와의 거리로 구역 판정)', () 
   });
 
   it('바다 쪽 낮은 방호벽 구간: 트랙의 30% 이상, 한 점에서는 한쪽만, 관중석·출발 직선에는 없다', () => {
-    const { left, right } = cp.seawall;
+    const { left, right } = cp.seaside;
     let low = 0;
     for (let i = 0; i < ct.count; i++) {
       if (Math.max(left[i]!, right[i]!) >= 0.5) low++;
@@ -284,7 +284,7 @@ describe('planCity — 해안 코스(바다와의 거리로 구역 판정)', () 
       const i = cf.nearest(t.x, t.z);
       const lat = (t.x - ct.px[i]!) * ct.lx[i]! + (t.z - ct.pz[i]!) * ct.lz[i]!;
       const side = lat > 0 ? 1 : -1;
-      if ((side > 0 ? cp.seawall.left : cp.seawall.right)[i]! <= 0) continue;
+      if ((side > 0 ? cp.seaside.left : cp.seaside.right)[i]! <= 0) continue;
       seaTrees.push({ s: i * ct.spacing, behind: Math.abs(lat) - (side > 0 ? ct.wallLeft[i]! : ct.wallRight[i]!) });
     }
     seaTrees.sort((a, b) => a.s - b.s);
@@ -296,7 +296,7 @@ describe('planCity — 해안 코스(바다와의 거리로 구역 판정)', () 
 
   it('지면은 바다 직전까지 높인 해안 도로 높이를 따라간다(안벽이 노면 높이에서 물로 떨어진다)', () => {
     for (let i = 0; i < ct.count; i += 25) {
-      if (Math.max(cp.seawall.left[i]!, cp.seawall.right[i]!) < 1) continue;
+      if (Math.max(cp.seaside.left[i]!, cp.seaside.right[i]!) < 1) continue;
       const x = ct.px[i]!;
       const shore = cp.seaLimit(x) + 3;
       // 그 열에서 해안선 바로 안쪽 땅 = 그 열에서 가장 가까운 트랙 샘플 높이(± 0.3m).

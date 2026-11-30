@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PROVING_GROUND } from '../../data/tracks/proving';
 import { buildTrack } from '../../sim/track/track';
-import { LOW_WALL, SEAWALL, seawallProfile, wallHeightAt } from './seawall';
+import { SEASIDE_KERB, SEASIDE, seasideProfile, wallHeightAt } from './seaside';
 
 const track = buildTrack(PROVING_GROUND.layout);
 const n = track.count;
@@ -19,7 +19,7 @@ function seaRightOf(ranges: [number, number][]): (x: number, z: number) => boole
   for (const [s0, s1] of ranges) {
     for (let s = s0; s < s1; s += sp) {
       const i = Math.round(s / sp) % n;
-      const [x, z] = out(i, -1, SEAWALL.probe);
+      const [x, z] = out(i, -1, SEASIDE.probe);
       marks.add(`${Math.round(x)},${Math.round(z)}`);
     }
   }
@@ -28,14 +28,14 @@ function seaRightOf(ranges: [number, number][]): (x: number, z: number) => boole
 
 const at = (a: Float32Array, s: number): number => a[Math.round(s / sp) % n]!;
 
-describe('seawallProfile — 바다 쪽 낮은 방호벽 구간', () => {
+describe('seasideProfile — 바다 쪽 낮은 방호벽 구간', () => {
   it('바다가 없으면 어디도 낮추지 않는다', () => {
-    const p = seawallProfile(track, () => false);
+    const p = seasideProfile(track, () => false);
     expect(Math.max(...p.left, ...p.right)).toBe(0);
   });
 
   it('바다 쪽(벽 + 40m가 바다)만, 그 구간 한가운데는 다 낮춘다', () => {
-    const p = seawallProfile(track, seaRightOf([[300, 700]]));
+    const p = seasideProfile(track, seaRightOf([[300, 700]]));
     expect(Math.max(...p.left)).toBe(0);
     expect(at(p.right, 500)).toBe(1);
     expect(at(p.right, 100)).toBe(0);
@@ -43,7 +43,7 @@ describe('seawallProfile — 바다 쪽 낮은 방호벽 구간', () => {
   });
 
   it('구간 끝에서 높이가 20~30m에 걸쳐 부드럽게 바뀐다', () => {
-    const p = seawallProfile(track, seaRightOf([[300, 700]]));
+    const p = seasideProfile(track, seaRightOf([[300, 700]]));
     let maxStep = 0;
     for (let i = 0; i < n; i++) maxStep = Math.max(maxStep, Math.abs(p.right[(i + 1) % n]! - p.right[i]!));
     expect(maxStep).toBeLessThanOrEqual(sp / 20 + 1e-6);
@@ -59,15 +59,15 @@ describe('seawallProfile — 바다 쪽 낮은 방호벽 구간', () => {
   });
 
   it('짧은 틈(40m 미만)은 메우고, 짧은 조각(40m 미만)은 버린다', () => {
-    const gap = seawallProfile(track, seaRightOf([[300, 600], [625, 900]]));
+    const gap = seasideProfile(track, seaRightOf([[300, 600], [625, 900]]));
     expect(at(gap.right, 612)).toBe(1);
-    const bit = seawallProfile(track, seaRightOf([[300, 325]]));
+    const bit = seasideProfile(track, seaRightOf([[300, 325]]));
     expect(Math.max(...bit.right)).toBe(0);
   });
 
   it('벽 높이: 0이면 원래 높이, 1이면 낮은 방호벽', () => {
     expect(wallHeightAt(0.95, 0)).toBe(0.95);
-    expect(wallHeightAt(0.95, 1)).toBe(LOW_WALL);
-    expect(wallHeightAt(0.95, 0.5)).toBeCloseTo((0.95 + LOW_WALL) / 2, 6);
+    expect(wallHeightAt(0.95, 1)).toBe(SEASIDE_KERB);
+    expect(wallHeightAt(0.95, 0.5)).toBeCloseTo((0.95 + SEASIDE_KERB) / 2, 6);
   });
 });

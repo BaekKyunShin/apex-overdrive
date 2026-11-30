@@ -202,7 +202,7 @@ describe('footprintOf', () => {
     let tallLand = 0;
     for (const p of coastProps) {
       if (p.kind !== 'trafficLight' && p.kind !== 'lamp' && p.kind !== 'sign') continue;
-      const blend = (p.side > 0 ? cp.seawall.left : cp.seawall.right)[p.index]!;
+      const blend = (p.side > 0 ? cp.seaside.left : cp.seaside.right)[p.index]!;
       if (blend > 0) tallSea++;
       else tallLand++;
     }

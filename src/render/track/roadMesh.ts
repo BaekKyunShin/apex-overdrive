@@ -1,7 +1,7 @@
 import { BufferGeometry, Float32BufferAttribute, Uint32BufferAttribute } from 'three';
 import { CURB_WIDTH, SURFACE_IDS, type SurfaceId } from '../../sim/track/surfaces';
 import type { Track } from '../../sim/track/track';
-import { wallHeightAt, type SeawallProfile } from './seawall';
+import { wallHeightAt, type SeasideProfile } from './seaside';
 
 /** 표면별 런오프 색(선형 공간 RGB). */
 const RUNOFF_COLOR: Record<SurfaceId, [number, number, number]> = {
@@ -205,16 +205,16 @@ export function buildCurbGeometry(track: Track): BufferGeometry {
 const BOARD = 12;
 
 /** 쪽별 낮은 방호벽 정도(없으면 0). */
-function lowAt(low: SeawallProfile | undefined, side: number, i: number): number {
+function lowAt(low: SeasideProfile | undefined, side: number, i: number): number {
   if (!low) return 0;
   return (side > 0 ? low.left : low.right)[i]!;
 }
 
 /**
  * 콘크리트 방호벽(높이 0.95m, 윗면 0.35m) — 안쪽 면과 윗면.
- * low(해안 도로)가 있으면 그 쪽 구간은 낮은 방호벽(LOW_WALL)으로 부드럽게 낮추고 광고판을 뺀다(aBoard = 0, 판 한 장 단위).
+ * low(해안 도로)가 있으면 그 쪽 구간은 낮은 방호벽(SEASIDE_KERB)으로 부드럽게 낮추고 광고판을 뺀다(aBoard = 0, 판 한 장 단위).
  */
-export function buildWallGeometry(track: Track, height = 0.95, thickness = 0.35, low?: SeawallProfile): BufferGeometry {
+export function buildWallGeometry(track: Track, height = 0.95, thickness = 0.35, low?: SeasideProfile): BufferGeometry {
   const rings = track.count + 1;
   const pos: number[] = [];
   const nor: number[] = [];
@@ -278,7 +278,7 @@ export function buildWallGeometry(track: Track, height = 0.95, thickness = 0.35,
 }
 
 /** 벽 위 철망 펜스 띠(벽 위 → 높이 h). u = 진행거리/4m, v = 0~1. low(해안 도로) 구간에서는 펜스가 끝난다(유리 난간이 대신 선다). */
-export function buildFenceGeometry(track: Track, wallHeight = 0.95, height = 2.6, low?: SeawallProfile): BufferGeometry {
+export function buildFenceGeometry(track: Track, wallHeight = 0.95, height = 2.6, low?: SeasideProfile): BufferGeometry {
   const rings = track.count + 1;
   const pos: number[] = [];
   const nor: number[] = [];
@@ -327,7 +327,7 @@ export interface RailGeometry {
  * 해안 쪽 낮은 방호벽 위 유리 난간(low ≥ 0.5인 구간). 방호벽 두께 가운데에 유리 판, 2m마다 가는 기둥, 위에 손잡이 레일.
  * 그런 구간이 없으면 undefined.
  */
-export function buildRailGeometry(track: Track, low: SeawallProfile, wallHeight = 0.95, thickness = 0.35): RailGeometry | undefined {
+export function buildRailGeometry(track: Track, low: SeasideProfile, wallHeight = 0.95, thickness = 0.35): RailGeometry | undefined {
   const gPos: number[] = [];
   const gNor: number[] = [];
   const gUv: number[] = [];
