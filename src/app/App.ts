@@ -13,14 +13,14 @@ export function skipsMenu(params: LaunchParams, search: string): boolean {
 }
 
 /**
- * 이번 실행의 장면 설정: 메뉴로 시작하면 마지막으로 고른 차·차 색·시간대·날씨로 배경을 띄우고(바로 달리면 주소 그대로),
+ * 이번 실행의 장면 설정: 메뉴로 시작하면 마지막으로 고른 차·차 색·트랙·시간대·날씨로 배경을 띄우고(바로 달리면 주소 그대로),
  * 그래픽 품질은 주소(quality)가 없으면 설정 메뉴에서 저장한 값.
  */
 export function launchFor(params: LaunchParams, direct: boolean, save: SaveData): LaunchParams {
   const last = save.last;
   const base: LaunchParams = direct
     ? params
-    : { ...params, car: last.carId, paint: last.paint, timeOfDay: last.timeOfDay, weather: last.weather, laps: last.laps, opponents: last.opponents };
+    : { ...params, car: last.carId, paint: last.paint, track: last.trackId, timeOfDay: last.timeOfDay, weather: last.weather, laps: last.laps, opponents: last.opponents };
   return { ...base, quality: params.quality ?? save.settings.quality };
 }
 
