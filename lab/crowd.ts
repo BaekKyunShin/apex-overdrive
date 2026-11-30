@@ -2,7 +2,7 @@ import { PerspectiveCamera, Scene, Timer } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import '../src/ui/styles/fonts';
 import { resolveConditions, type TimeOfDay, type Weather } from '../src/data/conditions';
-import { CITY_CIRCUIT, CITY_OVERPASS } from '../src/data/tracks/city';
+import { CITY_CIRCUIT } from '../src/data/tracks/city';
 import { RenderPipeline } from '../src/render/core/pipeline';
 import { qualitySettings } from '../src/render/core/quality';
 import { Environment } from '../src/render/env/environment';
@@ -56,7 +56,7 @@ if (crowd && params.has('notint')) {
   tint.needsUpdate = true;
 }
 
-const plan = planCity(track, def, CITY_OVERPASS, seed, quality.sceneryDensity);
+const plan = planCity(track, def, seed, quality.sceneryDensity);
 const st = plan.grandstands[Number(params.get('stand') ?? 0)]!;
 const f = sideStrip(track, st.index0, st.index1, st.side);
 const floor = Math.max(f.y0, f.y1) - 0.06;

@@ -6,7 +6,7 @@ import { Footprints, TrackField } from './placement';
 
 const track = buildTrack(CITY_CIRCUIT.layout);
 const field = new TrackField(track);
-const plan = planCity(track, CITY_CIRCUIT, CITY_OVERPASS, 7, 1);
+const plan = planCity(track, CITY_CIRCUIT, 7, 1);
 
 function corners(b: { x: number; z: number; yaw: number; w: number; d: number }): [number, number][] {
   const fx = Math.sin(b.yaw);
@@ -43,6 +43,19 @@ describe('planCity', () => {
     }
   });
 
+  it('도심 코스는 배경 설정에 고가도로를 갖는다', () => {
+    expect(CITY_CIRCUIT.scenery).toEqual({ zoning: 'city', overpass: CITY_OVERPASS });
+  });
+
+  it('고가도로가 없는 트랙: 교각 0개, 고가 자리 아래에도 가로등이 선다', () => {
+    const bare = planCity(track, { ...CITY_CIRCUIT, scenery: { zoning: 'city' } }, 7, 1);
+    expect(bare.piers).toHaveLength(0);
+    expect(bare.lamps.length).toBeGreaterThan(plan.lamps.length);
+    const under = (l: { x: number }) => Math.abs(l.x - CITY_OVERPASS.x0) < CITY_OVERPASS.width / 2 + 3;
+    expect(bare.lamps.some(under)).toBe(true);
+    expect(plan.lamps.some(under)).toBe(false);
+  });
+
   it('가로등은 벽 바깥에 서고 머리는 도로 쪽을 향한다', () => {
     expect(plan.lamps.length).toBeGreaterThan(60);
     for (const l of plan.lamps) {
@@ -55,9 +68,9 @@ describe('planCity', () => {
   });
 
   it('같은 시드면 같은 도시, 다른 시드면 다른 도시', () => {
-    const again = planCity(track, CITY_CIRCUIT, CITY_OVERPASS, 7, 1);
+    const again = planCity(track, CITY_CIRCUIT, 7, 1);
     expect(again.buildings.map((b) => b.h)).toEqual(plan.buildings.map((b) => b.h));
-    const other = planCity(track, CITY_CIRCUIT, CITY_OVERPASS, 8, 1);
+    const other = planCity(track, CITY_CIRCUIT, 8, 1);
     expect(other.buildings.map((b) => b.h)).not.toEqual(plan.buildings.map((b) => b.h));
   });
 
@@ -156,7 +169,7 @@ describe('planCity', () => {
         "trees": 187,
       }
     `);
-    expect(counts(planCity(track, CITY_CIRCUIT, CITY_OVERPASS, 7, 0.55))).toMatchInlineSnapshot(`
+    expect(counts(planCity(track, CITY_CIRCUIT, 7, 0.55))).toMatchInlineSnapshot(`
       {
         "buildings": 378,
         "lamps": 89,
@@ -165,7 +178,7 @@ describe('planCity', () => {
         "trees": 129,
       }
     `);
-    expect(counts(planCity(track, CITY_CIRCUIT, CITY_OVERPASS, 7, 0.8))).toMatchInlineSnapshot(`
+    expect(counts(planCity(track, CITY_CIRCUIT, 7, 0.8))).toMatchInlineSnapshot(`
       {
         "buildings": 475,
         "lamps": 89,

@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { CITY_CIRCUIT, CITY_OVERPASS } from '../../../data/tracks/city';
+import { CITY_CIRCUIT } from '../../../data/tracks/city';
 import { buildTrack } from '../../../sim/track/track';
 import { BUILDING_STYLE, planCity } from './cityPlan';
 import { massBlocks, type MassBlock } from './massing';
 import { PROP_KIND, PROP_SHAPE, SHAPE_TRIANGLES, planRooftops, type RoofProp } from './rooftops';
 
 const track = buildTrack(CITY_CIRCUIT.layout);
-const plan = planCity(track, CITY_CIRCUIT, CITY_OVERPASS, 7, 1);
+const plan = planCity(track, CITY_CIRCUIT, 7, 1);
 const blocks = massBlocks(plan.buildings);
 const skyBlocks = massBlocks(plan.skyline);
 const props = planRooftops(blocks, 'full');

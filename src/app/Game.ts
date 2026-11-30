@@ -371,7 +371,7 @@ export class Game {
     this.cinema = new CinemaOverlay(uiRoot);
     this.show = new Showtime(showOptionsFor(params));
     this.startLine = startLineOf(this.track, this.def.startS);
-    if (this.def.theme === 'city') {
+    if (this.def.scenery) {
       this.gantryLights = buildGantryLights(gantryFrame(this.track, this.def.startS));
       this.scene.add(this.gantryLights.group);
     }

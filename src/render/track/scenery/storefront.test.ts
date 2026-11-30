@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CITY_CIRCUIT, CITY_OVERPASS } from '../../../data/tracks/city';
+import { CITY_CIRCUIT } from '../../../data/tracks/city';
 import { buildTrack } from '../../../sim/track/track';
 import { BUILDING_STYLE, planCity } from './cityPlan';
 import { massBlocks, type MassBlock } from './massing';
@@ -7,7 +7,7 @@ import { PROP_KIND } from './rooftops';
 import { AWNING_TOP, STREET_LEVEL, planAwnings, shopBays } from './storefront';
 
 const track = buildTrack(CITY_CIRCUIT.layout);
-const plan = planCity(track, CITY_CIRCUIT, CITY_OVERPASS, 7, 1);
+const plan = planCity(track, CITY_CIRCUIT, 7, 1);
 const blocks = massBlocks(plan.buildings);
 const awnings = planAwnings(blocks);
 

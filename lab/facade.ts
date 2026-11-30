@@ -2,7 +2,7 @@ import { PerspectiveCamera, Scene, Timer, Vector3 } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import '../src/ui/styles/fonts';
 import { resolveConditions, type TimeOfDay, type Weather } from '../src/data/conditions';
-import { CITY_CIRCUIT, CITY_OVERPASS } from '../src/data/tracks/city';
+import { CITY_CIRCUIT } from '../src/data/tracks/city';
 import { RenderPipeline } from '../src/render/core/pipeline';
 import { qualitySettings } from '../src/render/core/quality';
 import { Environment } from '../src/render/env/environment';
@@ -53,7 +53,7 @@ if (look?.length === 8) {
   });
 }
 
-const plan = planCity(track, def, CITY_OVERPASS, seed, quality.sceneryDensity);
+const plan = planCity(track, def, seed, quality.sceneryDensity);
 const blocks = massBlocks(plan.buildings);
 const i = Math.round(Number(params.get('s') ?? def.startS + 400) / track.spacing) % track.count;
 const P = new Vector3(track.px[i]!, track.py[i]!, track.pz[i]!);

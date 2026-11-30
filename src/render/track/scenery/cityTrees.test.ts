@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { CITY_CIRCUIT, CITY_OVERPASS } from '../../../data/tracks/city';
+import { CITY_CIRCUIT } from '../../../data/tracks/city';
 import { buildTrack } from '../../../sim/track/track';
 import { planCity, type BuildingSpot } from './cityPlan';
 import { TrackField } from './placement';
 
 const track = buildTrack(CITY_CIRCUIT.layout);
 const field = new TrackField(track);
-const plan = planCity(track, CITY_CIRCUIT, CITY_OVERPASS, 7, 1);
+const plan = planCity(track, CITY_CIRCUIT, 7, 1);
 
 /** 점에서 회전된 건물 바닥 사각형까지 거리(안이면 0). */
 function distToBuilding(x: number, z: number, b: BuildingSpot): number {
@@ -65,7 +65,7 @@ describe('planCity 가로수', () => {
   });
 
   it('같은 시드면 같은 가로수', () => {
-    const again = planCity(track, CITY_CIRCUIT, CITY_OVERPASS, 7, 1);
+    const again = planCity(track, CITY_CIRCUIT, 7, 1);
     expect(again.trees).toEqual(plan.trees);
   });
 });

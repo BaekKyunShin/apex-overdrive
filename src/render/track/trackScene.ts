@@ -52,7 +52,7 @@ export function buildTrackScene(track: Track, def: TrackDef, quality: QualitySet
     return m;
   };
 
-  const city = def.theme === 'city' ? buildCityScenery(track, def, quality, seed) : undefined;
+  const city = def.scenery ? buildCityScenery(track, def, quality, seed) : undefined;
   const lamps = city?.lamps ?? [];
   const roadLine = line ? { offset: line.offset, length: track.length } : undefined;
   add(buildRoadGeometry(track), createRoadMaterial(def.startS, city ? lampLayout(track, lamps) : undefined, roadLine), false);

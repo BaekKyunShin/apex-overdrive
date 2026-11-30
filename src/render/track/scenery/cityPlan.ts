@@ -1,16 +1,9 @@
 import { createRng, type Rng } from '../../../core/rng';
-import type { TrackDef } from '../../../data/tracks/types';
+import type { Overpass, TrackDef } from '../../../data/tracks/types';
 import type { Track } from '../../../sim/track/track';
 import { Footprints, TrackField, nearestSampleGrid, type NearestGrid } from './placement';
 
-export interface Overpass {
-  x0: number;
-  z0: number;
-  x1: number;
-  z1: number;
-  deckY: number;
-  width: number;
-}
+export type { Overpass } from '../../../data/tracks/types';
 
 /** 건물 양식: 0 유리 타워, 1 사무동, 2 주거동, 3 창고, 4 피트 건물. */
 export const BUILDING_STYLE = { glass: 0, office: 1, residential: 2, warehouse: 3, pit: 4 } as const;
@@ -113,14 +106,25 @@ const TINTS: Record<number, [number, number, number][]> = {
   4: [[0.82, 0.83, 0.85]],
 };
 
+/** (x, z)가 고가 상판 아래인가: 길이 방향 −endPad..길이+endPad, 가로 폭/2 + sidePad 안. */
+export function underDeck(o: Overpass, x: number, z: number, endPad: number, sidePad: number): boolean {
+  const odx = o.x1 - o.x0;
+  const odz = o.z1 - o.z0;
+  const len = Math.hypot(odx, odz);
+  const along = ((x - o.x0) * odx + (z - o.z0) * odz) / len;
+  const across = Math.abs((x - o.x0) * odz - (z - o.z0) * odx) / len;
+  return along > -endPad && along < len + endPad && across < o.width / 2 + sidePad;
+}
+
 export const LAMP_SPACING = 36;
 export const LAMP_OFFSET = 14;
 
 /**
- * 도심 서킷 장식 배치(순수 데이터). 시드가 같으면 결과도 같다.
+ * 도시형 서킷 장식 배치(순수 데이터). 시드가 같으면 결과도 같다. 고가도로는 `def.scenery.overpass`(없으면 생략).
  * 규칙: 건물·교각·나무는 도로·런오프·벽 + 여유 위에 놓이지 않고, 건물은 바다·고가 아래·관중석을 피한다.
  */
-export function planCity(track: Track, def: TrackDef, overpass: Overpass, seed: number, density: number): CityPlan {
+export function planCity(track: Track, def: TrackDef, seed: number, density: number): CityPlan {
+  const overpass = def.scenery?.overpass;
   const rng = createRng(seed);
   const field = new TrackField(track);
   const taken = new Footprints();
@@ -201,11 +205,11 @@ export function planCity(track: Track, def: TrackDef, overpass: Overpass, seed: 
   };
 
   // 고가도로 띠는 미리 차지해 둔다(교각은 따로 배치).
-  const odx = overpass.x1 - overpass.x0;
-  const odz = overpass.z1 - overpass.z0;
-  const oLen = Math.hypot(odx, odz);
-  const oYaw = Math.atan2(odx, odz);
-  taken.tryAdd((overpass.x0 + overpass.x1) / 2, (overpass.z0 + overpass.z1) / 2, oYaw, overpass.width + 8, oLen);
+  if (overpass) {
+    const oYaw = Math.atan2(overpass.x1 - overpass.x0, overpass.z1 - overpass.z0);
+    const oLen = Math.hypot(overpass.x1 - overpass.x0, overpass.z1 - overpass.z0);
+    taken.tryAdd((overpass.x0 + overpass.x1) / 2, (overpass.z0 + overpass.z1) / 2, oYaw, overpass.width + 8, oLen);
+  }
 
   // 관중석(메인 직선 오른쪽)과 피트 건물(왼쪽).
   const grandstands: StandSpot[] = [{ index0: idx(def.startS - 150), index1: idx(def.startS + 70), side: -1 }];
@@ -347,9 +351,7 @@ export function planCity(track: Track, def: TrackDef, overpass: Overpass, seed: 
     const x = track.px[i]! + track.lx[i]! * base;
     const z = track.pz[i]! + track.lz[i]! * base;
     // 고가 바로 아래는 건너뛴다.
-    const along = ((x - overpass.x0) * odx + (z - overpass.z0) * odz) / oLen;
-    const across = Math.abs((x - overpass.x0) * odz - (z - overpass.z0) * odx) / oLen;
-    if (along > 0 && along < oLen && across < overpass.width / 2 + 3) continue;
+    if (overpass && underDeck(overpass, x, z, 0, 3)) continue;
     const y = track.py[i]!;
     lamps.push({
       index: i,
@@ -387,12 +389,18 @@ export function planCity(track: Track, def: TrackDef, overpass: Overpass, seed: 
 
   // 고가 교각: 32m 간격, 도로·런오프에 걸리면 생략.
   const piers: PierSpot[] = [];
-  for (let a = 16; a < oLen; a += 32) {
-    const x = overpass.x0 + (odx * a) / oLen;
-    const z = overpass.z0 + (odz * a) / oLen;
-    if (!field.rectClear(x, z, oYaw, 7, 3, 2)) continue;
-    const y = groundAt(x, z);
-    piers.push({ x, z, y, h: overpass.deckY - 1.6 - y, yaw: oYaw });
+  if (overpass) {
+    const odx = overpass.x1 - overpass.x0;
+    const odz = overpass.z1 - overpass.z0;
+    const oLen = Math.hypot(odx, odz);
+    const oYaw = Math.atan2(odx, odz);
+    for (let a = 16; a < oLen; a += 32) {
+      const x = overpass.x0 + (odx * a) / oLen;
+      const z = overpass.z0 + (odz * a) / oLen;
+      if (!field.rectClear(x, z, oYaw, 7, 3, 2)) continue;
+      const y = groundAt(x, z);
+      piers.push({ x, z, y, h: overpass.deckY - 1.6 - y, yaw: oYaw });
+    }
   }
 
   return {
