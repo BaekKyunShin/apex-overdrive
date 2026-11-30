@@ -1,7 +1,7 @@
 import { createRng } from '../../../core/rng';
 import type { TrackDef } from '../../../data/tracks/types';
 import type { Track } from '../../../sim/track/track';
-import { BUILDING_STYLE, type CityPlan, type Overpass } from './cityPlan';
+import { BUILDING_STYLE, underDeck, type CityPlan } from './cityPlan';
 import { Footprints, TrackField } from './placement';
 
 /** 보도 소품 종류. */
@@ -63,7 +63,8 @@ const FURNITURE = 3.4;
  * 규칙: 도로·런오프·벽 + 여유, 바다, 건물(키 큰 소품은 차양 밖), 트랙 가로등·나무·교각, 관중석·출발 게이트를 피하고
  * 서로 겹치지 않는다. 신호등은 큰 코너 바깥과 긴 직선의 교차로 자리에, 나머지는 보도 띠를 따라 줄지어 놓는다.
  */
-export function planStreetProps(track: Track, def: TrackDef, city: CityPlan, overpass: Overpass, seed: number, density: number): PropSpot[] {
+export function planStreetProps(track: Track, def: TrackDef, city: CityPlan, seed: number, density: number): PropSpot[] {
+  const overpass = def.scenery?.overpass;
   const rng = createRng((seed ^ 0x51ab1e) >>> 0);
   const field = new TrackField(track);
   const n = track.count;
@@ -86,14 +87,7 @@ export function planStreetProps(track: Track, def: TrackDef, city: CityPlan, ove
   const inStand = (i: number, side: 1 | -1) =>
     city.grandstands.some((st) => st.side === side && (i - st.index0 + n) % n <= (st.index1 - st.index0 + n) % n);
 
-  const odx = overpass.x1 - overpass.x0;
-  const odz = overpass.z1 - overpass.z0;
-  const oLen = Math.hypot(odx, odz);
-  const underDeck = (x: number, z: number) => {
-    const along = ((x - overpass.x0) * odx + (z - overpass.z0) * odz) / oLen;
-    const across = Math.abs((x - overpass.x0) * odz - (z - overpass.z0) * odx) / oLen;
-    return along > -3 && along < oLen + 3 && across < overpass.width / 2 + 3;
-  };
+  const belowDeck = (x: number, z: number) => overpass !== undefined && underDeck(overpass, x, z, 3, 3);
 
   const touchesSea = (x: number, z: number, yaw: number, w: number, d: number) => {
     const fx = Math.sin(yaw);
@@ -115,7 +109,9 @@ export function planStreetProps(track: Track, def: TrackDef, city: CityPlan, ove
   const fits = (kind: PropKind, i: number, side: 1 | -1, x: number, z: number, yaw: number, w: number, d: number): boolean => {
     if (nearStart(i) || inStand(i, side)) return false;
     const tall = TALL.has(kind);
-    if (tall && underDeck(x, z)) return false;
+    if (tall && belowDeck(x, z)) return false;
+    // 해안 도로 바다 쪽(낮은 방호벽 구간): 키 큰 소품은 바다를 가리므로 세우지 않는다.
+    if (tall && (side > 0 ? city.seaside.left : city.seaside.right)[i]! > 0) return false;
     if (placed.overlaps(x, z, yaw, w, d, 0.3)) return false;
     if (buildings.overlaps(x, z, yaw, w, d, tall ? 2.2 : 0.6)) return false;
     if (pits.overlaps(x, z, yaw, w, d, 4)) return false;

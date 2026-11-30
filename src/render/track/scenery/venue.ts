@@ -605,7 +605,8 @@ function mapPoints(track: Track, startS: number): [number, number][] {
   return out;
 }
 
-export function buildVenue(track: Track, def: TrackDef, plan: CityPlan, overpass: Overpass, seed: number): Venue {
+export function buildVenue(track: Track, def: TrackDef, plan: CityPlan, seed: number): Venue {
+  const overpass = def.scenery?.overpass;
   const sign = typeof document !== 'undefined' ? createSignAtlas(mapPoints(track, def.startS)) : null;
   const { material, textures } = createVenueMaterial(sign);
   const S = new GeoBuilder();
@@ -615,7 +616,7 @@ export function buildVenue(track: Track, def: TrackDef, plan: CityPlan, overpass
   for (const st of plan.grandstands) buildStand(S, D, track, st, def.startS, seed, people);
   if (plan.pit) buildPit(S, D, track, plan.pit, def.startS);
   buildGantry(S, D, track, def.startS);
-  buildOverpass(B, D, track, plan, overpass);
+  if (overpass) buildOverpass(B, D, track, plan, overpass);
   const mesh = (b: GeoBuilder, name: string, cast: boolean): Mesh => {
     const m = new Mesh(b.build(), material);
     m.name = name;
@@ -626,7 +627,13 @@ export function buildVenue(track: Track, def: TrackDef, plan: CityPlan, overpass
   // 관중: 실사 인물 스캔 임포스터(인스턴싱 1회) + 환호할 때 흔드는 깃발(인스턴싱 1회). 둘 다 그림자는 받기만.
   const crowd = buildCrowd(people, seed);
   return {
-    meshes: [mesh(S, 'venue:start', true), mesh(B, 'venue:overpass', true), mesh(D, 'venue:detail', false), crowd.mesh, ...(crowd.flags ? [crowd.flags] : [])],
+    meshes: [
+      mesh(S, 'venue:start', true),
+      ...(overpass ? [mesh(B, 'venue:overpass', true)] : []),
+      mesh(D, 'venue:detail', false),
+      crowd.mesh,
+      ...(crowd.flags ? [crowd.flags] : []),
+    ],
     materials: [material, ...crowd.materials],
     dispose() {
       for (const t of textures()) t.dispose();

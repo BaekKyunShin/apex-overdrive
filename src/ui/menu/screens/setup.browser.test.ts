@@ -31,6 +31,7 @@ afterEach(() => {
 
 interface Calls {
   conditions: [TimeOfDay, Weather][];
+  tracks: string[];
   start: number;
   went: MenuScreen[];
 }
@@ -46,12 +47,13 @@ function handlers(calls: Calls): MenuHandlers {
     pause: () => {},
     stage: () => {},
     previewConditions: (t, w) => calls.conditions.push([t, w]),
+    previewTrack: (id) => calls.tracks.push(id),
   };
 }
 
 /** 실제 메뉴로 띄운 설정 화면(트랙 하나 — 지금 게임 그대로). */
 function open(prepare?: (d: SaveData) => void): { menu: Menu; save: SaveStore; calls: Calls } {
-  const calls: Calls = { conditions: [], start: 0, went: [] };
+  const calls: Calls = { conditions: [], tracks: [], start: 0, went: [] };
   const save = new SaveStore(null);
   prepare?.(save.data);
   const menu = new Menu(host, save, handlers(calls));
@@ -62,7 +64,7 @@ function open(prepare?: (d: SaveData) => void): { menu: Menu; save: SaveStore; c
 
 /** 트랙 목록을 넣어 화면 모듈만 띄운다(트랙이 여럿일 때의 모습). 메뉴가 하는 일(틀·진입 차례·포커스)을 그대로 따라 한다. */
 function mount(tracks: readonly TrackDef[], prepare?: (d: SaveData) => void): { view: HTMLElement; save: SaveStore; focus: FocusScope; calls: Calls; handle: ScreenHandle } {
-  const calls: Calls = { conditions: [], start: 0, went: [] };
+  const calls: Calls = { conditions: [], tracks: [], start: 0, went: [] };
   const save = new SaveStore(null);
   prepare?.(save.data);
   const root = document.createElement('div');
@@ -136,7 +138,7 @@ describe('레이스 설정 — 트랙 카드', () => {
   });
 
   it('트랙이 하나면 고르는 줄이 없다(카드만)', () => {
-    open();
+    mount([CITY_CIRCUIT]);
     expect(root().querySelector('[role="radiogroup"][aria-label="트랙"]')).toBeNull();
     expect(all('.mn-setup__row').map((r) => r.querySelector('.mn-setup__k')?.textContent)).toEqual(['시간대', '날씨', '랩 수', '상대 차']);
   });
@@ -170,6 +172,22 @@ describe('레이스 설정 — 트랙 카드', () => {
     expect(q('.k-track__road')).not.toBe(road);
     expect(q('.mn-head')).toBe(head);
     expect(view.querySelectorAll('.k-plate.is-on')).toHaveLength(1);
+  });
+
+  it('트랙 칸을 옮기면 previewTrack으로 배경에 알린다(고른 차례대로, 마지막이 지금 값)', () => {
+    const { focus, calls } = mount([CITY_CIRCUIT, COAST]);
+    // 화면을 열면 배경을 보여 주는 트랙에 맞춘다(기록 화면에서 다른 트랙을 골라 들어온 경우).
+    expect(calls.tracks).toEqual(['city']);
+    focus.move('down');
+    focus.move('right');
+    focus.move('left');
+    focus.move('right');
+    expect(calls.tracks).toEqual(['city', 'coast', 'city', 'coast']);
+  });
+
+  it('저장된 트랙으로 열면 배경도 그 트랙으로 맞춘다', () => {
+    const { calls } = mount([CITY_CIRCUIT, COAST], (d) => (d.last.trackId = 'coast'));
+    expect(calls.tracks).toEqual(['coast']);
   });
 
   it('저장된 트랙이 고를 수 없는 것이면 첫 트랙을 보여 준다', () => {
@@ -285,18 +303,20 @@ describe('레이스 설정 — 차 · 최고 랩', () => {
 });
 
 describe('레이스 설정 — 포커스 흐름', () => {
-  it('↑↓는 항목, ←→는 값: 출발에서 위로 상대 → 랩 → 날씨 → 시간대, 한 번 더 올라가면 출발로 돈다', async () => {
+  it('↑↓는 항목, ←→는 값: 출발에서 위로 상대 → 랩 → 날씨 → 시간대 → 트랙, 한 번 더 올라가면 출발로 돈다', async () => {
     open();
     expect(focused()?.textContent).toBe('출발');
+    // 트랙 칸은 작은 지도라 글자 대신 이름표(aria-label)로 읽는다.
+    const name = (): string => focused()?.getAttribute('aria-label') ?? focused()?.textContent ?? '';
     const seen: string[] = [];
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 6; i++) {
       await press('{ArrowUp}');
-      seen.push(focused()?.textContent ?? '');
+      seen.push(name());
     }
-    expect(seen).toEqual(['7대', '3랩', '맑음', '노을', '출발']);
+    expect(seen).toEqual(['7대', '3랩', '맑음', '노을', '네오 시티 서킷', '출발']);
     // 아래로 돌면 맨 위 줄의 지금 값.
     await press('{ArrowDown}');
-    expect(focused()?.textContent).toBe('노을');
+    expect(name()).toBe('네오 시티 서킷');
   });
 
   it('흰 판은 하나, 빨강(주 행동)은 출발 하나뿐', async () => {

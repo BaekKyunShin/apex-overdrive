@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { CITY_CIRCUIT, CITY_OVERPASS } from '../../../data/tracks/city';
+import { CITY_CIRCUIT } from '../../../data/tracks/city';
 import { buildTrack } from '../../../sim/track/track';
 import { planCity, type TreeSpot } from './cityPlan';
 import { TREE_ATLAS, treeInstances } from './trees';
 
 const track = buildTrack(CITY_CIRCUIT.layout);
-const plan = planCity(track, CITY_CIRCUIT, CITY_OVERPASS, 7, 1);
+const plan = planCity(track, CITY_CIRCUIT, 7, 1);
 
 describe('treeInstances', () => {
   it('나무는 배치 지점(x, y, z)에 순서대로 선다(소품 배치가 같은 좌표를 피한다)', () => {

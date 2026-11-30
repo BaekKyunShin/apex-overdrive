@@ -32,7 +32,7 @@ import {
 
 const track = buildTrack(CITY_CIRCUIT.layout);
 const field = new TrackField(track);
-const plan = planCity(track, CITY_CIRCUIT, CITY_OVERPASS, 7, 1);
+const plan = planCity(track, CITY_CIRCUIT, 7, 1);
 const DEG = 180 / Math.PI;
 
 describe('sideStrip(트랙 옆 직선 부지 좌표계)', () => {

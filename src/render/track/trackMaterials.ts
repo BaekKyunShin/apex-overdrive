@@ -24,13 +24,22 @@ import { WET_GLSL, WET_UNIFORMS } from '../weather/wetSurface';
 import { SIGN_FONT, SPONSORS, drawHouseLogo, tileZoom, whenSignFontsReady } from './signage';
 import { makeAsphaltTexture } from './textures';
 
-/** 실사 텍스처(public/assets/textures). 그림이 오기 전에도 재질 구성이 같도록 바로 Texture를 만든다. */
+const photoCache = new Map<string, Texture>();
+
+/**
+ * 실사 텍스처(public/assets/textures). 그림이 오기 전에도 재질 구성이 같도록 바로 Texture를 만든다.
+ * 같은 그림은 한 번만 받아 모든 트랙의 재질이 같이 쓴다(트랙을 바꿀 때 다시 받거나 새지 않게, 광고판·펜스 아틀라스와 같은 방식).
+ */
 export function photoTexture(key: string, map: 'color' | 'normal' | 'orm'): Texture {
-  const t = new TextureLoader().load(`${import.meta.env.BASE_URL}assets/textures/${key}_${map}.jpg`);
+  const id = `${key}_${map}`;
+  const hit = photoCache.get(id);
+  if (hit) return hit;
+  const t = new TextureLoader().load(`${import.meta.env.BASE_URL}assets/textures/${id}.jpg`);
   t.wrapS = RepeatWrapping;
   t.wrapT = RepeatWrapping;
   t.anisotropy = 8;
   if (map === 'color') t.colorSpace = SRGBColorSpace;
+  photoCache.set(id, t);
   return t;
 }
 
@@ -133,19 +142,27 @@ export function createRoadMaterial(startS: number, lamps?: LampLayout, line?: Ro
   });
   const mask = new DataTexture(maskData, present.length, 1, RGFormat, UnsignedByteType);
   mask.needsUpdate = true;
+  const lampPos = lampHeadTexture(lamps);
+  const lineTex = racingLineTexture(line);
+  // 트랙마다 만드는 표(가로등·레이싱 라인)는 재질과 함께 버린다(트랙을 바꿀 때 새지 않게).
+  m.addEventListener('dispose', () => {
+    mask.dispose();
+    lampPos.dispose();
+    lineTex.dispose();
+  });
   const road = patchMaterial(m, {
     key: 'apex-road',
     uniforms: {
       uStartS: { value: startS },
       uLampMask: { value: mask },
-      uLampPos: { value: lampHeadTexture(lamps) },
+      uLampPos: { value: lampPos },
       uLampI: { value: lamps?.head ? LAMP_CANDELA : 0 },
       uLampCount: { value: present.length },
       uLampSpacing: { value: lamps?.spacing ?? 1000 },
       uLampOffset: { value: lamps?.offset ?? 0 },
       uLampH: { value: lamps?.height ?? 8.7 },
       uLampColor: { value: new Color(1, 0.78, 0.52) },
-      uLine: { value: racingLineTexture(line) },
+      uLine: { value: lineTex },
       uLineLen: { value: line?.length ?? 1 },
       uLineOn: { value: line ? 1 : 0 },
       ...ROAD_SSR_UNIFORMS,
@@ -447,9 +464,10 @@ export function createWallMaterial(): MeshStandardMaterial {
   return patchMaterial(m, {
     key: 'apex-wall',
     uniforms: { uBanner: { value: makeBannerAtlas() }, uConcrete: { value: photo ? photoTexture('concrete', 'color') : null }, uConcreteOn: { value: photo ? 1 : 0 } },
-    vertexHeader: 'varying vec2 vWallUv;',
-    vertexAfter: [['#include <begin_vertex>', 'vWallUv = uv;']],
-    fragmentHeader: WET_GLSL + 'uniform sampler2D uBanner;\nuniform sampler2D uConcrete;\nuniform float uConcreteOn;\nvarying vec2 vWallUv;',
+    // aBoard: 1 = 광고판, 0 = 맨 콘크리트(해안 쪽 낮은 방호벽, roadMesh.buildWallGeometry).
+    vertexHeader: 'attribute float aBoard;\nvarying vec2 vWallUv;\nvarying float vBoard;',
+    vertexAfter: [['#include <begin_vertex>', 'vWallUv = uv; vBoard = aBoard;']],
+    fragmentHeader: WET_GLSL + 'uniform sampler2D uBanner;\nuniform sampler2D uConcrete;\nuniform float uConcreteOn;\nvarying vec2 vWallUv;\nvarying float vBoard;',
     fragmentAfter: [
       [
         '#include <color_fragment>',
@@ -459,7 +477,7 @@ float wu = fract(vWallUv.x);
 float wh = fract(sin(wb * 12.9898 + 4.1) * 43758.5453);
 float wt = floor(wh * 8.0);
 vec2 wo = vec2(mod(wt, 2.0) * 0.5, 0.75 - floor(wt / 2.0) * 0.25);
-float wIn = step(0.12, vWallUv.y) * step(vWallUv.y, 0.9) * step(0.015, wu) * step(wu, 0.985);
+float wIn = step(0.12, vWallUv.y) * step(vWallUv.y, 0.9) * step(0.015, wu) * step(wu, 0.985) * step(0.5, vBoard);
 // 자사 판(0번 칸): 한 장을 ${HOUSE_WALL.tiles}구획으로 나눠 구획 가운데에 상표를 제 비율로 놓는다(남는 자리는 칸 가장자리의 먹색, signage.tileU와 같은 식).
 float wHouse = step(wt, 0.5);
 float wcu = mix(wu, clamp((fract(wu * ${HOUSE_WALL.tiles.toFixed(1)}) - 0.5) * ${HOUSE_WALL_ZOOM.toFixed(4)} + 0.5, ${HOUSE_WALL.inset.toFixed(3)}, ${(1 - HOUSE_WALL.inset).toFixed(3)}), wHouse);
@@ -483,6 +501,40 @@ diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.88, 0.9, 0.94), uSnow * step(vWa
 }
 
 let fenceTexture: Texture | undefined;
+
+/**
+ * 해안 쪽 유리 난간 판: 살짝 푸르스름한 투명 유리. 정면으로는 뒤(바다)가 그대로 비치고, 비스듬히 볼수록(프레넬) 하늘을 더 비춘다.
+ * 깊이는 쓰지 않는다(뒤 물체 앞뒤가 뒤집히지 않게). N8AO가 투명 물체를 한 번 더 그리지 않게 메시에 treatAsOpaque를 단다(trackScene).
+ */
+export function createGlassMaterial(): MeshStandardMaterial {
+  const m = new MeshStandardMaterial({
+    color: 0xc4e6e8,
+    transparent: true,
+    opacity: 0.14,
+    roughness: 0.04,
+    metalness: 0,
+    envMapIntensity: 1.6,
+    side: DoubleSide,
+    depthWrite: false,
+  });
+  return patchMaterial(m, {
+    key: 'apex-glass',
+    fragmentAfter: [
+      [
+        '#include <lights_fragment_end>',
+        /* glsl */ `
+float gFres = pow(1.0 - clamp(abs(dot(geometryNormal, geometryViewDir)), 0.0, 1.0), 4.0);
+diffuseColor.a = mix(diffuseColor.a, 0.72, gFres);
+`,
+      ],
+    ],
+  });
+}
+
+/** 유리 난간 틀(바닥 받침·기둥·손잡이 레일): 무광 스테인리스. 가늘어서 양면으로 그린다. */
+export function createRailMaterial(): MeshStandardMaterial {
+  return new MeshStandardMaterial({ color: 0xb8bdc3, metalness: 0.85, roughness: 0.34, side: DoubleSide });
+}
 
 /** 철망 펜스 텍스처(4m 폭: 마름모 철망 + 기둥 + 위 가로대). */
 export function makeFenceTexture(): Texture {

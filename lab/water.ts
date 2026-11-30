@@ -3,7 +3,6 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import '../src/ui/styles/fonts';
 import { CARS } from '../src/data/cars';
 import { resolveConditions, TIMES_OF_DAY, WEATHERS, type Conditions, type TimeOfDay, type Weather } from '../src/data/conditions';
-import { CITY_OVERPASS } from '../src/data/tracks/city';
 import { trackById, TRACKS } from '../src/data/tracks';
 import { buildCar } from '../src/render/car/buildCar';
 import { GLOBAL_UNIFORMS } from '../src/render/core/materialPatch';
@@ -52,7 +51,7 @@ function applyConditions(): void {
 }
 
 // ── 항구 구간 찾기: 해안선에 가장 가깝고 해안선과 나란한 트랙 샘플 ──
-const plan = def.theme === 'city' ? planCity(track, def, CITY_OVERPASS, seed, quality.sceneryDensity) : undefined;
+const plan = def.scenery ? planCity(track, def, seed, quality.sceneryDensity) : undefined;
 const edge = plan?.seaEdge ?? [];
 const shoreZ = (x: number): number => {
   if (edge.length === 0) return -1e9;

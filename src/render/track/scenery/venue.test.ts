@@ -9,8 +9,8 @@ import { sideStrip, standDepth } from './venueLayout';
 
 const track = buildTrack(CITY_CIRCUIT.layout);
 const field = new TrackField(track);
-const plan = planCity(track, CITY_CIRCUIT, CITY_OVERPASS, 7, 1);
-const venue = buildVenue(track, CITY_CIRCUIT, plan, CITY_OVERPASS, 7);
+const plan = planCity(track, CITY_CIRCUIT, 7, 1);
+const venue = buildVenue(track, CITY_CIRCUIT, plan, 7);
 const byName = (n: string) => venue.meshes.find((m) => m.name === n)!;
 const tris = (m: Mesh | InstancedMesh) => (m.geometry.index ? m.geometry.index.count : m.geometry.getAttribute('position').count) / 3;
 
@@ -23,6 +23,12 @@ describe('buildVenue', () => {
     expect(byName('venue:crowd').castShadow).toBe(false);
     expect(byName('venue:flags').castShadow).toBe(false);
     for (const m of venue.meshes) expect(m.receiveShadow).toBe(true);
+  });
+
+  it('고가도로가 없는 트랙에는 고가 메시가 없다', () => {
+    const def = { ...CITY_CIRCUIT, scenery: { zoning: 'city' as const } };
+    const bare = buildVenue(track, def, planCity(track, def, 7, 1), 7);
+    expect(bare.meshes.map((m) => m.name).sort()).toEqual(['venue:crowd', 'venue:detail', 'venue:flags', 'venue:start']);
   });
 
   it('삼각형 예산: 본 패스 + 그림자 패스 합이 14만 개 이하', () => {

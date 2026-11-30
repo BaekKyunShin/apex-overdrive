@@ -4,10 +4,10 @@ import type { TrackDef } from '../../data/tracks/types';
 import type { RacingLine } from '../../sim/ai/racingLine';
 import type { Track } from '../../sim/track/track';
 import type { QualitySettings } from '../core/quality';
-import { buildCurbGeometry, buildEmbankmentGeometry, buildFenceGeometry, buildRoadGeometry, buildRunoffGeometry, buildWallGeometry } from './roadMesh';
+import { buildCurbGeometry, buildEmbankmentGeometry, buildFenceGeometry, buildRailGeometry, buildRoadGeometry, buildRunoffGeometry, buildWallGeometry } from './roadMesh';
 import { buildCityScenery } from './scenery/city';
 import { LAMP_OFFSET, LAMP_SPACING, type LampSpot } from './scenery/cityPlan';
-import { createCurbMaterial, createFenceMaterial, createRoadMaterial, createRunoffMaterial, createWallMaterial, type LampLayout } from './trackMaterials';
+import { createCurbMaterial, createFenceMaterial, createGlassMaterial, createRailMaterial, createRoadMaterial, createRunoffMaterial, createWallMaterial, type LampLayout } from './trackMaterials';
 
 export interface TrackScene {
   group: Group;
@@ -52,15 +52,25 @@ export function buildTrackScene(track: Track, def: TrackDef, quality: QualitySet
     return m;
   };
 
-  const city = def.theme === 'city' ? buildCityScenery(track, def, quality, seed) : undefined;
+  const city = def.scenery ? buildCityScenery(track, def, quality, seed) : undefined;
   const lamps = city?.lamps ?? [];
   const roadLine = line ? { offset: line.offset, length: track.length } : undefined;
   add(buildRoadGeometry(track), createRoadMaterial(def.startS, city ? lampLayout(track, lamps) : undefined, roadLine), false);
   add(buildRunoffGeometry(track), createRunoffMaterial(), false);
   add(buildCurbGeometry(track), createCurbMaterial(), false);
-  add(buildWallGeometry(track), createWallMaterial(), true);
+  // 해안 도로(바다 쪽 구간): 낮은 방호벽(광고판 없음) + 그 위 유리 난간, 철망 펜스는 거기서 끝난다.
+  const low = city?.plan.seaside;
+  add(buildWallGeometry(track, 0.95, 0.35, low), createWallMaterial(), true);
   if (city) {
-    add(buildFenceGeometry(track), createFenceMaterial(), false, false);
+    add(buildFenceGeometry(track, 0.95, 2.6, low), createFenceMaterial(), false, false);
+    const rail = low && buildRailGeometry(track, low);
+    if (rail) {
+      add(rail.frame, createRailMaterial(), false);
+      const glass = add(rail.glass, createGlassMaterial(), false, false);
+      // N8AO가 투명 물체를 한 번 더 그리지 않게(CLAUDE.md 함정).
+      glass.userData['treatAsOpaque'] = true;
+      glass.renderOrder = 1;
+    }
     group.add(city.group);
   } else {
     let minY = Infinity;

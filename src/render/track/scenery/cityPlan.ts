@@ -1,16 +1,10 @@
 import { createRng, type Rng } from '../../../core/rng';
-import type { TrackDef } from '../../../data/tracks/types';
+import type { Overpass, TrackDef } from '../../../data/tracks/types';
 import type { Track } from '../../../sim/track/track';
+import { seasideProfile, type SeasideProfile } from '../seaside';
 import { Footprints, TrackField, nearestSampleGrid, type NearestGrid } from './placement';
 
-export interface Overpass {
-  x0: number;
-  z0: number;
-  x1: number;
-  z1: number;
-  deckY: number;
-  width: number;
-}
+export type { Overpass } from '../../../data/tracks/types';
 
 /** 건물 양식: 0 유리 타워, 1 사무동, 2 주거동, 3 창고, 4 피트 건물. */
 export const BUILDING_STYLE = { glass: 0, office: 1, residential: 2, warehouse: 3, pit: 4 } as const;
@@ -77,6 +71,10 @@ export interface CityPlan {
   lampSpacing: number;
   lampOffset: number;
   isSea(x: number, z: number): boolean;
+  /** x 열의 해안선 z(이보다 남쪽, 작은 z가 바다). */
+  seaLimit(x: number): number;
+  /** 바다 쪽 낮은 방호벽 구간(트랙 샘플마다 쪽별 0~1, def.scenery.seaside이 없으면 모두 0). */
+  seaside: SeasideProfile;
   groundAt(x: number, z: number): number;
   seaEdge: [number, number][];
   bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
@@ -113,14 +111,33 @@ const TINTS: Record<number, [number, number, number][]> = {
   4: [[0.82, 0.83, 0.85]],
 };
 
+/** (x, z)가 고가 상판 아래인가: 길이 방향 −endPad..길이+endPad, 가로 폭/2 + sidePad 안. */
+export function underDeck(o: Overpass, x: number, z: number, endPad: number, sidePad: number): boolean {
+  const odx = o.x1 - o.x0;
+  const odz = o.z1 - o.z0;
+  const len = Math.hypot(odx, odz);
+  const along = ((x - o.x0) * odx + (z - o.z0) * odz) / len;
+  const across = Math.abs((x - o.x0) * odz - (z - o.z0) * odx) / len;
+  return along > -endPad && along < len + endPad && across < o.width / 2 + sidePad;
+}
+
+type Zone = 'downtown' | 'harbor' | 'mid' | 'seafront';
+/** 해안 코스 구역 경계: 해안선에서 이 거리(m) 안은 바닷가, 그 너머는 중간, DOWNTOWN_DEPTH부터 고층 도심. */
+const SEAFRONT_DEPTH = 160;
+const DOWNTOWN_DEPTH = 450;
+
+/** 해안 도로 바다 쪽 산책로 나무: 15m 칸 every개마다 하나, 방호벽에서 behind(m) 뒤. */
+const SEA_TREE = { every: 5, behind: 9.5 } as const;
+
 export const LAMP_SPACING = 36;
 export const LAMP_OFFSET = 14;
 
 /**
- * 도심 서킷 장식 배치(순수 데이터). 시드가 같으면 결과도 같다.
+ * 도시형 서킷 장식 배치(순수 데이터). 시드가 같으면 결과도 같다. 고가도로는 `def.scenery.overpass`(없으면 생략).
  * 규칙: 건물·교각·나무는 도로·런오프·벽 + 여유 위에 놓이지 않고, 건물은 바다·고가 아래·관중석을 피한다.
  */
-export function planCity(track: Track, def: TrackDef, overpass: Overpass, seed: number, density: number): CityPlan {
+export function planCity(track: Track, def: TrackDef, seed: number, density: number): CityPlan {
+  const overpass = def.scenery?.overpass;
   const rng = createRng(seed);
   const field = new TrackField(track);
   const taken = new Footprints();
@@ -166,6 +183,7 @@ export function planCity(track: Track, def: TrackDef, overpass: Overpass, seed: 
     return seaZ[k]! + (seaZ[k + 1]! - seaZ[k]!) * t;
   };
   const isSea = (x: number, z: number) => z < seaLimit(x);
+  const seaside: SeasideProfile = def.scenery?.seaside ? seasideProfile(track, isSea) : { left: new Float32Array(n), right: new Float32Array(n) };
   const seaEdge: [number, number][] = [];
   for (let x = seaX0; x <= seaX0 + (seaCols - 1) * seaStep; x += 10) seaEdge.push([x, seaLimit(x)]);
 
@@ -201,11 +219,11 @@ export function planCity(track: Track, def: TrackDef, overpass: Overpass, seed: 
   };
 
   // 고가도로 띠는 미리 차지해 둔다(교각은 따로 배치).
-  const odx = overpass.x1 - overpass.x0;
-  const odz = overpass.z1 - overpass.z0;
-  const oLen = Math.hypot(odx, odz);
-  const oYaw = Math.atan2(odx, odz);
-  taken.tryAdd((overpass.x0 + overpass.x1) / 2, (overpass.z0 + overpass.z1) / 2, oYaw, overpass.width + 8, oLen);
+  if (overpass) {
+    const oYaw = Math.atan2(overpass.x1 - overpass.x0, overpass.z1 - overpass.z0);
+    const oLen = Math.hypot(overpass.x1 - overpass.x0, overpass.z1 - overpass.z0);
+    taken.tryAdd((overpass.x0 + overpass.x1) / 2, (overpass.z0 + overpass.z1) / 2, oYaw, overpass.width + 8, oLen);
+  }
 
   // 관중석(메인 직선 오른쪽)과 피트 건물(왼쪽).
   const grandstands: StandSpot[] = [{ index0: idx(def.startS - 150), index1: idx(def.startS + 70), side: -1 }];
@@ -220,12 +238,25 @@ export function planCity(track: Track, def: TrackDef, overpass: Overpass, seed: 
   reserveStrip(def.startS - 150, def.startS + 70, -1, 0.5, 26);
 
   const buildings: BuildingSpot[] = [];
-  const zoneOf = (x: number, z: number): 'downtown' | 'harbor' | 'mid' => (z < -150 ? 'harbor' : z > 250 && x < 650 ? 'downtown' : 'mid');
+  // 구역: 도심 코스는 좌표로(남쪽 항구·북서 도심), 해안 코스는 해안선과의 거리로(바닷가 리조트 → 중간 → 안쪽 고층).
+  const zoning = def.scenery?.zoning ?? 'city';
+  const zoneOf = (x: number, z: number): Zone => {
+    if (zoning === 'coast') {
+      const d = z - seaLimit(x);
+      return d < SEAFRONT_DEPTH ? 'seafront' : d < DOWNTOWN_DEPTH ? 'mid' : 'downtown';
+    }
+    return z < -150 ? 'harbor' : z > 250 && x < 650 ? 'downtown' : 'mid';
+  };
   const makeBuilding = (r: Rng, x: number, z: number, yaw: number, w: number, d: number, row: number): BuildingSpot => {
     const zone = zoneOf(x, z);
     let style: number;
     let h: number;
-    if (zone === 'harbor') {
+    if (zone === 'seafront') {
+      // 바닷가 리조트 호텔·콘도: 유리 0.35 / 주거 0.45 / 사무 0.2, 바다를 가리지 않게 낮게.
+      const u = r.next();
+      style = u < 0.35 ? BUILDING_STYLE.glass : u < 0.8 ? BUILDING_STYLE.residential : BUILDING_STYLE.office;
+      h = r.range(15, 60);
+    } else if (zone === 'harbor') {
       style = r.chance(0.7) ? BUILDING_STYLE.warehouse : BUILDING_STYLE.residential;
       h = style === BUILDING_STYLE.warehouse ? r.range(8, 18) : r.range(18, 42);
     } else if (zone === 'downtown') {
@@ -347,9 +378,7 @@ export function planCity(track: Track, def: TrackDef, overpass: Overpass, seed: 
     const x = track.px[i]! + track.lx[i]! * base;
     const z = track.pz[i]! + track.lz[i]! * base;
     // 고가 바로 아래는 건너뛴다.
-    const along = ((x - overpass.x0) * odx + (z - overpass.z0) * odz) / oLen;
-    const across = Math.abs((x - overpass.x0) * odz - (z - overpass.z0) * odx) / oLen;
-    if (along > 0 && along < oLen && across < overpass.width / 2 + 3) continue;
+    if (overpass && underDeck(overpass, x, z, 0, 3)) continue;
     const y = track.py[i]!;
     lamps.push({
       index: i,
@@ -369,11 +398,14 @@ export function planCity(track: Track, def: TrackDef, overpass: Overpass, seed: 
   const trees: TreeSpot[] = [];
   const TREE_BLOCK = 120;
   const rowBlocks = Array.from({ length: Math.ceil(track.length / TREE_BLOCK) * 2 }, () => rng.chance(0.5 * density));
-  for (let s = 6; s < track.length; s += 15) {
+  // 해안 도로(바다 쪽 낮은 방호벽 구간): 바다를 가리지 않게 SEA_TREE.every칸(75m)마다, 방호벽에서 더 물러서 드문드문.
+  for (let s = 6, slot = 0; s < track.length; s += 15, slot++) {
     const i = idx(s);
     for (const side of [1, -1] as const) {
       const wall = side > 0 ? track.wallLeft[i]! : track.wallRight[i]!;
-      const off = side * (wall + 4.5);
+      const seaSide = (side > 0 ? seaside.left : seaside.right)[i]! > 0;
+      if (seaSide && slot % SEA_TREE.every !== 0) continue;
+      const off = side * (wall + (seaSide ? SEA_TREE.behind : 4.5));
       const x = track.px[i]! + track.lx[i]! * off;
       const z = track.pz[i]! + track.lz[i]! * off;
       const promenade = isSea(track.px[i]! + track.lx[i]! * side * (wall + 24), track.pz[i]! + track.lz[i]! * side * (wall + 24));
@@ -387,12 +419,18 @@ export function planCity(track: Track, def: TrackDef, overpass: Overpass, seed: 
 
   // 고가 교각: 32m 간격, 도로·런오프에 걸리면 생략.
   const piers: PierSpot[] = [];
-  for (let a = 16; a < oLen; a += 32) {
-    const x = overpass.x0 + (odx * a) / oLen;
-    const z = overpass.z0 + (odz * a) / oLen;
-    if (!field.rectClear(x, z, oYaw, 7, 3, 2)) continue;
-    const y = groundAt(x, z);
-    piers.push({ x, z, y, h: overpass.deckY - 1.6 - y, yaw: oYaw });
+  if (overpass) {
+    const odx = overpass.x1 - overpass.x0;
+    const odz = overpass.z1 - overpass.z0;
+    const oLen = Math.hypot(odx, odz);
+    const oYaw = Math.atan2(odx, odz);
+    for (let a = 16; a < oLen; a += 32) {
+      const x = overpass.x0 + (odx * a) / oLen;
+      const z = overpass.z0 + (odz * a) / oLen;
+      if (!field.rectClear(x, z, oYaw, 7, 3, 2)) continue;
+      const y = groundAt(x, z);
+      piers.push({ x, z, y, h: overpass.deckY - 1.6 - y, yaw: oYaw });
+    }
   }
 
   return {
@@ -406,6 +444,8 @@ export function planCity(track: Track, def: TrackDef, overpass: Overpass, seed: 
     lampSpacing: LAMP_SPACING,
     lampOffset: LAMP_OFFSET,
     isSea,
+    seaLimit,
+    seaside,
     groundAt,
     seaEdge,
     bounds: { minX, maxX, minZ, maxZ },

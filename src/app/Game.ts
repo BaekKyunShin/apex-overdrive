@@ -57,13 +57,16 @@ import { calibrate } from '../sim/vehicle/calibrate';
 import { emptyInput, type CarSpec } from '../sim/vehicle/types';
 import { Vehicle } from '../sim/vehicle/vehicle';
 import { CinemaOverlay } from '../ui/hud/Cinema';
+import { Curtain } from '../ui/hud/Curtain';
 import { ControlsHint } from '../ui/hud/ControlsHint';
 import { formatLapTime } from '../ui/hud/format';
 import { Hud, type HudState, type MinimapMarker, type ResultRow, type SectorColor, type StandingRow } from '../ui/hud/Hud';
+import { SceneVeil } from '../ui/sceneVeil';
 import { ModelCache, ModelSwap } from './carSwap';
 import { DebugOverlay, type ResolutionInfo } from './DebugOverlay';
 import { devKeysActive } from './devKeys';
 import { DriveAssist } from './driveAssist';
+import { FirstReveal } from './firstReveal';
 import { FixedStepper } from './fixedStep';
 import type { LaunchParams } from './launchParams';
 import { rivalLineup, type RivalEntry } from './lineup';
@@ -71,6 +74,7 @@ import { MenuStage, STAGE, Settled, inCameraZone, isStageScreen, openSide, stage
 import { raceInfo } from './raceInfo';
 import { Rivals } from './Rivals';
 import { ShiftKick } from './shiftKick';
+import { TrackPreview } from './trackPreview';
 import { Showtime, cooldownPedals, hintVisible, showOptionsFor, type ShowEvent } from './showtime';
 import { comfortFromQuery, SPEED_FEEL, SpeedFeel } from './speedFeel';
 import { openTuningPanel } from './TuningPanel';
@@ -95,6 +99,8 @@ export interface RaceSummary {
 export interface RaceSetup {
   carId: string;
   paint?: number;
+  /** 달릴 트랙(없거나 지금 트랙이면 그대로). */
+  trackId?: string;
   timeOfDay: TimeOfDay;
   weather: Weather;
   laps: number;
@@ -102,6 +108,8 @@ export interface RaceSetup {
 }
 /** 셰이더 미리 컴파일을 기다리는 상한(ms): 넘으면 그냥 끼운다(처음 그릴 때 컴파일된다). */
 const WARM_TIMEOUT_MS = 2000;
+/** 상대 차 원본 받기를 플레이어 차 실사 모델이 올 때까지 미루는 상한(ms). 메뉴 첫 화면에는 상대 차가 안 보이므로 길게 둔다. */
+const PLAYER_CAR_FIRST_MS = 30_000;
 /** 방금 보던 플레이어 차 모델을 몇 개까지 보관하는지(차고에서 둘러보다 되돌아갈 때 다시 받아 손보지 않는다). */
 const KEPT_CAR_MODELS = 3;
 /** 메뉴 배경 그리드의 차종 원본을 받을 때, 하나 받고 다음 것까지 쉬는 시간(ms): 긴 프레임이 줄줄이 붙지 않게. */
@@ -147,17 +155,18 @@ export class Game {
   private readonly pipeline: RenderPipeline;
   private readonly renderer: WebGLRenderer;
   private readonly env: Environment;
-  /** 플레이어 차를 따라다니는 실시간 반사(품질 낮음에서는 꺼져 구운 반사맵을 쓴다). */
-  private readonly probe: ReflectionProbe;
+  /** 플레이어 차를 따라다니는 실시간 반사(품질 낮음에서는 꺼져 구운 반사맵을 쓴다). 트랙마다 새로 짓는다. */
+  private probe!: ReflectionProbe;
   private probeCars: ProbeCar[] = [];
   private readonly chaseConfig = DEFAULT_CHASE;
   private readonly chase = new ChaseCamera(this.chaseConfig);
   private readonly far = new ChaseCamera({ ...DEFAULT_CHASE, distance: 9.5, height: 3.2, lookHeight: 1.2 });
   private closeTuning?: () => void;
-  private readonly def: TrackDef;
-  private readonly track: Track;
-  private readonly trackScene: TrackScene;
-  private readonly lampLights: LampLights;
+  // ── 트랙에 묶인 것: loadTrack이 (다시) 짓는다 ──
+  private def!: TrackDef;
+  private track!: Track;
+  private trackScene!: TrackScene;
+  private lampLights!: LampLights;
   private readonly precipitation: Precipitation;
   private readonly fx: CarFx;
   /** 고속에서 카메라 곁을 스치는 공기·먼지 줄무늬. */
@@ -178,8 +187,8 @@ export class Game {
   private readonly input = emptyInput();
   private readonly prev: Pose = { x: 0, y: 0, z: 0, yaw: 0 };
   private readonly hud: Hud;
-  private readonly line: RacingLine;
-  private readonly rivals: Rivals;
+  private line!: RacingLine;
+  private rivals!: Rivals;
   private session!: RaceSession;
   private readonly drift = new DriftScore();
   private driftVoice?: DriftVoice;
@@ -194,9 +203,9 @@ export class Game {
   private readonly cinema: CinemaOverlay;
   /** 아래 가운데 키캡 조작 안내(첫 레이스·H). */
   private readonly hint: ControlsHint;
-  /** 출발 게이트의 3D 신호등(도심 서킷만). */
+  /** 출발 게이트의 3D 신호등(도시형 배경 트랙만). */
   private gantryLights?: GantryLights;
-  private readonly startLine: StartLine;
+  private startLine!: StartLine;
   private readonly camPose: CamPose = newPose();
   private readonly chasePose: CamPose = newPose();
   private readonly showCar: CarPose = { x: 0, y: 0, z: 0, yaw: 0 };
@@ -231,8 +240,19 @@ export class Game {
   private readonly stageProbeCars: ProbeCar[] = [];
   /** 레이스 설정의 시간대·날씨 미리보기: 빠르게 넘기면 마지막 값만 적용한다. */
   private readonly preview = new Settled<{ time: TimeOfDay; weather: Weather }>(STAGE.previewDelay);
+  /** 레이스 설정의 트랙 미리보기: 빠르게 넘기면 마지막 것만, 가림막을 덮고 그 아래서 바꾼다(trackPreview.ts). */
+  private readonly trackPreview = new TrackPreview(STAGE.previewDelay);
+  /** 메뉴 배경 가림막(트랙을 바꾸는 동안 장면만 덮는다. 메뉴·HUD보다 먼저 붙어 그 아래에 깔린다). */
+  private readonly curtain: Curtain;
+  /** 다른 트랙으로 출발: 가림막을 먼저 그린 뒤 다음 프레임에 짓고 이 설정으로 출발한다. */
+  private pendingRace?: RaceSetup;
   /** 차고에서 고른 차에 맞춰 배경의 상대 그리드를 바꾸기: 차를 죽 넘기면 멈춘 뒤 한 번만 한다. */
   private readonly gridRefresh = new Settled<number>(STAGE.gridDelay);
+  /** 첫 화면 열기(메뉴로 시작할 때만): 플레이어 차의 실사 모델·하늘 사진이 자리 잡을 때까지 장면을 가렸다가 밝힌다. */
+  private reveal?: FirstReveal;
+  private veil?: SceneVeil;
+  /** 마지막으로 요청한 플레이어 차 실사 모델 받기(끝나면 끼웠는지). */
+  private carLoad: Promise<boolean> = Promise.resolve(false);
   private paint?: number;
   /** 플레이어가 완주했을 때(결과표가 뜬 뒤) 한 번 부른다. */
   onRaceFinished?: (r: RaceSummary) => void;
@@ -276,7 +296,7 @@ export class Game {
   /** 모션 블러가 따로 계산할 차들(0번 = 플레이어). */
   private readonly blurBodies: Object3D[] = [];
   /** 가로등·벽 이음매·상대 차를 스칠 때 휙 소리(듣는 위치 = 카메라). */
-  private readonly passBy: PassBySounds;
+  private passBy!: PassBySounds;
   private readonly listener: PassByListener = { x: 0, z: 0, fx: 0, fz: 1 };
   private readonly rivalXs: number[] = [];
   private readonly rivalZs: number[] = [];
@@ -317,22 +337,15 @@ export class Game {
     this.renderer = this.pipeline.renderer;
     this.env = new Environment(this.scene, this.renderer, this.quality);
 
-    this.def = (params.track && trackById(params.track)) || TRACKS[0]!;
-    this.track = buildTrack(this.def.layout);
-    this.line = buildRacingLine(this.track, { margin: 1.5, lateralAccel: 10, brakeAccel: 9, topSpeed: 90 });
+    const def = (params.track && trackById(params.track)) || TRACKS[0]!;
     this.raceSeed = params.seed ?? 7;
-    this.laps = params.laps ?? this.def.laps;
+    this.laps = params.laps ?? def.laps;
     this.rivalCount = params.opponents ?? RIVAL_COUNT;
     this.timeScale = params.timeScale;
     // 배속이면 한 프레임에 더 많은 물리 스텝을 허용한다.
     this.stepper = new FixedStepper(STEP, 8 * this.timeScale);
     this.autopilot = params.autopilot;
     this.devModel = params.devModel;
-    this.trackScene = buildTrackScene(this.track, this.def, this.quality, params.seed ?? 7, this.line);
-    this.scene.add(this.trackScene.group);
-    const lamps = this.trackScene.lamps;
-    this.passBy = new PassBySounds({ xs: lamps.map((l) => l.x), zs: lamps.map((l) => l.z) }, wallJoints(this.track));
-    this.lampLights = new LampLights(this.scene, this.trackScene.lamps, this.quality.level === 'high' ? 4 : this.quality.level === 'medium' ? 3 : 2);
     this.precipitation = new Precipitation(this.scene, this.quality.maxParticles * 3);
     this.fx = new CarFx(this.scene, this.quality.maxParticles);
     this.air = new AirStreaks(this.scene, Math.round(this.quality.maxParticles / 6));
@@ -355,32 +368,20 @@ export class Game {
       this.headLights.push(l);
     }
 
-    // 반사 프로브: 하늘 + 트랙 띠(차 앞뒤 구간만) + 크거나 빛나는 장식(건물·가로등·나무·구조물).
-    this.probe = new ReflectionProbe(this.renderer, this.scene, probeSettings(this.quality.level));
-    this.probe.addStatic(this.env.sky.mesh);
-    const trackKids = this.trackScene.group.children;
-    this.probe.addStrips(trackKids.filter((c): c is Mesh => (c as Mesh).isMesh === true), this.track);
-    for (const c of trackKids) if (!(c as Mesh).isMesh) this.probe.addScenery(c);
-
+    this.curtain = new Curtain(uiRoot);
     this.hud = new Hud(uiRoot);
-    this.hud.setTrack({ xs: this.track.px, zs: this.track.pz }, Math.round(this.def.startS / this.track.spacing) % this.track.count);
+    this.loadTrack(def);
     this.hudState.totalLaps = this.laps;
-    this.rivals = new Rivals(this.scene, this.track, this.line, lodPolicy(this.quality.level), (m) => this.warm(m));
     this.debug = new DebugOverlay(uiRoot, params.debug);
     this.hint = new ControlsHint(uiRoot);
     this.cinema = new CinemaOverlay(uiRoot);
     this.show = new Showtime(showOptionsFor(params));
-    this.startLine = startLineOf(this.track, this.def.startS);
-    if (this.def.theme === 'city') {
-      this.gantryLights = buildGantryLights(gantryFrame(this.track, this.def.startS));
-      this.scene.add(this.gantryLights.group);
-    }
     this.listenShowKeys();
-    // 개발용: 콘솔·시험 스크립트에서 반사 프로브·AI 차 거리 단계를 들여다본다.
-    if (import.meta.env.DEV) Object.assign(window, { __apexProbe: this.probe, __apexRivals: this.rivals });
 
     this.applyConditions(false);
     this.spawnCar(CARS[this.carIndex]!);
+    // 플레이어 차를 먼저 받는다: 상대 차 원본(차종마다 수 MB)은 그 뒤에 받기 시작한다(느린 망에서 첫 화면이 빨리 열리게).
+    this.rivals.loads.hold(this.carLoad, PLAYER_CAR_FIRST_MS);
     this.startRace();
     this.beginShow(true);
 
@@ -392,6 +393,94 @@ export class Game {
     this.timer.connect(document);
     window.addEventListener('resize', () => this.resize());
     this.resize();
+  }
+
+  /**
+   * 트랙에 묶인 것을 (다시) 짓는다: 트랙·레이싱 라인·장면·스치는 소리 위치·가로등 불빛·반사 프로브·HUD 지도·AI 차의 트랙·출발 게이트.
+   * 앞서 지은 트랙이 있으면 그 장면·자원을 버린다. 조건 적용(반사맵 굽기)과 그리드 세우기는 부르는 쪽이 한다.
+   */
+  private loadTrack(def: TrackDef): void {
+    if (this.trackScene) {
+      this.scene.remove(this.trackScene.group);
+      this.trackScene.dispose();
+      this.lampLights.dispose();
+      this.probe.dispose();
+      if (this.gantryLights) {
+        this.scene.remove(this.gantryLights.group);
+        this.gantryLights.dispose();
+        this.gantryLights = undefined;
+      }
+    }
+    this.def = def;
+    this.track = buildTrack(def.layout);
+    this.line = buildRacingLine(this.track, { margin: 1.5, lateralAccel: 10, brakeAccel: 9, topSpeed: 90 });
+    this.trackScene = buildTrackScene(this.track, def, this.quality, this.raceSeed, this.line);
+    this.scene.add(this.trackScene.group);
+    const lamps = this.trackScene.lamps;
+    this.passBy = new PassBySounds({ xs: lamps.map((l) => l.x), zs: lamps.map((l) => l.z) }, wallJoints(this.track));
+    this.lampLights = new LampLights(this.scene, lamps, this.quality.level === 'high' ? 4 : this.quality.level === 'medium' ? 3 : 2);
+
+    // 반사 프로브: 하늘 + 트랙 띠(차 앞뒤 구간만) + 크거나 빛나는 장식(건물·가로등·나무·구조물).
+    this.probe = new ReflectionProbe(this.renderer, this.scene, probeSettings(this.quality.level));
+    this.probe.addStatic(this.env.sky.mesh);
+    const trackKids = this.trackScene.group.children;
+    this.probe.addStrips(trackKids.filter((c): c is Mesh => (c as Mesh).isMesh === true), this.track);
+    for (const c of trackKids) if (!(c as Mesh).isMesh) this.probe.addScenery(c);
+
+    this.hud.setTrack({ xs: this.track.px, zs: this.track.pz }, Math.round(def.startS / this.track.spacing) % this.track.count);
+    if (this.rivals) this.rivals.setTrack(this.track, this.line);
+    else this.rivals = new Rivals(this.scene, this.track, this.line, lodPolicy(this.quality.level), (m) => this.warm(m));
+    this.startLine = startLineOf(this.track, def.startS);
+    if (def.scenery) {
+      this.gantryLights = buildGantryLights(gantryFrame(this.track, def.startS));
+      this.scene.add(this.gantryLights.group);
+    }
+    // 지금 트랙(시험·E2E가 읽는다, data-phase와 같은 방식).
+    document.documentElement.dataset.track = def.id;
+    // 개발용: 콘솔·시험 스크립트에서 반사 프로브·AI 차 거리 단계를 들여다본다.
+    if (import.meta.env.DEV) Object.assign(window, { __apexProbe: this.probe, __apexRivals: this.rivals });
+  }
+
+  /** 지금 트랙 id. */
+  get trackId(): string {
+    return this.def.id;
+  }
+
+  /**
+   * 다른 트랙으로 바꾼다(레이스 설정의 트랙 미리보기 등). 같은 트랙이거나 없는 id면 아무것도 하지 않는다.
+   * 메뉴 배경이면 새 트랙의 출발 그리드에 같은 상대들을 세우고, 달리는 중이면 새 트랙에서 시네마틱부터 다시 시작한다.
+   */
+  setTrack(id: string): void {
+    const def = trackById(id);
+    if (!def || def === this.def) return;
+    this.switchTrack(def);
+    if (this.mode === 'menu') {
+      this.startRace(MENU_RIVALS, this.rivals.list.length === MENU_RIVALS ? this.rivals.lineup : undefined);
+      this.setStage(true);
+    } else {
+      this.startRace();
+      this.beginShow(true);
+    }
+  }
+
+  /**
+   * 레이스 설정에서 트랙을 골랐다: 메뉴 배경이면 고르기가 멈춘 뒤(STAGE.previewDelay) 마지막 것만,
+   * 가림막을 짧게 덮고 그 아래서 바꾼 다음 걷는다(트랙 짓기가 300ms 안팎이라 멈칫하는 장면을 감춘다). 달리는 중이면 바로 바꾼다.
+   */
+  previewTrack(id: string): void {
+    if (!trackById(id)) return;
+    if (this.mode !== 'menu') this.setTrack(id);
+    else this.trackPreview.push(id, this.def.id);
+  }
+
+  /** 트랙을 갈아 끼우고 지금 시간대·날씨를 다시 적용한다(반사맵을 새 장면으로 굽는다). 그리드는 부르는 쪽이 세운다. */
+  private switchTrack(def: TrackDef): void {
+    const t0 = performance.now();
+    this.loadTrack(def);
+    this.applyConditions(false);
+    // 카메라가 다른 트랙으로 순간 이동한다: 지난 프레임 기록으로 번지지 않게.
+    this.pipeline.motionBlur?.resetHistory();
+    if (import.meta.env.DEV) console.info(`[trackswap] ${def.id} ${Math.round(performance.now() - t0)}ms`);
   }
 
   /** 시간대·날씨 적용: 조명·하늘·안개·후처리·반사맵·장식 불빛·그립. */
@@ -468,25 +557,25 @@ export class Game {
     }
     // 못 받으면 직접 만든 차로 달린다(hold 중이었다면 그때 직접 만든 차로 바꾼다).
     let loaded = key;
-    void this.carSwap
-      .request(this.carView, this.scene, {
-        load: () =>
-          loadModelCar(spec, fit, paint).catch((e: unknown) => {
-            console.warn(`실사 모델을 못 불러와 기본 차로 달립니다: ${spec.id}`, e);
-            if (!held) throw e;
-            loaded = undefined;
-            return buildCar(spec, paint);
-          }),
-        warm: (m) => this.warm(m),
-        retire: (old) => {
-          this.retireCarModel(old, this.carModelKey);
-          this.carModelKey = loaded;
-        },
-      })
-      .then((swapped) => {
-        // 메뉴에서 기다렸다 바꾼 차: 구도를 새 차 치수에 맞춘다.
-        if (swapped && held && this.mode === 'menu') this.setStage(false);
-      });
+    const request = this.carSwap.request(this.carView, this.scene, {
+      load: () =>
+        loadModelCar(spec, fit, paint).catch((e: unknown) => {
+          console.warn(`실사 모델을 못 불러와 기본 차로 달립니다: ${spec.id}`, e);
+          if (!held) throw e;
+          loaded = undefined;
+          return buildCar(spec, paint);
+        }),
+      warm: (m) => this.warm(m),
+      retire: (old) => {
+        this.retireCarModel(old, this.carModelKey);
+        this.carModelKey = loaded;
+      },
+    });
+    this.carLoad = request;
+    void request.then((swapped) => {
+      // 메뉴에서 기다렸다 바꾼 차: 구도를 새 차 치수에 맞춘다.
+      if (swapped && held && this.mode === 'menu') this.setStage(false);
+    });
     return held;
   }
 
@@ -1009,12 +1098,76 @@ export class Game {
     this.applyConditions(false);
   }
 
-  /** 메뉴에서 고른 설정을 적용하고 신호등부터 레이스를 시작한다. */
+  /**
+   * 첫 화면 열기를 켠다(메뉴로 시작할 때, 첫 프레임 전에): 직접 만든 임시 차·계산 하늘이 실사 모델·사진 하늘로 바뀌는 장면을
+   * 보이지 않게, 둘 다 자리 잡을 때까지 장면을 가려 두고(로고는 그 위에 먼저 선다) 카메라가 다가오며 서서히 밝힌다(firstReveal.ts).
+   */
+  revealFirst(): void {
+    this.reveal = new FirstReveal(['car', 'sky']);
+    this.veil = new SceneVeil(this.renderer.domElement);
+  }
+
+  /** 첫 화면 열기 한 프레임: 준비를 살피고, 밝히기 시작하는 프레임에 카메라가 다가오기 시작한다. */
+  private updateReveal(dt: number): void {
+    const r = this.reveal;
+    if (!r) return;
+    // 마지막 차 모델 요청이 끝났다(실사 모델을 끼웠거나, 못 받아 직접 만든 차로 정해졌다).
+    if (!this.carSwap.busy) r.mark('car');
+    if (this.env.skySettled) r.mark('sky');
+    const f = r.update(dt);
+    if (f.began && this.mode === 'menu') this.stage.arrive();
+    this.veil?.set(f.veil);
+    if (!r.done) return;
+    this.veil?.remove();
+    this.veil = undefined;
+    this.reveal = undefined;
+  }
+
+  /**
+   * 메뉴에서 고른 설정을 적용하고 신호등부터 레이스를 시작한다. 다른 트랙을 골랐으면 그 트랙으로 바꾼다:
+   * 트랙 짓기(1초 안팎 멈춤)가 맨 화면에 보이지 않게 가림막을 먼저 다 덮어 그리고, 다음 프레임에 짓고 출발한다(updateTrackPreview).
+   */
   beginRace(setup: RaceSetup): void {
+    // 첫 화면이 다 밝아지기 전에 출발하면 기다리지 않고 연다(시네마틱이 이어진다).
+    this.reveal?.hurry();
+    const def = setup.trackId === undefined ? undefined : trackById(setup.trackId);
+    if (def && def !== this.def && this.mode === 'menu') {
+      this.pendingRace = setup;
+      this.trackPreview.coverNow(def.id);
+      this.curtain.set(1);
+      return;
+    }
+    this.applyRace(setup);
+  }
+
+  /**
+   * 트랙 미리보기·출발 가림막 한 프레임: 가림막이 다 덮인 프레임에 트랙을 바꾸고(출발을 미뤄 뒀으면 그 설정으로 출발),
+   * 이 프레임부터 새 트랙을 가림막 아래에서 그린다. 메뉴·주행 어느 쪽이든 돈다(출발 뒤에도 가림막이 걷혀야 한다).
+   */
+  private updateTrackPreview(dt: number): void {
+    const tp = this.trackPreview.update(dt);
+    if (tp.swap !== undefined) {
+      const race = this.pendingRace;
+      this.pendingRace = undefined;
+      if (race) this.applyRace(race);
+      else this.setTrack(tp.swap);
+    }
+    this.curtain.set(tp.opacity);
+  }
+
+  /** 고른 설정(트랙·시간대·날씨·차·랩·상대)을 적용하고 메뉴를 떠나 시네마틱부터 시작한다. */
+  private applyRace(setup: RaceSetup): void {
     this.laps = setup.laps;
     this.rivalCount = setup.opponents;
     this.hudState.totalLaps = setup.laps;
-    this.setConditions(setup.timeOfDay, setup.weather);
+    const def = setup.trackId === undefined ? undefined : trackById(setup.trackId);
+    if (def && def !== this.def) {
+      // 트랙을 바꾸면 어차피 반사맵을 다시 구우므로, 시간대·날씨를 먼저 정해 두고 한 번만 적용한다.
+      this.preview.cancel();
+      this.time = setup.timeOfDay;
+      this.weather = setup.weather;
+      this.switchTrack(def);
+    } else this.setConditions(setup.timeOfDay, setup.weather);
     const i = CARS.findIndex((c) => c.id === setup.carId);
     if (i >= 0 && (i !== this.carIndex || setup.paint !== this.paint)) {
       this.carIndex = i;
@@ -1039,6 +1192,8 @@ export class Game {
   private leaveMenu(): void {
     this.mode = 'race';
     this.paused = false;
+    // 기다리던 트랙 미리보기는 버린다(출발은 고른 트랙으로 이미 바꿨다, beginRace). 덮인 가림막은 평소처럼 걷힌다.
+    this.trackPreview.drop();
     this.pipeline.clearFocus();
     // 메뉴에서 미리 받아 둔 다른 하늘 사진을 내놓는다(지금 것만 남긴다).
     this.env.releaseSkies();
@@ -1215,6 +1370,8 @@ export class Game {
     this.updateResolution(time);
     this.timer.update(time);
     const real = Math.min(this.timer.getDelta(), 0.1) * this.timeScale;
+    this.updateReveal(real);
+    this.updateTrackPreview(real);
     if (this.mode === 'menu') {
       this.keyboard.endFrame();
       this.menuFrame(real);

@@ -507,6 +507,79 @@ describe('메뉴 배경 화면 전환', () => {
   });
 });
 
+describe('메뉴 배경 첫 등장(장면이 처음 밝아질 때 카메라가 천천히 다가온다)', () => {
+  const dt = 1 / 120;
+
+  it('arrive: 지금 구도보다 물러나고 앞쪽으로 비켜난 데서 출발해, 약 arrive.duration초 동안 다가가 그 구도에 수렴한다', () => {
+    for (const screen of ['title', 'main'] as const) {
+      const s = stageOf(screen);
+      const rest = { ...s.update(0, 16 / 9) };
+      s.arrive();
+      const start = { ...s.update(0, 16 / 9) };
+      expect(s.moving, screen).toBe(true);
+      expect(start.radius, screen).toBeGreaterThan(rest.radius * 1.15);
+      // 방위각이 차 앞쪽(0)에 더 가깝다: 다가오며 옆으로 돈다.
+      expect(Math.abs(start.azimuth), screen).toBeLessThan(Math.abs(rest.azimuth) - 5 * DEG);
+      let pose = start;
+      let t = 0;
+      while (s.moving) {
+        pose = s.update(dt, 16 / 9);
+        t += dt;
+      }
+      expect(t, screen).toBeCloseTo(STAGE.arrive.duration, 1);
+      expect(STAGE.arrive.duration).toBeGreaterThan(2.5);
+      expect(inside(screenBox(pose, TALL, 16 / 9), MENU_SHOTS[screen].frame), screen).toBe(true);
+    }
+  });
+
+  it('다가오는 내내 느리고 끊김 없으며, 차는 UI 자리 밖·화면 안에 있고 카메라는 차 상자 밖·열린 쪽 벽 안에 있다', () => {
+    for (const screen of ['title', 'main'] as const)
+      for (const car of [SMALL, TALL, WIDE])
+        for (const aspect of ASPECTS) {
+          const s = stageOf(screen, car, aspect);
+          s.arrive();
+          let prev = { ...s.update(0, aspect) };
+          let first = true;
+          while (s.moving) {
+            const pose = s.update(dt, aspect);
+            const step = eyeDistance(prev, pose);
+            expect(step, `${screen} 한 프레임 이동`).toBeLessThan(0.05);
+            if (first) expect(step, `${screen} 첫 프레임은 살며시`).toBeLessThan(0.005);
+            first = false;
+            expect(inside(screenBox(pose, car, aspect), safeArea(screen)), `${screen} ${aspect.toFixed(2)}`).toBe(true);
+            expect(distanceToBox(pose, car)).toBeGreaterThan(4);
+            const eye = stageEye(pose);
+            expect(eye.up).toBeGreaterThanOrEqual(STAGE.minHeight);
+            expect(eye.left).toBeGreaterThan(1.5);
+            expect(eye.left).toBeLessThanOrEqual(ROOM.reach + 0.05);
+            prev = { ...pose };
+          }
+        }
+  });
+
+  it('다가오는 도중 화면이 바뀌면 그 자리에서 보통 전환(약 0.9초)으로 이어 간다', () => {
+    const s = stageOf('title');
+    s.arrive();
+    let pose = s.update(0, 16 / 9);
+    for (let t = 0; t < 0.5; t += dt) pose = s.update(dt, 16 / 9);
+    const mid = { ...pose };
+    s.setScreen('main');
+    expect(eyeDistance(mid, s.update(0, 16 / 9))).toBeLessThan(1e-6);
+    for (let t = 0; t < STAGE.move + 0.05; t += dt) pose = s.update(dt, 16 / 9);
+    expect(s.moving).toBe(false);
+    expect(inside(screenBox(pose, TALL, 16 / 9), MENU_SHOTS.main.frame)).toBe(true);
+  });
+
+  it('움직임 줄이기에서는 다가오지 않는다(그 구도 그대로)', () => {
+    const s = stageOf('title');
+    s.setReducedMotion(true);
+    const rest = { ...s.update(1 / 60, 16 / 9) };
+    s.arrive();
+    expect(close(s.update(1 / 60, 16 / 9), rest)).toBe(true);
+    expect(s.moving).toBe(false);
+  });
+});
+
 describe('메뉴 배경 전조등', () => {
   it('노면에 떨구는 빛은 끈다: 차 코가 UI 쪽(화면 왼쪽)을 향해 빛 웅덩이가 글자 뒤에 고인다(램프 자체의 발광은 그대로)', () => {
     // 모든 구도에서 카메라는 열린 쪽에 있고 차는 화면 오른쪽에 놓인다 → 차 앞 노면은 UI가 놓이는 왼쪽·아래다.

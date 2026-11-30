@@ -52,4 +52,13 @@ describe('launchFor', () => {
     expect(launchFor(parseLaunchParams('?car=mazda-rx7'), true, save).paint).toBeUndefined();
     expect(launchFor(parseLaunchParams('?car=mazda-rx7&paint=b5121b'), true, save).paint).toBe(0xb5121b);
   });
+
+  it('메뉴로 시작하면 마지막으로 고른 트랙으로 배경을 짓고, 바로 달리면 주소의 트랙', () => {
+    const save = defaultSave();
+    save.last.trackId = 'coast';
+    expect(launchFor(parseLaunchParams(''), false, save).track).toBe('coast');
+    expect(launchFor(parseLaunchParams('?track=city'), true, save).track).toBe('city');
+    // 바로 달리면서 트랙을 주지 않으면 기본 트랙(저장값을 쓰지 않는다)
+    expect(launchFor(parseLaunchParams('?autopilot=1'), true, save).track).toBeUndefined();
+  });
 });

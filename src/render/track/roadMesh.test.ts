@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { BufferGeometry } from 'three';
+import { COAST_CIRCUIT } from '../../data/tracks/coast';
 import { PROVING_GROUND } from '../../data/tracks/proving';
 import { buildTrack, createTrackQuery } from '../../sim/track/track';
-import { buildRoadGeometry, buildRunoffGeometry, buildCurbGeometry, buildWallGeometry } from './roadMesh';
+import { buildRoadGeometry, buildRunoffGeometry, buildCurbGeometry, buildFenceGeometry, buildRailGeometry, buildWallGeometry } from './roadMesh';
+import { planCity } from './scenery/cityPlan';
+import { SEASIDE_KERB } from './seaside';
 
 const track = buildTrack(PROVING_GROUND.layout);
 
@@ -80,5 +83,87 @@ describe('면 방향(뒷면 제거)', () => {
     expect(windingAgreement(buildRoadGeometry(track))).toBeGreaterThan(0.99);
     expect(windingAgreement(buildRunoffGeometry(track))).toBeGreaterThan(0.99);
     expect(windingAgreement(buildWallGeometry(track))).toBeGreaterThan(0.99);
+  });
+});
+
+describe('해안 도로: 바다 쪽 낮은 방호벽 + 유리 난간', () => {
+  const coast = buildTrack(COAST_CIRCUIT.layout);
+  const low = planCity(coast, COAST_CIRCUIT, 7, 1).seaside;
+  const rings = coast.count + 1;
+  const blendAt = (side: 1 | -1, r: number): number => (side > 0 ? low.left : low.right)[r % coast.count]!;
+  /** 벽 정점 묶음(쪽별 링마다 4개: 안쪽 아래·안쪽 위·윗면 안·윗면 밖)에서 안쪽 면 높이. */
+  const wallRise = (geo: BufferGeometry, side: 1 | -1, r: number): number => {
+    const p = geo.getAttribute('position');
+    const base = (side > 0 ? 0 : rings * 4) + r * 4;
+    return p.getY(base + 1) - p.getY(base);
+  };
+  const plain = buildWallGeometry(coast);
+  const wall = buildWallGeometry(coast, 0.95, 0.35, low);
+  const sea = (side: 1 | -1): number[] => {
+    const out: number[] = [];
+    for (let r = 0; r < coast.count; r++) if (blendAt(side, r) >= 1) out.push(r);
+    return out;
+  };
+  const seaSide: 1 | -1 = sea(-1).length > sea(1).length ? -1 : 1;
+
+  it('구간 정보가 없거나 다 0이면 지금 벽과 똑같다(도심 코스 불변)', () => {
+    const zero = { left: new Float32Array(coast.count), right: new Float32Array(coast.count) };
+    expect(buildWallGeometry(coast, 0.95, 0.35, zero).getAttribute('position').array).toEqual(plain.getAttribute('position').array);
+    expect(buildFenceGeometry(coast, 0.95, 2.6, zero).getAttribute('position').array).toEqual(buildFenceGeometry(coast).getAttribute('position').array);
+    const board = plain.getAttribute('aBoard');
+    for (let v = 0; v < board.count; v++) expect(board.getX(v)).toBe(1);
+  });
+
+  it('바다 쪽 구간 한가운데는 낮은 방호벽(광고판 없음), 반대쪽과 구간 밖은 원래 높이(광고판 있음)', () => {
+    const board = wall.getAttribute('aBoard');
+    const r = sea(seaSide)[Math.floor(sea(seaSide).length / 2)]!;
+    expect(wallRise(wall, seaSide, r)).toBeCloseTo(SEASIDE_KERB, 3);
+    expect(board.getX((seaSide > 0 ? 0 : rings * 4) + r * 4 + 1)).toBe(0);
+    expect(wallRise(wall, (-seaSide) as 1 | -1, r)).toBeCloseTo(0.95, 3);
+    let far = 0;
+    while (blendAt(seaSide, far) > 0) far += 50;
+    expect(wallRise(wall, seaSide, far)).toBeCloseTo(0.95, 3);
+    expect(board.getX((seaSide > 0 ? 0 : rings * 4) + far * 4 + 1)).toBe(1);
+    expect(windingAgreement(wall)).toBeGreaterThan(0.99);
+  });
+
+  it('철망 펜스는 낮은 방호벽 구간에서 끝난다', () => {
+    const fence = buildFenceGeometry(coast, 0.95, 2.6, low);
+    const p = fence.getAttribute('position');
+    const idx = fence.index!;
+    const seaSet = new Set(sea(seaSide).map((r) => (seaSide > 0 ? 0 : rings * 2) + r * 2));
+    for (let t = 0; t < idx.count; t++) {
+      const v = idx.getX(t);
+      const ringStart = v - (v % 2);
+      expect(seaSet.has(ringStart), `fence vertex ${v}`).toBe(false);
+    }
+    expect(p.count).toBeGreaterThan(0);
+  });
+
+  it('유리 난간: 낮은 방호벽 위(벽 두께 가운데)에만, 벽 윗면에서 약 1m', () => {
+    const rail = buildRailGeometry(coast, low)!;
+    expect(rail).toBeDefined();
+    const g = rail.glass.getAttribute('position');
+    expect(g.count).toBeGreaterThan(0);
+    const q = createTrackQuery();
+    let hint = -1;
+    for (let v = 0; v < g.count; v += 7) {
+      coast.query(g.getX(v), g.getY(v), g.getZ(v), q, hint);
+      hint = q.index;
+      expect(blendAt(seaSide, q.index)).toBeGreaterThanOrEqual(0.5);
+      const wallDist = seaSide > 0 ? coast.wallLeft[q.index]! : coast.wallRight[q.index]!;
+      expect(Math.abs(Math.abs(q.lateral) - (wallDist + 0.175))).toBeLessThan(0.3);
+      expect(Math.sign(q.lateral)).toBe(seaSide);
+    }
+    // 유리 판 한 장의 높이 ≈ 1m(연석 위).
+    expect(g.getY(3) - g.getY(0)).toBeGreaterThan(0.9);
+    expect(g.getY(3) - g.getY(0)).toBeLessThan(1.05);
+    expect(rail.frame.getAttribute('position').count).toBeGreaterThan(0);
+    expect(finite(rail.glass) && finite(rail.frame)).toBe(true);
+  });
+
+  it('바다가 없는 트랙에는 난간이 없다', () => {
+    const zero = { left: new Float32Array(coast.count), right: new Float32Array(coast.count) };
+    expect(buildRailGeometry(coast, zero)).toBeUndefined();
   });
 });

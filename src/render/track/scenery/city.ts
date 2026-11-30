@@ -15,7 +15,6 @@ import {
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Conditions } from '../../../data/conditions';
-import { CITY_OVERPASS } from '../../../data/tracks/city';
 import type { TrackDef } from '../../../data/tracks/types';
 import type { Track } from '../../../sim/track/track';
 import type { QualitySettings } from '../../core/quality';
@@ -67,7 +66,7 @@ function merge(parts: BufferGeometry[]): BufferGeometry {
 }
 
 export function buildCityScenery(track: Track, def: TrackDef, quality: QualitySettings, seed: number): Scenery {
-  const plan = planCity(track, def, CITY_OVERPASS, seed, quality.sceneryDensity);
+  const plan = planCity(track, def, seed, quality.sceneryDensity);
   const group = new Group();
   group.name = 'city';
   const materials: Material[] = [];
@@ -81,7 +80,7 @@ export function buildCityScenery(track: Track, def: TrackDef, quality: QualitySe
   };
 
   // 보도 소품: 신호등·보도 가로등·벤치·화분·소화전·볼라드·휴지통·표지판(배치 메시 2개 + 밤 불빛 웅덩이).
-  const streetProps = buildStreetProps(planStreetProps(track, def, plan, CITY_OVERPASS, seed, quality.sceneryDensity));
+  const streetProps = buildStreetProps(planStreetProps(track, def, plan, seed, quality.sceneryDensity));
   group.add(streetProps.group);
 
   // 지면: 도로 높이를 따르는 격자. 도로·런오프 아래는 0.45m 더 낮춰 겹침을 피한다.
@@ -117,8 +116,12 @@ export function buildCityScenery(track: Track, def: TrackDef, quality: QualitySe
     coverage: quality.level === 'low' ? 0.15 : 0.3,
     excluded: (x, z) => avoid.some(([ax, az, r]) => (x - ax) ** 2 + (z - az) ** 2 < r * r),
   });
-  // 밤 수면 빛기둥: 해안 도로 가로등 + 바다 위 고가 가로등.
-  const seaLamps: [number, number, number][] = [...plan.lamps.map((l): [number, number, number] => [l.headX, l.headY - 0.3, l.headZ]), ...deckLampHeads(CITY_OVERPASS)];
+  // 밤 수면 빛기둥: 해안 도로 가로등 + 바다 위 고가 가로등(있으면).
+  const overpass = def.scenery?.overpass;
+  const seaLamps: [number, number, number][] = [
+    ...plan.lamps.map((l): [number, number, number] => [l.headX, l.headY - 0.3, l.headZ]),
+    ...(overpass ? deckLampHeads(overpass) : []),
+  ];
   const ocean = buildOcean({ seaEdge: plan.seaEdge, level: SEA_LEVEL, quality: quality.level, rocks, lamps: seaLamps });
   group.add(ocean.mesh);
   const seawall = buildSeawall({
@@ -168,7 +171,7 @@ export function buildCityScenery(track: Track, def: TrackDef, quality: QualitySe
   }
 
   // 고가도로·관중석·출발 게이트·피트 건물: 실사 재질 구조물(venue.ts). 재질 하나로 그리기 3회 + 관중 인스턴싱 1회.
-  const venue = buildVenue(track, def, plan, CITY_OVERPASS, seed);
+  const venue = buildVenue(track, def, plan, seed);
   for (const m of venue.meshes) add(m, m.castShadow, m.receiveShadow);
   materials.push(...venue.materials);
 
@@ -186,9 +189,10 @@ export function buildCityScenery(track: Track, def: TrackDef, quality: QualitySe
       const w = 18 + ((k * 29) % 5) * 7;
       boxes.push(placed(new BoxGeometry(w, h, w).translate(0, h / 2, 0), Math.sin(a) * r, -1, Math.cos(a) * r, a));
     }
-    bakeProps.add(new Mesh(merge(boxes), bakeWin));
-    const ground = new Mesh(new CircleGeometry(800, 32).rotateX(-Math.PI / 2), bakeGround);
-    bakeProps.add(ground);
+    const ring = merge(boxes);
+    const disc = new CircleGeometry(800, 32).rotateX(-Math.PI / 2);
+    geometries.push(ring, disc);
+    bakeProps.add(new Mesh(ring, bakeWin), new Mesh(disc, bakeGround));
   }
 
   return {
