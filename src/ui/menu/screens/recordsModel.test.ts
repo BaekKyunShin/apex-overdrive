@@ -16,7 +16,7 @@ const lap = (over: Partial<LapRecord> = {}): LapRecord => ({
 describe('recordEntries — 기록 화면의 트랙별 한 장', () => {
   it('기록이 없으면 메뉴에서 고를 수 있는 트랙만 빈 상태로 보여 준다', () => {
     const list = recordEntries(defaultSave());
-    expect(list.map((e) => e.trackId)).toEqual(['city']);
+    expect(list.map((e) => e.trackId)).toEqual(['city', 'coast']);
     const city = list[0]!;
     expect(city.has).toBe(false);
     expect(city.time).toBe('--:--.---');
@@ -47,9 +47,9 @@ describe('recordEntries — 기록 화면의 트랙별 한 장', () => {
     const save = defaultSave();
     save.records.proving = lap({ bestLapMs: 61000 });
     const list = recordEntries(save);
-    expect(list.map((e) => e.trackId)).toEqual(['city', 'proving']);
+    expect(list.map((e) => e.trackId)).toEqual(['city', 'coast', 'proving']);
     expect(list[0]!.has).toBe(false);
-    expect(list[1]!.time).toBe('1:01.000');
+    expect(list[2]!.time).toBe('1:01.000');
   });
 
   it('날짜가 없던 옛 기록은 날짜 칸을 뺀다', () => {
