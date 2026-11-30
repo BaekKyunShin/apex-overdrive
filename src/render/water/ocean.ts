@@ -356,9 +356,10 @@ float sStT = texture2D(uSeaFoamTex, vec2(sp.x / 22.0 + uTime * 0.006, sShore / 3
 float sTrail = (0.3 + uSeaFoam) * (1.0 - smoothstep(3.0, 18.0, sShore)) * smoothstep(1.0, 3.5, sShore) * smoothstep(0.3, 0.8, sMask) * smoothstep(25.0, 60.0, length(vViewPosition));
 sFoam = max(sFoam, smoothstep(0.5, 0.85, sStT) * sTrail * 0.5);
 // 높은 물마루 흰 거품: 바람이 셀 때만(맑음 0, 눈 드묾, 비 드문드문).
-float sCapT = texture2D(uSeaFoamTex, sFw / 12.0 + vec2(uTime * 0.01, 0.37)).r;
-float sCap = min(1.0, smoothstep(0.84, 1.0, sSurge) * max(0.0, uSeaFoam - 0.45) * 2.2 * sGust);
-sFoam = max(sFoam, smoothstep(0.3, 0.7, sCapT) * sCap * smoothstep(0.35, 0.75, sMask) * 0.8);
+// 작은 축척(4m)으로 잘게, 물마루 꼭대기(surge 0.9 위)에만: 큰 그물 덩어리 하나가 떠 보이지 않게.
+float sCapT = texture2D(uSeaFoamTex, sFw / 4.0 + vec2(uTime * 0.03, 0.37)).r * 0.6 + sF1 * 0.4;
+float sCap = min(1.0, smoothstep(0.9, 1.0, sSurge) * max(0.0, uSeaFoam - 0.45) * 2.2 * sGust);
+sFoam = max(sFoam, smoothstep(0.45, 0.8, sCapT) * sCap * smoothstep(0.4, 0.8, sMask) * 0.55);
 #ifdef SEA_FOAM_STREAKS
 // 먼 바다 바람 줄(비바람에만): 바람 방향으로 길게 늘어선 옅은 거품 줄.
 vec2 sSuv = vec2(dot(sp, uSeaWind) / 60.0, dot(sp, sWindP) / 14.0) + vec2(uTime * 0.004, 0.0);
