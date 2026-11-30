@@ -44,8 +44,9 @@ describe('planCity', () => {
     }
   });
 
-  it('도심 코스는 배경 설정에 고가도로를 갖는다', () => {
+  it('도심 코스는 배경 설정에 고가도로를 갖고, 바다 쪽 방호벽을 낮추지 않는다', () => {
     expect(CITY_CIRCUIT.scenery).toEqual({ zoning: 'city', overpass: CITY_OVERPASS });
+    expect(Math.max(...plan.seawall.left, ...plan.seawall.right)).toBe(0);
   });
 
   it('고가도로가 없는 트랙: 교각 0개, 고가 자리 아래에도 가로등이 선다', () => {
@@ -263,6 +264,18 @@ describe('planCity — 해안 코스(바다와의 거리로 구역 판정)', () 
       if (cp.isSea(ct.px[i]! + ct.lx[i]! * side * (wall + 40), ct.pz[i]! + ct.lz[i]! * side * (wall + 40))) coastal++;
     }
     expect(coastal / ct.count).toBeGreaterThan(0.3);
+  });
+
+  it('바다 쪽 낮은 방호벽 구간: 트랙의 30% 이상, 한 점에서는 한쪽만, 관중석·출발 직선에는 없다', () => {
+    const { left, right } = cp.seawall;
+    let low = 0;
+    for (let i = 0; i < ct.count; i++) {
+      if (Math.max(left[i]!, right[i]!) >= 0.5) low++;
+      expect(Math.min(left[i]!, right[i]!)).toBe(0);
+    }
+    expect(low / ct.count).toBeGreaterThan(0.3);
+    const st = cp.grandstands[0]!;
+    for (let i = st.index0; i !== st.index1; i = (i + 1) % ct.count) expect(left[i]! + right[i]!).toBe(0);
   });
 
   it('관중석과 피트 건물은 바다에 걸리지 않는다', () => {

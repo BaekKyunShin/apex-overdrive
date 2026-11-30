@@ -1,6 +1,7 @@
 import { createRng, type Rng } from '../../../core/rng';
 import type { Overpass, TrackDef } from '../../../data/tracks/types';
 import type { Track } from '../../../sim/track/track';
+import { seawallProfile, type SeawallProfile } from '../seawall';
 import { Footprints, TrackField, nearestSampleGrid, type NearestGrid } from './placement';
 
 export type { Overpass } from '../../../data/tracks/types';
@@ -72,6 +73,8 @@ export interface CityPlan {
   isSea(x: number, z: number): boolean;
   /** x 열의 해안선 z(이보다 남쪽, 작은 z가 바다). */
   seaLimit(x: number): number;
+  /** 바다 쪽 낮은 방호벽 구간(트랙 샘플마다 쪽별 0~1, def.scenery.seawall이 없으면 모두 0). */
+  seawall: SeawallProfile;
   groundAt(x: number, z: number): number;
   seaEdge: [number, number][];
   bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
@@ -177,6 +180,7 @@ export function planCity(track: Track, def: TrackDef, seed: number, density: num
     return seaZ[k]! + (seaZ[k + 1]! - seaZ[k]!) * t;
   };
   const isSea = (x: number, z: number) => z < seaLimit(x);
+  const seawall: SeawallProfile = def.scenery?.seawall ? seawallProfile(track, isSea) : { left: new Float32Array(n), right: new Float32Array(n) };
   const seaEdge: [number, number][] = [];
   for (let x = seaX0; x <= seaX0 + (seaCols - 1) * seaStep; x += 10) seaEdge.push([x, seaLimit(x)]);
 
@@ -435,6 +439,7 @@ export function planCity(track: Track, def: TrackDef, seed: number, density: num
     lampOffset: LAMP_OFFSET,
     isSea,
     seaLimit,
+    seawall,
     groundAt,
     seaEdge,
     bounds: { minX, maxX, minZ, maxZ },
