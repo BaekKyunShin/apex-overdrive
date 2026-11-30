@@ -322,7 +322,7 @@ float sNear = 1.0 - smoothstep(1.0, 22.0, sShore);
 float sCrest = smoothstep(0.5, 0.95, sSurge);
 // 가까이 내려다보는 물(카메라 15m 안, 시선이 가파를수록)은 물속까지 빛이 들어가 얕은 물빛(청록)이 비친다.
 float sLook = (1.0 - smoothstep(4.0, 15.0, length(vViewPosition))) * smoothstep(0.15, 0.6, sCosV);
-diffuseColor.rgb = mix(uSeaDeep, uSeaShallow, clamp(0.45 * sNear + 0.35 * sCrest + 0.1 * (1.0 - sCosV) + 0.15 * sLook, 0.0, 1.0));
+diffuseColor.rgb = mix(uSeaDeep, uSeaShallow, clamp(0.3 * sNear + 0.35 * sCrest + 0.1 * (1.0 - sCosV) + 0.08 * sLook, 0.0, 1.0));
 // 바람 결(수백 m 크기로 바람이 센 곳·약한 곳): 잔물결 세기가 달라 먼바다에 밝고 어두운 얼룩이 생긴다.
 vec2 sGustP = sp / 170.0 + uSeaWind * (uTime * 0.012);
 float sGust = 0.62 + 0.55 * (rNoise(sGustP) * 0.65 + rNoise(sGustP * 2.3 + 5.1) * 0.35);
