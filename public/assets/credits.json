@@ -520,6 +520,15 @@
     "license": "CC0"
   },
   {
+    "key": "texture-concrete_pavement_02",
+    "title": "concrete_pavement_02",
+    "authors": [
+      "Charlotte Baglioni"
+    ],
+    "source": "https://polyhaven.com/a/concrete_pavement_02",
+    "license": "CC0"
+  },
+  {
     "key": "texture-concrete_slab_wall",
     "title": "concrete_slab_wall",
     "authors": [

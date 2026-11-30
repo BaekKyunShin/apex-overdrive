@@ -372,7 +372,7 @@ export function buildSeawall(opts: SeawallOptions): Seawall {
     aoMap: orm,
     aoMapIntensity: 0.7,
     // 원본 콘크리트 사진이 누런 편이라 회색 쪽으로(항만 안벽은 회색 콘크리트).
-    color: 0x9ea3a6,
+    color: 0x8f969c,
     roughness: 1,
     metalness: 0,
   });
@@ -388,6 +388,7 @@ export function buildSeawall(opts: SeawallOptions): Seawall {
         /* glsl */ `
 // 갓돌 아래로 흘러내린 얼룩(세로 줄)과 소금기 낀 밝은 얼룩.
 float wStreak = rNoise(vec2(vWallUv.x * 3.1, vWallW.y * 0.25)) * smoothstep(uSeaLevel + 0.4, uSeaLevel + 1.4, vWallW.y);
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.3, 0.55, 0.15))), 0.5);
 diffuseColor.rgb *= 0.86 + 0.2 * rNoise(vWallUv * 0.37) - 0.12 * wStreak;
 // 벽면 신축 이음(6m마다 세로 줄눈, 화면에서 가늘어지면 흐리게).
 float wJw = fwidth(vWallUv.x) + 1e-4;
