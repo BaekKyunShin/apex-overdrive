@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Water Lab</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0d12; }
+      canvas { display: block; width: 100%; height: 100%; }
+      #info { position: fixed; left: 12px; bottom: 10px; color: #cfd6e2; font: 12px/1.5 ui-monospace, monospace; background: #0008; padding: 6px 10px; border-radius: 4px; pointer-events: none; white-space: pre; }
+      #panel { position: fixed; left: 12px; top: 10px; display: flex; flex-direction: column; gap: 6px; font: 12px/1 ui-monospace, monospace; }
+      #panel div { display: flex; gap: 4px; flex-wrap: wrap; }
+      #panel button { font: inherit; color: #dfe5ee; background: #1a1f28cc; border: 1px solid #3a4250; border-radius: 3px; padding: 5px 8px; cursor: pointer; }
+      #panel button.on { background: #e8edf5; color: #10141b; border-color: #e8edf5; }
+      body.clean #panel, body.clean #info { display: none; }
+    </style>
+  </head>
+  <body>
+    <canvas id="c"></canvas>
+    <div id="panel"></div>
+    <div id="info"></div>
+    <script type="module" src="./water.ts"></script>
+  </body>
+</html>

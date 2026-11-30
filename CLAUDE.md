@@ -16,7 +16,7 @@ APEX OVERDRIVE — Three.js(WebGL) 기반 브라우저 3D 레이싱 게임. 순�
 | `npm run test:e2e` | Playwright. 직접 `vite build && vite preview`(4173)를 띄운다. 크로미움 전체 + WebKit은 `@smoke`만 |
 | `npm run typecheck` / `npm run build` | 타입 검사 / 타입 검사 + 빌드 |
 
-개발용 페이지(배포 빌드엔 안 들어감): `lab/{car,city,crowd,facade,hud,props,thumbs,track,trees}.html` — dev 서버에서 `/lab/car.html` 식으로 연다.
+개발용 페이지(배포 빌드엔 안 들어감): `lab/{car,city,crowd,facade,hud,props,thumbs,track,trees,water}.html` — dev 서버에서 `/lab/car.html` 식으로 연다. `water.html`은 바다 확인용(고정 시점·시간대·날씨·시간 정지·품질, `?track=`, 스크린샷 스크립트는 `window.__water`).
 
 ## URL 파라미터 (`src/app/launchParams.ts`)
 
@@ -93,6 +93,7 @@ src/data     차 12종 스펙 · 트랙 · 시간대·날씨 · 가상 드라이
 - 가로수: `trees.mjs`가 헤드리스 크로미움에서 임포스터(시점별 색·노멀 아틀라스)를 굽는다(`treeBake.browser.js`).
 - 관중: `crowd.mjs`가 Sketchfab 인물 스캔 8종(CC BY)을 자세 6가지 × 5방향 임포스터로 굽는다(`crowdBake.browser.js`, 토큰 필요). 확인은 `/lab/crowd.html`.
 - 로고: `brand.mjs`가 공용 로고 모듈(`src/core/brand/logo.ts` — 직접 그린 글자 좌표, 메뉴 SVG·트랙 간판 캔버스가 같이 쓴다)에서 `public/assets/brand/`의 SVG·PNG와 `public/favicon.svg`를 만든다(자체 제작물, `credits.json` 항목 없음).
+- 방파석: `rocks.mjs`가 Poly Haven 바위 2종(CC0)을 가장 긴 변 1m·삼각형 520개 GLB + 텍스처(`public/assets/props/rock_*`)로 줄인다(`src/data/rockMeta.json`, 크레딧 자동).
 - 바다 수면: `ocean.mjs`가 이음매 없는 수면 법선맵(바다 스펙트럼 FFT, 1024², OpenGL 방식·바람 = +u)과 물거품 무늬(셀룰러 잡음, 512² 회색조)를 굽는다 → `public/assets/water/`. 계산은 `src/render/water/oceanBake.ts`(단위 시험). 자체 제작물이라 `credits.json` 항목 없음.
 - `dev-model.mjs`의 모델은 라이선스 확인 불가 → `public/dev-assets/`(gitignore)에만, 배포 금지. 빌드가 끝나면 `vite.config.ts`의 `drop-dev-assets`가 결과물(`dist/dev-assets`)에서 지우고, `e2e/build.spec.ts`가 지킨다.
 
