@@ -47,6 +47,25 @@ test('레이스 설정에서 해안 트랙을 고르면 메뉴 배경이 그 트
   expect(errors).toEqual([]);
 });
 
+test('트랙을 고르자마자 출발해도 가림막 아래서 그 트랙으로 바꾸고 달린다', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('/?quality=low');
+  await expect(page.locator('html')).toHaveAttribute('data-ready', '1');
+  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: '레이스 시작' }).click();
+  await expect(page.locator('.mn-head')).toHaveText('레이스 설정');
+  await page.getByRole('radio', { name: '크레센트 베이 서킷' }).click();
+  await page.getByRole('button', { name: '출발', exact: true }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-track', 'coast');
+  await expect(page.locator('html')).toHaveAttribute('data-phase', 'intro');
+  await expect(page.locator('.cine-title__ko')).toHaveText('크레센트 베이 서킷');
+  // 가림막은 출발 뒤 걷힌다.
+  await expect(page.locator('.curtain')).toBeHidden();
+  expect(errors).toEqual([]);
+});
+
 test('완주 기록이 저장되고 새로고침 뒤 기록 화면에 남는다', async ({ page }) => {
   test.setTimeout(240_000);
   await page.setViewportSize({ width: 800, height: 450 });

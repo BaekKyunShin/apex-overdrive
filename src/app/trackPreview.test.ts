@@ -88,4 +88,41 @@ describe('TrackPreview — 레이스 설정의 트랙 미리보기', () => {
     expect(f.opacity).toBe(0);
     expect(p.busy).toBe(false);
   });
+
+  it('coverNow: 가림막을 곧바로 다 덮고, 덮인 화면을 한 번 그린 다음 프레임에 바꾼다(고르자마자 출발할 때)', () => {
+    const p = new TrackPreview(0.15);
+    p.coverNow('b');
+    expect(p.update(DT)).toEqual({ opacity: 1 });
+    expect(p.update(DT)).toEqual({ opacity: 1, swap: 'b' });
+    expect(p.update(0.3).opacity).toBe(1);
+  });
+
+  it('다 덮인 프레임을 한 번 그린 뒤에야 바꾼다(멈추는 동안 덜 덮인 화면이 남지 않게)', () => {
+    const p = new TrackPreview(0.15);
+    p.push('b', 'a');
+    const seen: { opacity: number; swap?: string }[] = [];
+    for (let k = 0; k < 60; k++) seen.push(p.update(DT));
+    const at = seen.findIndex((f) => f.swap !== undefined);
+    expect(at).toBeGreaterThan(0);
+    expect(seen[at - 1]!.opacity).toBe(1);
+    expect(seen[at - 1]!.swap).toBeUndefined();
+  });
+
+  it('drop: 기다리던 트랙만 버리고 가림막은 부드럽게 걷는다(메뉴를 떠나도 한 번에 사라지지 않게)', () => {
+    const p = new TrackPreview(0.15);
+    p.coverNow('b');
+    p.update(DT);
+    let f = p.update(DT);
+    expect(f.swap).toBe('b');
+    p.drop();
+    for (let k = 0; k < 3; k++) f = p.update(DT);
+    expect(f.opacity).toBeGreaterThan(0.8);
+    for (let k = 0; k < 60; k++) f = p.update(DT);
+    expect(f.opacity).toBe(0);
+    expect(f.swap).toBeUndefined();
+    // 기다리던 것이 있어도 버린다.
+    p.push('c', 'b');
+    p.drop();
+    for (let k = 0; k < 60; k++) expect(p.update(DT).swap).toBeUndefined();
+  });
 });

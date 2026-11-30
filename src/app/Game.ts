@@ -244,6 +244,8 @@ export class Game {
   private readonly trackPreview = new TrackPreview(STAGE.previewDelay);
   /** 메뉴 배경 가림막(트랙을 바꾸는 동안 장면만 덮는다. 메뉴·HUD보다 먼저 붙어 그 아래에 깔린다). */
   private readonly curtain: Curtain;
+  /** 다른 트랙으로 출발: 가림막을 먼저 그린 뒤 다음 프레임에 짓고 이 설정으로 출발한다. */
+  private pendingRace?: RaceSetup;
   /** 차고에서 고른 차에 맞춰 배경의 상대 그리드를 바꾸기: 차를 죽 넘기면 멈춘 뒤 한 번만 한다. */
   private readonly gridRefresh = new Settled<number>(STAGE.gridDelay);
   /** 첫 화면 열기(메뉴로 시작할 때만): 플레이어 차의 실사 모델·하늘 사진이 자리 잡을 때까지 장면을 가렸다가 밝힌다. */
@@ -1121,10 +1123,40 @@ export class Game {
     this.reveal = undefined;
   }
 
-  /** 메뉴에서 고른 설정을 적용하고 신호등부터 레이스를 시작한다. 다른 트랙을 골랐으면 그 트랙으로 바꾼다. */
+  /**
+   * 메뉴에서 고른 설정을 적용하고 신호등부터 레이스를 시작한다. 다른 트랙을 골랐으면 그 트랙으로 바꾼다:
+   * 트랙 짓기(1초 안팎 멈춤)가 맨 화면에 보이지 않게 가림막을 먼저 다 덮어 그리고, 다음 프레임에 짓고 출발한다(updateTrackPreview).
+   */
   beginRace(setup: RaceSetup): void {
     // 첫 화면이 다 밝아지기 전에 출발하면 기다리지 않고 연다(시네마틱이 이어진다).
     this.reveal?.hurry();
+    const def = setup.trackId === undefined ? undefined : trackById(setup.trackId);
+    if (def && def !== this.def && this.mode === 'menu') {
+      this.pendingRace = setup;
+      this.trackPreview.coverNow(def.id);
+      this.curtain.set(1);
+      return;
+    }
+    this.applyRace(setup);
+  }
+
+  /**
+   * 트랙 미리보기·출발 가림막 한 프레임: 가림막이 다 덮인 프레임에 트랙을 바꾸고(출발을 미뤄 뒀으면 그 설정으로 출발),
+   * 이 프레임부터 새 트랙을 가림막 아래에서 그린다. 메뉴·주행 어느 쪽이든 돈다(출발 뒤에도 가림막이 걷혀야 한다).
+   */
+  private updateTrackPreview(dt: number): void {
+    const tp = this.trackPreview.update(dt);
+    if (tp.swap !== undefined) {
+      const race = this.pendingRace;
+      this.pendingRace = undefined;
+      if (race) this.applyRace(race);
+      else this.setTrack(tp.swap);
+    }
+    this.curtain.set(tp.opacity);
+  }
+
+  /** 고른 설정(트랙·시간대·날씨·차·랩·상대)을 적용하고 메뉴를 떠나 시네마틱부터 시작한다. */
+  private applyRace(setup: RaceSetup): void {
     this.laps = setup.laps;
     this.rivalCount = setup.opponents;
     this.hudState.totalLaps = setup.laps;
@@ -1160,9 +1192,8 @@ export class Game {
   private leaveMenu(): void {
     this.mode = 'race';
     this.paused = false;
-    // 기다리던 트랙 미리보기는 버리고 가림막을 걷는다(출발은 고른 트랙으로 이미 바꿨다, beginRace).
-    this.trackPreview.cancel();
-    this.curtain.set(0);
+    // 기다리던 트랙 미리보기는 버린다(출발은 고른 트랙으로 이미 바꿨다, beginRace). 덮인 가림막은 평소처럼 걷힌다.
+    this.trackPreview.drop();
     this.pipeline.clearFocus();
     // 메뉴에서 미리 받아 둔 다른 하늘 사진을 내놓는다(지금 것만 남긴다).
     this.env.releaseSkies();
@@ -1192,10 +1223,6 @@ export class Game {
 
   /** 메뉴 배경: 물리는 멈추고, 지금 메뉴 화면의 구도(menuStage.ts)로 출발 그리드의 차를 비춘다. */
   private menuFrame(dt: number): void {
-    // 트랙 미리보기: 가림막이 다 덮인 프레임에 바꾸고, 이 프레임부터 새 트랙을 (가림막 아래에서) 그린다.
-    const tp = this.trackPreview.update(dt);
-    if (tp.swap !== undefined) this.setTrack(tp.swap);
-    this.curtain.set(tp.opacity);
     const next = this.preview.update(dt);
     if (next) this.setConditions(next.time, next.weather);
     if (this.gridRefresh.update(dt) !== undefined) void this.refreshGrid();
@@ -1344,6 +1371,7 @@ export class Game {
     this.timer.update(time);
     const real = Math.min(this.timer.getDelta(), 0.1) * this.timeScale;
     this.updateReveal(real);
+    this.updateTrackPreview(real);
     if (this.mode === 'menu') {
       this.keyboard.endFrame();
       this.menuFrame(real);

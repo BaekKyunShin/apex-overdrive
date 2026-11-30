@@ -29,6 +29,8 @@ export class TrackPreview {
   /** 바꾼 뒤 걷기 전에 더 기다릴 매끄러운 프레임 수와, 그렇게 덮어 둔 시간(초). */
   private hold = 0;
   private held = 0;
+  /** 다 덮인 화면을 한 프레임 그렸다: 이제 바꿔도 멈춘 동안 덜 덮인 장면이 남지 않는다. */
+  private shown = false;
 
   constructor(delay: number) {
     this.delay = delay;
@@ -47,9 +49,23 @@ export class TrackPreview {
     }
     this.target = id;
     this.wait = this.delay;
+    this.shown = false;
   }
 
-  /** 기다리던 것을 버리고 가림막을 바로 걷는다(레이스 시작·메뉴 떠남). */
+  /** 가림막을 곧바로 다 덮고 다음 update에서 id로 바꾼다(고르자마자 출발: 이번 프레임에 덮인 화면이 그려진 뒤 짓는다). */
+  coverNow(id: string): void {
+    this.target = id;
+    this.wait = 0;
+    this.opacity = 1;
+    this.shown = false;
+  }
+
+  /** 기다리던 트랙만 버린다. 덮인 가림막은 평소처럼(매끄러운 프레임이 오면) 걷는다(메뉴를 떠날 때). */
+  drop(): void {
+    this.target = undefined;
+  }
+
+  /** 기다리던 것을 버리고 가림막을 바로 걷는다. */
   cancel(): void {
     this.target = undefined;
     this.opacity = 0;
@@ -67,6 +83,11 @@ export class TrackPreview {
     if (this.target !== undefined && this.wait > 0) this.wait -= dt;
     if (this.target !== undefined && this.wait <= 0) {
       this.opacity = Math.min(1, this.opacity + step / CURTAIN.cover);
+      // 다 덮인 첫 프레임은 그대로 그리게 하고(브라우저가 그 화면을 띄운다), 그다음 프레임에 바꾼다.
+      if (this.opacity >= 1 && !this.shown) {
+        this.shown = true;
+        return { opacity: 1 };
+      }
       if (this.opacity >= 1) {
         const swap = this.target;
         this.target = undefined;
