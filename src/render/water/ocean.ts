@@ -1,0 +1,366 @@
+import {
+  Color,
+  DataTexture,
+  Float32BufferAttribute,
+  Mesh,
+  MeshStandardMaterial,
+  RepeatWrapping,
+  TextureLoader,
+  Vector2,
+  type Texture,
+} from 'three';
+import type { Conditions } from '../../data/conditions';
+import { patchMaterial } from '../core/materialPatch';
+import type { QualityLevel } from '../core/quality';
+import { SKY_REFLECTION } from '../env/skyReflection';
+import { WET_GLSL, WET_UNIFORMS } from '../weather/wetSurface';
+import { oceanGrid } from './oceanGrid';
+import { ROUGHNESS_VARIANCE_GLSL, SHORE_FOAM_GLSL, oceanLodGlsl, oceanQuality } from './oceanShading';
+import { seaState } from './seaState';
+import { SHORE_GLSL, shoreField, shoreUniforms } from './shoreField';
+import { WIND_DIR, glf, waveTerms, wavesGlsl } from './waves';
+
+/**
+ * 일렁이는 실사 바다: 카메라를 따라다니는 동심 고리 격자(oceanGrid)를 거스트너 파(waves)로 정점 변위하고,
+ * 조각마다 같은 파의 해석 법선 + 잔물결 법선 텍스처 두 장으로 수면을 만든다.
+ *
+ * - 정점: 해안 거리(shoreField)로 안벽 앞 파를 낮추고(seaShoreFade), 육지 안쪽 30m를 넘으면 땅 밑으로 내린다
+ *   (지형이 없는 먼 북쪽에 물이 보이지 않게). 격자 간격으로 그리지 못하는 짧은 파는 뺀다(seaDisplaceLod).
+ * - 조각: 화면 한 픽셀이 덮는 넓이(fwidth)로 짧은 파를 빼고, 뺀 파·밉맵으로 평균된 잔물결의 기울기 분산만큼
+ *   거칠기를 올린다(먼바다: 반짝이 점 대신 넓고 부드러운 해 반사·하늘 반사).
+ * - 반사: 하늘만 구운 반사맵(SKY_REFLECTION) + 물의 F0 0.02(프레넬). 비스듬한 먼바다는 하늘을, 내려다보는 물은 물 몸체 색을.
+ * - 물 몸체: 깊은 남색 ↔ 연안·물마루 청록, 해 쪽 물마루 하위 산란, 안벽 앞 물거품 띠(파가 밀려오면 넓어지고 빠지면 좁아짐)
+ *   + 먼 물거품 줄기 + 높은 물마루 흰 거품, 비 오는 날 빗방울 파문.
+ * 품질 차이(파 수·격자·텍스처 장 수)는 만들 때 #define·상수로 고정(실행 중 재컴파일 없음). 날씨는 유니폼 세기만 바꾼다.
+ */
+
+export interface OceanOptions {
+  /** 해안선(x 오름차순, 각 x의 해안선 z — 바다는 z가 작은 쪽). */
+  seaEdge: readonly (readonly [number, number])[];
+  /** 잔잔한 수면 높이(m). */
+  level: number;
+  quality: QualityLevel;
+}
+
+export interface Ocean {
+  mesh: Mesh;
+  applyConditions(c: Conditions): void;
+  dispose(): void;
+}
+
+/** 잔물결 법선 텍스처 층: 타일 크기(m), 바람에서 돌린 각(rad), 흐름 속도(m/s, 바람 방향에서 drift 각만큼 돌린 쪽), 세기. */
+interface NormalLayer {
+  tile: number;
+  rot: number;
+  speed: number;
+  drift: number;
+  weight: number;
+}
+
+/**
+ * 두 장은 축척(9m·23m)·방향·흐름을 달리해 겹친다 — 합이 반복되지 않고, 서로 다른 속도로 흘러 물결이 계속 바뀐다.
+ * 세기: 두 장 합친 기울기 RMS ≈ 0.32·√(0.36² + 0.3²) ≈ 0.15(맑은 날) + 거스트너 파 0.07 — 콕스-멍크 풍속 5m/s 바다의
+ * 기울기 분산(0.029)과 비슷하다. 텍스처를 더 세게 하면 파 모양(마루·골 명암)이 잔물결에 묻혀 모래판처럼 보인다.
+ */
+const NORMAL_LAYERS: readonly NormalLayer[] = [
+  { tile: 9, rot: 0.25, speed: 0.55, drift: 0.2, weight: 0.36 },
+  { tile: 23, rot: -0.4, speed: 0.95, drift: -0.3, weight: 0.3 },
+];
+
+const ASSET = (name: string) => `${import.meta.env.BASE_URL}assets/water/${name}`;
+
+/** 받는 동안 쓰는 1×1 텍스처(평평한 법선 / 거품 없음). */
+function placeholder(r: number, g: number, b: number): DataTexture {
+  const t = new DataTexture(new Uint8Array([r, g, b, 255]), 1, 1);
+  t.wrapS = RepeatWrapping;
+  t.wrapT = RepeatWrapping;
+  t.needsUpdate = true;
+  return t;
+}
+
+function loadInto(url: string, slot: { value: Texture }, onLoad: (t: Texture) => void): void {
+  new TextureLoader().load(url, (t) => {
+    t.wrapS = RepeatWrapping;
+    t.wrapT = RepeatWrapping;
+    t.anisotropy = 4;
+    onLoad(t);
+    slot.value = t;
+  });
+}
+
+/** 층 하나의 GLSL 상수(uv 축 = 바람에서 rot만큼 돌린 방향, 흐름 = 그 축 좌표로 m/s를 타일 단위로). */
+function layerGlsl(i: number, l: NormalLayer): string {
+  const a = WIND_DIR + l.rot;
+  const da = WIND_DIR + l.drift;
+  const ax = Math.cos(a);
+  const az = Math.sin(a);
+  // 흐름 속도를 uv 축으로 나눠 타일 단위로.
+  const vx = Math.cos(da) * l.speed;
+  const vz = Math.sin(da) * l.speed;
+  const du = (vx * ax + vz * az) / l.tile;
+  const dv = (vx * -az + vz * ax) / l.tile;
+  return `const vec2 SEA_L${i}_T = vec2(${glf(ax)}, ${glf(az)});
+const vec2 SEA_L${i}_B = vec2(${glf(-az)}, ${glf(ax)});
+const float SEA_L${i}_S = ${glf(1 / l.tile)};
+const vec2 SEA_L${i}_V = vec2(${glf(du)}, ${glf(dv)});
+const float SEA_L${i}_W = ${glf(l.weight)};
+`;
+}
+
+export function buildOcean(opts: OceanOptions): Ocean {
+  const q = oceanQuality(opts.quality);
+  const grid = oceanGrid(q.grid);
+  const geometry = grid.geometry;
+  const count = geometry.getAttribute('position').count;
+  const normals = new Float32Array(count * 3);
+  for (let i = 0; i < count; i++) normals[i * 3 + 1] = 1;
+  geometry.setAttribute('normal', new Float32BufferAttribute(normals, 3));
+
+  const field = shoreField(opts.seaEdge);
+  const shore = shoreUniforms(field);
+  const ampSum = waveTerms(q.waves).reduce((s, w) => s + w.a, 0);
+  const wind = new Vector2(Math.cos(WIND_DIR), Math.sin(WIND_DIR));
+
+  const normalSlot = { value: placeholder(128, 128, 255) as Texture };
+  const foamSlot = { value: placeholder(0, 0, 0) as Texture };
+  const loaded: Texture[] = [];
+  loadInto(ASSET('ocean_normal.png'), normalSlot, (t) => loaded.push(t));
+  loadInto(ASSET('ocean_foam.png'), foamSlot, (t) => loaded.push(t));
+
+  const uniforms = {
+    ...shore,
+    ...WET_UNIFORMS,
+    uSeaAmp: { value: 1 },
+    uSeaChop: { value: 1 },
+    uSeaDeep: { value: new Color() },
+    uSeaShallow: { value: new Color() },
+    uSeaSss: { value: 0.5 },
+    uSeaFoam: { value: 0.35 },
+    uSeaRain: { value: 0 },
+    uSeaWind: { value: wind },
+    /** 해 정반사 상한(장면 밝기): 빛 번짐이 과하지 않게. */
+    uSeaSpecMax: { value: 25 },
+    uSeaNormalTex: normalSlot,
+    uSeaFoamTex: foamSlot,
+  };
+
+  const material = new MeshStandardMaterial({ color: 0x0a2a46, roughness: 0.04, metalness: 0 });
+  material.defines = { SEA_NORMAL_LAYERS: q.normalLayers, ...(q.foamStreaks ? { SEA_FOAM_STREAKS: '' } : {}) };
+  const waves = wavesGlsl(q.waves);
+  patchMaterial(material, {
+    key: `apex-ocean-${opts.quality}`,
+    uniforms,
+    vertexHeader: /* glsl */ `
+${SHORE_GLSL}
+${waves}
+${grid.glsl}
+uniform float uSeaAmp;
+varying vec3 vSeaP;
+varying vec3 vSeaW;
+varying float vSeaAmpL;
+`,
+    vertexAfter: [
+      [
+        '#include <beginnormal_vertex>',
+        /* glsl */ `
+vec3 seaP0 = (modelMatrix * vec4(position, 1.0)).xyz;
+float seaShore = seaShoreDistance(seaP0.xz);
+float seaAmpL = uSeaAmp * seaShoreFade(seaShore);
+vec3 seaN;
+vec3 seaD = seaDisplaceLod(seaP0.xz, uTime, seaAmpL, seaGridSpacing(length(position.xz)), seaN);
+objectNormal = seaN;
+vSeaP = vec3(seaP0.x, seaD.y, seaP0.z);
+vSeaAmpL = seaAmpL;
+`,
+      ],
+      [
+        '#include <begin_vertex>',
+        /* glsl */ `
+transformed += seaD;
+// 육지 안쪽 30m를 넘으면 땅 밑으로(지형이 없는 먼 북쪽에 물이 보이지 않게 — 지형이 가린다).
+transformed.y -= 80.0 * smoothstep(-30.0, -45.0, seaShore);
+vSeaW = (modelMatrix * vec4(transformed, 1.0)).xyz;
+`,
+      ],
+    ],
+    fragmentHeader: /* glsl */ `
+${SHORE_GLSL}
+${waves}
+${oceanLodGlsl(q.waves)}
+${ROUGHNESS_VARIANCE_GLSL}
+${SHORE_FOAM_GLSL}
+${WET_GLSL}
+${NORMAL_LAYERS.slice(0, q.normalLayers)
+  .map((l, i) => layerGlsl(i, l))
+  .join('')}
+uniform float uSeaAmp;
+uniform float uSeaChop;
+uniform vec3 uSeaDeep;
+uniform vec3 uSeaShallow;
+uniform float uSeaSss;
+uniform float uSeaFoam;
+uniform float uSeaRain;
+uniform vec2 uSeaWind;
+uniform float uSeaSpecMax;
+uniform float uRain;
+uniform sampler2D uSeaNormalTex;
+uniform sampler2D uSeaFoamTex;
+varying vec3 vSeaP;
+varying vec3 vSeaW;
+varying float vSeaAmpL;
+const float SEA_AMP_SUM = ${glf(ampSum)};
+/**
+ * 잔물결 법선 텍스처 한 장 → 세계 기울기(∂h/∂x, ∂h/∂z). lost = 밉맵 평균으로 짧아진 법선이 잃은 기울기 분산(Toksvig).
+ * 텍스처 법선 (nx, ny, nz) ∝ (−∂h/∂u, −∂h/∂v, 1), u축 = T, v축 = B(세계 xz).
+ */
+vec2 seaLayerGrad(vec2 p, vec2 T, vec2 B, float s, vec2 v, float w, out float lost) {
+  vec2 uv = vec2(dot(p, T), dot(p, B)) * s + v * uTime;
+  vec3 n = texture2D(uSeaNormalTex, uv).xyz * 2.0 - 1.0;
+  float len = length(n);
+  lost = max(0.0, 2.0 * (1.0 - len) - 0.012) * w * w;
+  vec2 g = -(T * n.x + B * n.y) / max(n.z, 0.25);
+  return g * w;
+}
+`,
+    fragmentAfter: [
+      [
+        '#include <color_fragment>',
+        /* glsl */ `
+vec2 sp = vSeaP.xz;
+float sShore = seaShoreDistance(sp);
+// 해안선 안쪽(육지 밑) 물은 그리지 않는다: 안벽 뒤 지형이 수면보다 낮게 파인 곳에서 물이 비치지 않게.
+if (sShore < -0.05) discard;
+float sSurge = clamp(0.5 + 0.5 * vSeaP.y / max(vSeaAmpL * SEA_AMP_SUM, 1e-4), 0.0, 1.0);
+vec3 sUpV = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+float sCosV = clamp(dot(normalize(vViewPosition), sUpV), 0.0, 1.0);
+// 물 몸체: 깊은 남색 ↔ 연안(안벽 앞 부유물)·물마루(얇아 빛이 비침)·비스듬한 시선(물마루를 스쳐 봄) 청록.
+float sNear = 1.0 - smoothstep(1.0, 22.0, sShore);
+float sCrest = smoothstep(0.5, 0.95, sSurge);
+diffuseColor.rgb = mix(uSeaDeep, uSeaShallow, clamp(0.45 * sNear + 0.35 * sCrest + 0.1 * (1.0 - sCosV), 0.0, 1.0));
+// 바람 결(수백 m 크기로 바람이 센 곳·약한 곳): 잔물결 세기가 달라 먼바다에 밝고 어두운 얼룩이 생긴다.
+vec2 sGustP = sp / 170.0 + uSeaWind * (uTime * 0.012);
+float sGust = 0.62 + 0.55 * (rNoise(sGustP) * 0.65 + rNoise(sGustP * 2.3 + 5.1) * 0.35);
+// 물거품: 안벽 앞 띠 + 높은 물마루 + 먼 줄기. 텍스처는 그물 모양(밝은 줄기·어두운 칸)이고 밝을수록 먼저 나타난다.
+// 멀어질수록 문턱만 올리면 밝은 마디만 남아 종이 조각처럼 흩어지므로, 문턱은 조금만 올리고 세기(덮임)로 옅게 한다.
+vec2 sWindP = vec2(-uSeaWind.y, uSeaWind.x);
+vec2 sFuv = vec2(dot(sp, uSeaWind), dot(sp, sWindP)) / 7.0 + vec2(0.0, uTime * 0.012);
+float sFoamT = texture2D(uSeaFoamTex, sFuv).r;
+float sBand = seaShoreFoamBand(sShore, sSurge, uSeaFoam);
+// 1~3m 크기 얼룩: 거품이 고르게 깔리지 않고 뭉친 곳·성긴 곳이 생긴다.
+float sPatch = rNoise(sp * 0.35 + 1.7) * 0.6 + rNoise(sp * 1.1 + 4.2) * 0.4;
+float sLo = mix(0.5, -0.05, sBand) - 0.3 * (sPatch - 0.5);
+float sFoam = smoothstep(sLo, sLo + 0.35, sFoamT) * smoothstep(0.0, 0.4, sBand) * (0.5 + 0.5 * sPatch);
+// 높은 물마루 흰 거품(바람이 셀 때만: 맑은 날 거품 양 0.35면 거의 없음).
+float sCapT = texture2D(uSeaFoamTex, vec2(dot(sp, uSeaWind), dot(sp, sWindP)) / 12.0 + vec2(uTime * 0.01, 0.37)).r;
+float sCap = min(1.0, smoothstep(0.82, 1.0, sSurge) * max(0.0, uSeaFoam - 0.3) * 1.3 * sGust);
+sFoam = max(sFoam, smoothstep(0.2, 0.55, sCapT) * sCap * (0.4 + 0.6 * sPatch));
+#ifdef SEA_FOAM_STREAKS
+// 먼 거품 줄기: 안벽에서 밀려난 거품이 바람 방향으로 길게 늘어선 옅은 줄(안벽 가까이 진하게).
+vec2 sSuv = vec2(dot(sp, uSeaWind) / 60.0, dot(sp, sWindP) / 14.0) + vec2(uTime * 0.004, 0.0);
+float sStreakT = texture2D(uSeaFoamTex, sSuv).r;
+// 가까우면(30m 안) 줄기 무늬가 굵은 붓자국처럼 보여 멀리서만 보인다. 바람이 셀수록(거품 양²) 진하다.
+float sStreakI = uSeaFoam * uSeaFoam * (0.35 + 0.8 * (1.0 - smoothstep(4.0, 60.0, sShore))) * smoothstep(15.0, 40.0, length(vViewPosition));
+sFoam = max(sFoam, smoothstep(0.5, 0.8, sStreakT) * sStreakI * (0.3 + 0.7 * sPatch));
+#endif
+// 두꺼운 거품은 희고, 얇은 그물은 물빛이 비쳐 회색에 가깝다.
+vec3 sFoamCol = vec3(0.86, 0.89, 0.9) * mix(0.62, 1.0, smoothstep(0.25, 0.85, sFoamT));
+diffuseColor.rgb = mix(diffuseColor.rgb, sFoamCol, sFoam);
+`,
+      ],
+      [
+        '#include <normal_fragment_maps>',
+        /* glsl */ `
+// 화면 한 픽셀이 덮는 수면 넓이(m)로 짧은 파를 빼고, 뺀 만큼은 거칠기로.
+float sFp = max(length(dFdx(sp)), length(dFdy(sp)));
+vec3 sWaveN;
+seaDisplaceLod(sp, uTime, vSeaAmpL, sFp, sWaveN);
+float sVar = seaLostVar(vSeaAmpL, sFp);
+vec2 sGrad = -sWaveN.xz / max(sWaveN.y, 0.2);
+float sLost;
+sGrad += seaLayerGrad(sp, SEA_L0_T, SEA_L0_B, SEA_L0_S, SEA_L0_V, SEA_L0_W * uSeaChop * sGust, sLost);
+sVar += sLost;
+#if SEA_NORMAL_LAYERS > 1
+sGrad += seaLayerGrad(sp, SEA_L1_T, SEA_L1_B, SEA_L1_S, SEA_L1_V, SEA_L1_W * uSeaChop * sGust, sLost);
+sVar += sLost;
+#endif
+// 빗방울 파문(가까운 물만 — 멀면 점 무늬로 깨진다). 먼 물은 거칠기로.
+float sNearCam = 1.0 - smoothstep(10.0, 35.0, length(vViewPosition));
+if (uRain * uSeaRain * sNearCam > 0.01) sGrad += rippleGrad(sp, uTime) * (uRain * uSeaRain * sNearCam * 1.4);
+sVar += 0.012 * uRain * uSeaRain;
+// 거품은 수면을 덮어 매끈한 반사를 지운다.
+sGrad *= 1.0 - 0.75 * sFoam;
+vec3 sN = normalize(vec3(-sGrad.x, 1.0, -sGrad.y));
+normal = normalize((viewMatrix * vec4(sN, 0.0)).xyz);
+roughnessFactor = mix(seaRoughnessWithVariance(roughnessFactor, sVar), 0.7, sFoam);
+`,
+      ],
+      [
+        '#include <lights_physical_fragment>',
+        // 물의 굴절률 1.33 → F0 0.02(표준 재질은 0.04).
+        'material.specularColor = vec3(0.02);\nmaterial.specularColorBlended = vec3(0.02);',
+      ],
+      [
+        '#include <lights_fragment_end>',
+        /* glsl */ `
+// 해 정반사 상한(빛 번짐이 과하지 않게).
+reflectedLight.directSpecular = min(reflectedLight.directSpecular, vec3(uSeaSpecMax));
+#if NUM_DIR_LIGHTS > 0
+{
+  // 하위 산란: 시선이 해 쪽이면(해를 등진 물마루) 물마루를 통과한 빛이 밝은 청록으로 비친다.
+  vec3 sL = directionalLights[0].direction;
+  vec3 sLw = (vec4(sL, 0.0) * viewMatrix).xyz;
+  vec3 sVw = (vec4(geometryViewDir, 0.0) * viewMatrix).xyz;
+  vec2 sLh = normalize(sLw.xz + 1e-5);
+  vec2 sVh = normalize(-sVw.xz + 1e-5);
+  float sBack = pow(clamp(dot(sLh, sVh), 0.0, 1.0), 3.0);
+  float sGlance = 1.0 - sCosV;
+  float sLow = 1.0 - 0.6 * clamp(sLw.y, 0.0, 1.0);
+  reflectedLight.indirectDiffuse += uSeaShallow * directionalLights[0].color * (uSeaSss * 0.35 * sBack * sGlance * sLow * (0.25 + sCrest)) * (1.0 - sFoam);
+}
+#endif
+`,
+      ],
+    ],
+  });
+
+  const mesh = new Mesh(geometry, material);
+  mesh.name = 'ocean';
+  mesh.frustumCulled = false;
+  mesh.receiveShadow = true;
+  mesh.castShadow = false;
+  // 다른 불투명 물체 뒤에 그려 가려진 수면 픽셀을 깊이 시험으로 건너뛴다(수면 셰이더가 무겁다).
+  mesh.renderOrder = 1;
+  mesh.position.y = opts.level;
+  const snap = grid.snap;
+  mesh.onBeforeRender = (_r, _s, camera) => {
+    const e = camera.matrixWorld.elements;
+    mesh.position.set(Math.round(e[12]! / snap) * snap, opts.level, Math.round(e[14]! / snap) * snap);
+    mesh.updateMatrixWorld();
+    const env = SKY_REFLECTION.texture;
+    if (env && material.envMap !== env) material.envMap = env;
+    material.envMapIntensity = SKY_REFLECTION.intensity;
+  };
+
+  return {
+    mesh,
+    applyConditions(c: Conditions) {
+      const s = seaState(c);
+      uniforms.uSeaAmp.value = s.amp;
+      uniforms.uSeaChop.value = s.chop;
+      uniforms.uSeaDeep.value.setRGB(s.deep[0], s.deep[1], s.deep[2]);
+      uniforms.uSeaShallow.value.setRGB(s.shallow[0], s.shallow[1], s.shallow[2]);
+      uniforms.uSeaSss.value = s.sss;
+      uniforms.uSeaFoam.value = s.foam;
+      uniforms.uSeaRain.value = s.rainRipples;
+      material.roughness = s.roughness;
+    },
+    dispose() {
+      geometry.dispose();
+      material.dispose();
+      shore.uShoreTex.value.dispose();
+      for (const t of loaded) t.dispose();
+      normalSlot.value.dispose();
+      foamSlot.value.dispose();
+    },
+  };
+}

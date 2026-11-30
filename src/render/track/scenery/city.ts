@@ -21,7 +21,8 @@ import { CITY_OVERPASS } from '../../../data/tracks/city';
 import type { TrackDef } from '../../../data/tracks/types';
 import type { Track } from '../../../sim/track/track';
 import type { QualitySettings } from '../../core/quality';
-import { buildTerrainGeometry, buildWater, createPavementMaterial } from '../terrain';
+import { buildOcean } from '../../water/ocean';
+import { buildTerrainGeometry, createPavementMaterial } from '../terrain';
 import { buildCityBuildings } from './cityBuildings';
 import { planCity, type CityPlan, type LampSpot } from './cityPlan';
 import { buildVenue } from './venue';
@@ -44,6 +45,8 @@ const q = new Quaternion();
 const v = new Vector3();
 const sc = new Vector3();
 const UP = new Vector3(0, 1, 0);
+/** 잔잔한 바다 수면 높이(m). */
+const SEA_LEVEL = -1.2;
 
 function placed(geo: BufferGeometry, x: number, y: number, z: number, yaw: number): BufferGeometry {
   q.setFromAxisAngle(UP, yaw);
@@ -99,12 +102,9 @@ export function buildCityScenery(track: Track, def: TrackDef, quality: QualitySe
   materials.push(pavement);
   add(new Mesh(buildTerrainGeometry(minX - 1100, minZ - 1100, maxX + 1100, maxZ + 1100, 12, heightAt), pavement), false, true);
 
-  // 바다 + 안벽
-  let seaMaxZ = -Infinity;
-  for (const [, z] of plan.seaEdge) seaMaxZ = Math.max(seaMaxZ, z);
-  const water = buildWater(minX - 4000, minZ - 6000, maxX + 4000, seaMaxZ + 40, -1.2);
-  materials.push(water.material as Material);
-  add(water, false, true);
+  // 바다(카메라를 따라다니는 일렁이는 수면) + 안벽
+  const ocean = buildOcean({ seaEdge: plan.seaEdge, level: SEA_LEVEL, quality: quality.level });
+  group.add(ocean.mesh);
   {
     const pos: number[] = [];
     const idx: number[] = [];
@@ -192,12 +192,14 @@ export function buildCityScenery(track: Track, def: TrackDef, quality: QualitySe
     plan,
     applyConditions(c: Conditions) {
       streetProps.applyConditions(c);
+      ocean.applyConditions(c);
       lampHead.emissiveIntensity = c.streetLights * 9;
       bakeWin.emissiveIntensity = c.windowLights * 0.16;
       bakeWin.color.set(c.time === 'night' ? 0x15181d : 0x4a5160);
     },
     dispose() {
       streetProps.dispose();
+      ocean.dispose();
       for (const g of geometries) g.dispose();
       for (const m of materials) m.dispose();
       venue.dispose();

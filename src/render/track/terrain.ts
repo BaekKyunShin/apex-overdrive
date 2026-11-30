@@ -1,4 +1,4 @@
-import { BufferGeometry, Float32BufferAttribute, Mesh, MeshStandardMaterial, PlaneGeometry, Uint32BufferAttribute } from 'three';
+import { BufferGeometry, Float32BufferAttribute, MeshStandardMaterial, Uint32BufferAttribute } from 'three';
 import { patchMaterial } from '../core/materialPatch';
 
 /** 높이 함수로 만든 격자 지면(도로 주변은 도로 높이에 맞춘다). */
@@ -71,39 +71,4 @@ diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.89, 0.93), uSnow * (0.75 +
       ['#include <roughnessmap_fragment>', 'roughnessFactor = mix(roughnessFactor, 0.28, uWetness * (0.6 + 0.4 * stain));'],
     ],
   });
-}
-
-/** 바다: 겹친 물결 법선 + 하늘 반사(반사맵). */
-export function buildWater(x0: number, z0: number, x1: number, z1: number, level: number): Mesh {
-  const g = new PlaneGeometry(x1 - x0, z1 - z0, 1, 1);
-  g.rotateX(-Math.PI / 2);
-  g.translate((x0 + x1) / 2, level, (z0 + z1) / 2);
-  const m = new MeshStandardMaterial({ color: 0x0b2630, roughness: 0.05, metalness: 0.15 });
-  patchMaterial(m, {
-    key: 'apex-water',
-    vertexHeader: 'varying vec3 vWaterW;',
-    vertexAfter: [['#include <begin_vertex>', 'vWaterW = (modelMatrix * vec4(position, 1.0)).xyz;']],
-    fragmentHeader: 'varying vec3 vWaterW;',
-    fragmentAfter: [
-      [
-        '#include <normal_fragment_maps>',
-        /* glsl */ `
-{
-  vec2 p = vWaterW.xz;
-  float t = uTime;
-  vec2 g = vec2(0.0);
-  g += vec2(cos(p.x * 0.11 + t * 0.9), cos(p.y * 0.13 - t * 0.7)) * 0.08;
-  g += vec2(cos((p.x + p.y) * 0.37 + t * 1.7), cos((p.x - p.y) * 0.31 - t * 1.3)) * 0.05;
-  g += vec2(cos(p.x * 1.3 - p.y * 0.4 + t * 2.9), cos(p.y * 1.1 + p.x * 0.5 + t * 2.3)) * 0.025;
-  vec3 nW = normalize(vec3(-g.x, 1.0, -g.y));
-  normal = normalize((viewMatrix * vec4(nW, 0.0)).xyz);
-}
-`,
-      ],
-    ],
-  });
-  const mesh = new Mesh(g, m);
-  mesh.receiveShadow = true;
-  mesh.name = 'water';
-  return mesh;
 }
