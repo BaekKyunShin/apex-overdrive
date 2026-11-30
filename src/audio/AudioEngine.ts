@@ -57,7 +57,7 @@ function noiseBuffer(ctx: BaseAudioContext, seconds: number): AudioBuffer {
 export class AudioEngine {
   readonly ctx: BaseAudioContext;
   readonly master: GainNode;
-  /** 맨 끝의 소리 크기(설정). 0 = 무음, 1 = 다듬은 소리 그대로. */
+  /** 맨 끝의 소리 크기(설정 × OUTPUT_TRIM). 0 = 무음. */
   readonly output: GainNode;
   readonly engineBus: GainNode;
   readonly sfxBus: GainNode;

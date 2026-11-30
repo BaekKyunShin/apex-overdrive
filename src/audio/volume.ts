@@ -1,8 +1,14 @@
 /**
  * 설정의 소리 크기(0~1) → 실제 배수. 순수 계산(Web Audio를 모른다).
- * 기준(보통 = 저장 기본값 0.8)이 지금까지 다듬어 온 소리 크기 그대로고, 0은 무음이다.
+ * 기준(보통 = 저장 기본값 0.8)이 다듬어 둔 섞음 그대로고(맨 끝에서 OUTPUT_TRIM만큼 줄일 뿐), 0은 무음이다.
  */
 export const REFERENCE_VOLUME = 0.8;
+
+/**
+ * 맨 끝(클리퍼 뒤)에서 모든 단계를 한 번 더 줄이는 배수(−6dB).
+ * 시스템 소리를 가장 작게 해도 크다는 의견(2026-11-30)에 따라 — 섞음 비율·단계 간 차이는 그대로 둔다.
+ */
+export const OUTPUT_TRIM = 0.5;
 
 /** 출력 배수: 귀에 고르게 들리도록 제곱 곡선(작게 0.4 ≈ −12dB, 크게 1 ≈ +4dB). */
 export function volumeGain(volume: number): number {
@@ -15,7 +21,7 @@ export function volumeGain(volume: number): number {
 export interface VolumeStages {
   /** 컴프레서·클리퍼 앞(마스터)에 곱하는 배수. 1 이상. */
   drive: number;
-  /** 맨 끝(클리퍼 뒤)에 곱하는 배수. 0~1. */
+  /** 맨 끝(클리퍼 뒤)에 곱하는 배수. 0~OUTPUT_TRIM. */
   output: number;
 }
 
@@ -25,5 +31,5 @@ export interface VolumeStages {
  */
 export function volumeStages(volume: number): VolumeStages {
   const g = volumeGain(volume);
-  return { drive: Math.max(1, g), output: Math.min(1, g) };
+  return { drive: Math.max(1, g), output: Math.min(1, g) * OUTPUT_TRIM };
 }
