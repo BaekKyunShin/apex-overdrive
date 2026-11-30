@@ -20,10 +20,16 @@ export const GLOBAL_UNIFORMS = {
 
 const FOG_FRAGMENT = /* glsl */ `
 #ifdef USE_FOG
-  #ifdef FOG_EXP2
-    float fogFactor = 1.0 - exp( - fogDensity * fogDensity * vFogDepth * vFogDepth );
+  // APEX_FOG_SCALE: 안개 거리 배수(먼 스카이라인처럼 형체가 남아야 하는 먼 물체만 1보다 작게).
+  #ifdef APEX_FOG_SCALE
+    float apexFogDepth = vFogDepth * APEX_FOG_SCALE;
   #else
-    float fogFactor = smoothstep( fogNear, fogFar, vFogDepth );
+    float apexFogDepth = vFogDepth;
+  #endif
+  #ifdef FOG_EXP2
+    float fogFactor = 1.0 - exp( - fogDensity * fogDensity * apexFogDepth * apexFogDepth );
+  #else
+    float fogFactor = smoothstep( fogNear, fogFar, apexFogDepth );
   #endif
   #ifdef APEX_FOG_SUN
     float apexSun = pow( max( dot( normalize( - vViewPosition ), uFogSunDirView ), 0.0 ), 6.0 );

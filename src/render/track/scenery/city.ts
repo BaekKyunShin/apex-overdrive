@@ -130,6 +130,7 @@ export function buildCityScenery(track: Track, def: TrackDef, quality: QualitySe
   // 건물(가까운 것 + 먼 스카이라인) + 옥상 설비·상가 차양
   const buildings = buildCityBuildings(plan, track);
   for (const b of buildings.meshes) add(b.mesh, b.cast, b.receive);
+  group.add(buildings.aviation);
 
   // 가로등: 기둥+팔(금속) / 머리(발광)
   const metal = new MeshStandardMaterial({ color: 0x4a4f57, roughness: 0.45, metalness: 0.7 });
