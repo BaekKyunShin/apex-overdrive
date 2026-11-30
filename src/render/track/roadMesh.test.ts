@@ -155,8 +155,9 @@ describe('해안 도로: 바다 쪽 낮은 방호벽 + 유리 난간', () => {
       expect(Math.abs(Math.abs(q.lateral) - (wallDist + 0.175))).toBeLessThan(0.3);
       expect(Math.sign(q.lateral)).toBe(seaSide);
     }
-    const ys = Array.from({ length: g.count }, (_, v) => g.getY(v));
-    expect(Math.max(...ys) - Math.min(...ys)).toBeGreaterThan(0.9);
+    // 유리 판 한 장의 높이 ≈ 1m(연석 위).
+    expect(g.getY(3) - g.getY(0)).toBeGreaterThan(0.9);
+    expect(g.getY(3) - g.getY(0)).toBeLessThan(1.05);
     expect(rail.frame.getAttribute('position').count).toBeGreaterThan(0);
     expect(finite(rail.glass) && finite(rail.frame)).toBe(true);
   });

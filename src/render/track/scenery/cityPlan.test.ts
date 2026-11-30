@@ -306,6 +306,16 @@ describe('planCity — 해안 코스(바다와의 거리로 구역 판정)', () 
     }
   });
 
+  it('런오프: 바다 쪽 방호벽 구간 밖은 8m 이상, 그 구간만 5m 이상(줄인 런오프가 구간 밖으로 새지 않는다)', () => {
+    for (let i = 0; i < ct.count; i++) {
+      for (const side of [1, -1] as const) {
+        const runoff = (side > 0 ? ct.wallLeft[i]! : ct.wallRight[i]!) - ct.halfWidth[i]!;
+        const blend = (side > 0 ? cp.seaside.left : cp.seaside.right)[i]!;
+        expect(runoff, `s ${Math.round(i * ct.spacing)} side ${side}`).toBeGreaterThanOrEqual(blend > 0 ? 5 : 8);
+      }
+    }
+  });
+
   it('관중석과 피트 건물은 바다에 걸리지 않는다', () => {
     const st = cp.grandstands[0]!;
     for (let i = st.index0; i !== st.index1; i = (i + 5) % ct.count) {

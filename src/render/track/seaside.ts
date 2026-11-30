@@ -6,8 +6,11 @@ import type { Track } from '../../sim/track/track';
  */
 export const SEASIDE = { probe: 40, close: 20, ramp: 25 } as const;
 
-/** 낮은 방호벽 높이(m, 광고판 없는 콘크리트). 그 위는 유리 난간. */
-export const SEASIDE_KERB = 0.7;
+/**
+ * 바다 쪽 방호벽 높이(m): 광고판 없는 연석 높이 콘크리트. 그 위는 약 1m 유리 판이라 투명하고, 수평선 아래 보이는 범위는
+ * 이 윗선이 정한다(추적 카메라 눈 1.7m, 벽까지 13m면 약 6°).
+ */
+export const SEASIDE_KERB = 0.35;
 
 /** 트랙 샘플마다 쪽별 "낮은 방호벽 정도"(0 = 원래 벽·펜스, 1 = 낮은 벽 + 유리 난간). */
 export interface SeasideProfile {

@@ -35,12 +35,20 @@ describe('Crescent Bay Circuit 레이아웃', () => {
     expect(minDot).toBeGreaterThan(Math.cos((60 * Math.PI) / 180));
   });
 
-  it('도로 폭 16m, 런오프 8m 이상', () => {
+  it('도로 폭 16m, 런오프 8m 이상(바다 쪽 해안 구간 s ≥ 2100의 오른쪽만 5m 이상)', () => {
+    let seaMin = Infinity;
     for (let i = 0; i < track.count; i += 5) {
       expect(track.halfWidth[i]! * 2).toBeGreaterThanOrEqual(15.9);
       expect(track.wallLeft[i]! - track.halfWidth[i]!).toBeGreaterThanOrEqual(8);
-      expect(track.wallRight[i]! - track.halfWidth[i]!).toBeGreaterThanOrEqual(8);
+      const right = track.wallRight[i]! - track.halfWidth[i]!;
+      if (i * track.spacing < 2100) expect(right).toBeGreaterThanOrEqual(8);
+      else {
+        expect(right).toBeGreaterThanOrEqual(5);
+        seaMin = Math.min(seaMin, right);
+      }
     }
+    // 해안 구간은 벽이 도로 가까이 온다(바다가 더 보이게).
+    expect(seaMin).toBeLessThan(5.6);
   });
 
   it('서로 다른 구간의 도로·벽이 겹치지 않는다(입체 교차 없음)', () => {

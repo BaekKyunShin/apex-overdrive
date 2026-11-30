@@ -65,6 +65,11 @@ describe('seasideProfile — 바다 쪽 낮은 방호벽 구간', () => {
     expect(Math.max(...bit.right)).toBe(0);
   });
 
+  it('바다 쪽 방호벽은 연석 높이(0.35m): 그 위 유리 너머로 수평선 아래 약 6° 이상이 보인다(눈 1.7m, 벽까지 13m)', () => {
+    expect(SEASIDE_KERB).toBeCloseTo(0.35, 6);
+    expect((Math.atan((1.7 - SEASIDE_KERB) / 13) * 180) / Math.PI).toBeGreaterThan(5.8);
+  });
+
   it('벽 높이: 0이면 원래 높이, 1이면 낮은 방호벽', () => {
     expect(wallHeightAt(0.95, 0)).toBe(0.95);
     expect(wallHeightAt(0.95, 1)).toBe(SEASIDE_KERB);
