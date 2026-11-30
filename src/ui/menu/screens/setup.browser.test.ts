@@ -176,12 +176,18 @@ describe('레이스 설정 — 트랙 카드', () => {
 
   it('트랙 칸을 옮기면 previewTrack으로 배경에 알린다(고른 차례대로, 마지막이 지금 값)', () => {
     const { focus, calls } = mount([CITY_CIRCUIT, COAST]);
+    // 화면을 열면 배경을 보여 주는 트랙에 맞춘다(기록 화면에서 다른 트랙을 골라 들어온 경우).
+    expect(calls.tracks).toEqual(['city']);
     focus.move('down');
-    expect(calls.tracks).toEqual([]);
     focus.move('right');
     focus.move('left');
     focus.move('right');
-    expect(calls.tracks).toEqual(['coast', 'city', 'coast']);
+    expect(calls.tracks).toEqual(['city', 'coast', 'city', 'coast']);
+  });
+
+  it('저장된 트랙으로 열면 배경도 그 트랙으로 맞춘다', () => {
+    const { calls } = mount([CITY_CIRCUIT, COAST], (d) => (d.last.trackId = 'coast'));
+    expect(calls.tracks).toEqual(['coast']);
   });
 
   it('저장된 트랙이 고를 수 없는 것이면 첫 트랙을 보여 준다', () => {
