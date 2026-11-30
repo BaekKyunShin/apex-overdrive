@@ -1,5 +1,10 @@
 import {
   CanvasTexture,
+  CustomBlending,
+  OneFactor,
+  OneMinusSrcAlphaFactor,
+  SrcAlphaFactor,
+  ZeroFactor,
   Color,
   DataTexture,
   DoubleSide,
@@ -516,6 +521,13 @@ export function createGlassMaterial(): MeshStandardMaterial {
     envMapIntensity: 1.6,
     side: DoubleSide,
     depthWrite: false,
+    // 색만 섞고 장면 알파는 그대로 둔다: 뒤 수면·젖은 노면이 알파에 적은 반사 표시(ssrState)를 유리가 바꾸면
+    // 반사 패스가 그 픽셀을 노면으로 잘못 알거나 번짐 세기를 틀리게 읽는다.
+    blending: CustomBlending,
+    blendSrc: SrcAlphaFactor,
+    blendDst: OneMinusSrcAlphaFactor,
+    blendSrcAlpha: ZeroFactor,
+    blendDstAlpha: OneFactor,
   });
   return patchMaterial(m, {
     key: 'apex-glass',
