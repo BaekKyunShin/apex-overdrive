@@ -11,20 +11,20 @@ export interface OceanQuality {
   /** 정점 변위·조각 법선에 쓰는 거스트너 파. */
   waves: readonly Wave[];
   grid: OceanGridOptions;
-  /** 잔물결 법선 텍스처 장 수(1 또는 2). */
-  normalLayers: 1 | 2;
+  /** 잔물결 법선 텍스처 장 수(1~3). */
+  normalLayers: 1 | 2 | 3;
   /** 먼 물거품 줄기(두 번째 거품 표본). */
   foamStreaks: boolean;
 }
 
 /**
  * 낮음: 너울(60m)·바람 물결(17m)·잔물결(6m) 셋만 남겨 각 크기대를 하나씩 둔다. 격자는 정점 40% 수준.
- * 중간: 파 전부, 격자 70%, 텍스처 두 장. 높음: 전부.
+ * 중간: 파 전부, 격자 70%, 텍스처 두 장. 높음: 전부 + 가까운 잔 물살 텍스처 한 장 더.
  */
 const TABLE: Record<QualityLevel, OceanQuality> = {
   low: { waves: [SEA_WAVES[0]!, SEA_WAVES[2]!, SEA_WAVES[4]!], grid: { inner: 1.2, rings: 96, segments: 160, outer: 8000 }, normalLayers: 1, foamStreaks: false },
   medium: { waves: SEA_WAVES, grid: { inner: 1.0, rings: 120, segments: 208, outer: 8000 }, normalLayers: 2, foamStreaks: true },
-  high: { waves: SEA_WAVES, grid: { ...OCEAN_GRID_DEFAULTS }, normalLayers: 2, foamStreaks: true },
+  high: { waves: SEA_WAVES, grid: { ...OCEAN_GRID_DEFAULTS }, normalLayers: 3, foamStreaks: true },
 };
 
 export function oceanQuality(level: QualityLevel): OceanQuality {

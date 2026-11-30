@@ -4,8 +4,6 @@ import {
   CircleGeometry,
   Color,
   CylinderGeometry,
-  DoubleSide,
-  Float32BufferAttribute,
   Group,
   InstancedMesh,
   Matrix4,
@@ -22,6 +20,7 @@ import type { TrackDef } from '../../../data/tracks/types';
 import type { Track } from '../../../sim/track/track';
 import type { QualitySettings } from '../../core/quality';
 import { buildOcean } from '../../water/ocean';
+import { buildSeawall, planRocks } from '../../water/seawall';
 import { buildTerrainGeometry, createPavementMaterial } from '../terrain';
 import { buildCityBuildings } from './cityBuildings';
 import { planCity, type CityPlan, type LampSpot } from './cityPlan';
@@ -102,28 +101,31 @@ export function buildCityScenery(track: Track, def: TrackDef, quality: QualitySe
   materials.push(pavement);
   add(new Mesh(buildTerrainGeometry(minX - 1100, minZ - 1100, maxX + 1100, maxZ + 1100, 12, heightAt), pavement), false, true);
 
-  // 바다(카메라를 따라다니는 일렁이는 수면) + 안벽
-  const ocean = buildOcean({ seaEdge: plan.seaEdge, level: SEA_LEVEL, quality: quality.level });
-  group.add(ocean.mesh);
-  {
-    const pos: number[] = [];
-    const idx: number[] = [];
-    plan.seaEdge.forEach(([x, z], k) => {
-      const top = Math.max(0.2, plan.groundAt(x, z + 6) + 0.05);
-      pos.push(x, top, z, x, -4, z);
-      if (k > 0) {
-        const a = (k - 1) * 2;
-        idx.push(a, a + 1, a + 2, a + 2, a + 1, a + 3);
-      }
-    });
-    const g = new BufferGeometry();
-    g.setAttribute('position', new Float32BufferAttribute(pos, 3));
-    g.setIndex(idx);
-    g.computeVertexNormals();
-    const quay = new Mesh(g, new MeshStandardMaterial({ color: 0x7c7f84, roughness: 0.92, side: DoubleSide }));
-    materials.push(quay.material as Material);
-    add(quay, false, true);
+  // 바다(카메라를 따라다니는 일렁이는 수면) + 실사 안벽·방파석(관중석·피트 앞은 비운다)
+  const avoid: [number, number, number][] = [];
+  for (const st of plan.grandstands) {
+    for (let i = st.index0; i <= st.index1; i += 8) {
+      const k = ((i % track.count) + track.count) % track.count;
+      const off = st.side * (track.halfWidth[k]! + 12);
+      avoid.push([track.px[k]! + track.lx[k]! * off, track.pz[k]! + track.lz[k]! * off, 70]);
+    }
   }
+  if (plan.pit) avoid.push([plan.pit.x, plan.pit.z, 80]);
+  const rocks = planRocks(plan.seaEdge, SEA_LEVEL, {
+    seed,
+    coverage: quality.level === 'low' ? 0.15 : 0.3,
+    excluded: (x, z) => avoid.some(([ax, az, r]) => (x - ax) ** 2 + (z - az) ** 2 < r * r),
+  });
+  const ocean = buildOcean({ seaEdge: plan.seaEdge, level: SEA_LEVEL, quality: quality.level, rocks });
+  group.add(ocean.mesh);
+  const seawall = buildSeawall({
+    seaEdge: plan.seaEdge,
+    level: SEA_LEVEL,
+    topAt: (x, z) => Math.max(0.2, plan.groundAt(x, z + 6) + 0.05),
+    apronMaterial: pavement,
+    rocks,
+  });
+  group.add(seawall.group);
 
   // 건물(가까운 것 + 먼 스카이라인) + 옥상 설비·상가 차양
   const buildings = buildCityBuildings(plan, track);
@@ -193,6 +195,7 @@ export function buildCityScenery(track: Track, def: TrackDef, quality: QualitySe
     applyConditions(c: Conditions) {
       streetProps.applyConditions(c);
       ocean.applyConditions(c);
+      seawall.applyConditions(c);
       lampHead.emissiveIntensity = c.streetLights * 9;
       bakeWin.emissiveIntensity = c.windowLights * 0.16;
       bakeWin.color.set(c.time === 'night' ? 0x15181d : 0x4a5160);
@@ -200,6 +203,7 @@ export function buildCityScenery(track: Track, def: TrackDef, quality: QualitySe
     dispose() {
       streetProps.dispose();
       ocean.dispose();
+      seawall.dispose();
       for (const g of geometries) g.dispose();
       for (const m of materials) m.dispose();
       venue.dispose();

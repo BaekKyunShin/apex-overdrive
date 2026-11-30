@@ -14,11 +14,12 @@ import { SEA_WAVES, waveTerms } from './waves';
 const totalVariance = (amp: number) => SEA_WAVES.reduce((s, w) => s + (amp * w.steep) ** 2 / 2, 0);
 
 describe('품질별 바다', () => {
-  it('높음은 파 6개·법선 텍스처 두 장, 낮음은 파 3개 이하·한 장·격자 성김', () => {
+  it('높음은 파 6개·법선 텍스처 세 장, 중간 두 장, 낮음은 파 3개 이하·한 장·격자 성김', () => {
     const high = oceanQuality('high');
     const low = oceanQuality('low');
     expect(high.waves).toEqual(SEA_WAVES);
-    expect(high.normalLayers).toBe(2);
+    expect(high.normalLayers).toBe(3);
+    expect(oceanQuality('medium').normalLayers).toBe(2);
     expect(low.waves.length).toBeGreaterThanOrEqual(2);
     expect(low.waves.length).toBeLessThanOrEqual(3);
     expect(low.normalLayers).toBe(1);
