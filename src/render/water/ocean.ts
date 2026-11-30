@@ -159,6 +159,8 @@ export function buildOcean(opts: OceanOptions): Ocean {
     uSeaWind: { value: wind },
     /** 해 정반사 상한(장면 밝기): 빛 번짐이 과하지 않게. */
     uSeaSpecMax: { value: 25 },
+    /** 해(달) 반짝임 세기 0~1: 구름이 가리면 0에 가깝다(applyConditions). */
+    uSeaGlint: { value: 1 },
     uSeaRockTex: { value: rockTex },
     uSeaNormalTex: normalSlot,
     uSeaFoamTex: foamSlot,
@@ -226,6 +228,7 @@ uniform float uSeaFoam;
 uniform float uSeaRain;
 uniform vec2 uSeaWind;
 uniform float uSeaSpecMax;
+uniform float uSeaGlint;
 uniform float uRain;
 uniform sampler2D uSeaNormalTex;
 uniform sampler2D uSeaFoamTex;
@@ -381,8 +384,8 @@ if (uWaterSsrOn > 0.5) {
       [
         '#include <lights_fragment_end>',
         /* glsl */ `
-// 해 정반사 상한(빛 번짐이 과하지 않게).
-reflectedLight.directSpecular = min(reflectedLight.directSpecular, vec3(uSeaSpecMax));
+// 해 정반사: 구름이 가리면 줄이고(흐린 날 수평선 해 반사가 혼자 번쩍이지 않게), 상한을 둔다(빛 번짐이 과하지 않게).
+reflectedLight.directSpecular = min(reflectedLight.directSpecular * uSeaGlint, vec3(uSeaSpecMax));
 #if NUM_DIR_LIGHTS > 0
 {
   // 하위 산란: 시선이 해 쪽이면(해를 등진 물마루) 물마루를 통과한 빛이 밝은 청록으로 비친다.
@@ -440,6 +443,11 @@ reflectedLight.directSpecular = min(reflectedLight.directSpecular, vec3(uSeaSpec
       uniforms.uSeaFoam.value = s.foam;
       uniforms.uSeaRain.value = s.rainRipples;
       material.roughness = s.roughness;
+      // 해(달) 반짝임은 구름이 가리면 사라진다: 흐린 날·비·안개·눈에 수평선 해 반사가 혼자 번쩍이지 않게.
+      // 구름 덮임 → 해(달)가 보이는 정도: 맑음 0.32 → 1, 안개 0.7 → 0.04, 눈·비 → 0.
+      const t = Math.min(1, Math.max(0, (0.78 - c.cloudCover) / 0.4));
+      const clear = t * t * (3 - 2 * t);
+      uniforms.uSeaGlint.value = 0.03 + 0.97 * clear * clear;
     },
     dispose() {
       if (receiving) trackWaterReceiver(-1);
