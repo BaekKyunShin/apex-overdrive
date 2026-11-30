@@ -70,6 +70,8 @@ export interface CityPlan {
   lampSpacing: number;
   lampOffset: number;
   isSea(x: number, z: number): boolean;
+  /** x 열의 해안선 z(이보다 남쪽, 작은 z가 바다). */
+  seaLimit(x: number): number;
   groundAt(x: number, z: number): number;
   seaEdge: [number, number][];
   bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
@@ -115,6 +117,11 @@ export function underDeck(o: Overpass, x: number, z: number, endPad: number, sid
   const across = Math.abs((x - o.x0) * odz - (z - o.z0) * odx) / len;
   return along > -endPad && along < len + endPad && across < o.width / 2 + sidePad;
 }
+
+type Zone = 'downtown' | 'harbor' | 'mid' | 'seafront';
+/** 해안 코스 구역 경계: 해안선에서 이 거리(m) 안은 바닷가, 그 너머는 중간, DOWNTOWN_DEPTH부터 고층 도심. */
+const SEAFRONT_DEPTH = 160;
+const DOWNTOWN_DEPTH = 450;
 
 export const LAMP_SPACING = 36;
 export const LAMP_OFFSET = 14;
@@ -224,12 +231,25 @@ export function planCity(track: Track, def: TrackDef, seed: number, density: num
   reserveStrip(def.startS - 150, def.startS + 70, -1, 0.5, 26);
 
   const buildings: BuildingSpot[] = [];
-  const zoneOf = (x: number, z: number): 'downtown' | 'harbor' | 'mid' => (z < -150 ? 'harbor' : z > 250 && x < 650 ? 'downtown' : 'mid');
+  // 구역: 도심 코스는 좌표로(남쪽 항구·북서 도심), 해안 코스는 해안선과의 거리로(바닷가 리조트 → 중간 → 안쪽 고층).
+  const zoning = def.scenery?.zoning ?? 'city';
+  const zoneOf = (x: number, z: number): Zone => {
+    if (zoning === 'coast') {
+      const d = z - seaLimit(x);
+      return d < SEAFRONT_DEPTH ? 'seafront' : d < DOWNTOWN_DEPTH ? 'mid' : 'downtown';
+    }
+    return z < -150 ? 'harbor' : z > 250 && x < 650 ? 'downtown' : 'mid';
+  };
   const makeBuilding = (r: Rng, x: number, z: number, yaw: number, w: number, d: number, row: number): BuildingSpot => {
     const zone = zoneOf(x, z);
     let style: number;
     let h: number;
-    if (zone === 'harbor') {
+    if (zone === 'seafront') {
+      // 바닷가 리조트 호텔·콘도: 유리 0.35 / 주거 0.45 / 사무 0.2, 바다를 가리지 않게 낮게.
+      const u = r.next();
+      style = u < 0.35 ? BUILDING_STYLE.glass : u < 0.8 ? BUILDING_STYLE.residential : BUILDING_STYLE.office;
+      h = r.range(15, 60);
+    } else if (zone === 'harbor') {
       style = r.chance(0.7) ? BUILDING_STYLE.warehouse : BUILDING_STYLE.residential;
       h = style === BUILDING_STYLE.warehouse ? r.range(8, 18) : r.range(18, 42);
     } else if (zone === 'downtown') {
@@ -414,6 +434,7 @@ export function planCity(track: Track, def: TrackDef, seed: number, density: num
     lampSpacing: LAMP_SPACING,
     lampOffset: LAMP_OFFSET,
     isSea,
+    seaLimit,
     groundAt,
     seaEdge,
     bounds: { minX, maxX, minZ, maxZ },

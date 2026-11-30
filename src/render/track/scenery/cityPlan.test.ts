@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CITY_CIRCUIT, CITY_OVERPASS } from '../../../data/tracks/city';
+import { COAST_CIRCUIT } from '../../../data/tracks/coast';
 import { buildTrack } from '../../../sim/track/track';
 import { BUILDING_STYLE, planCity } from './cityPlan';
 import { Footprints, TrackField } from './placement';
@@ -211,5 +212,67 @@ describe('planCity', () => {
       }
     }
     expect(covered / land).toBeGreaterThan(0.4);
+  });
+});
+
+describe('planCity — 해안 코스(바다와의 거리로 구역 판정)', () => {
+  const ct = buildTrack(COAST_CIRCUIT.layout);
+  const cf = new TrackField(ct);
+  const cp = planCity(ct, COAST_CIRCUIT, 7, 1);
+  const shore = (b: { x: number; z: number }) => b.z - cp.seaLimit(b.x);
+  const seafront = cp.buildings.filter((b) => shore(b) < 160);
+  const inland = cp.buildings.filter((b) => shore(b) >= 450);
+  const mean = (list: readonly { h: number }[]) => list.reduce((a, b) => a + b.h, 0) / list.length;
+
+  it('건물이 충분히 많고, 바닷가·안쪽 모두에 선다', () => {
+    expect(cp.buildings.length).toBeGreaterThan(150);
+    expect(seafront.length).toBeGreaterThan(20);
+    expect(inland.length).toBeGreaterThan(20);
+  });
+
+  it('해안선은 바다 경계와 맞는다(경계 바로 남쪽은 바다, 북쪽은 땅)', () => {
+    for (const x of [-300, 0, 400, 900, 1400]) {
+      expect(cp.isSea(x, cp.seaLimit(x) - 1)).toBe(true);
+      expect(cp.isSea(x, cp.seaLimit(x) + 1)).toBe(false);
+    }
+  });
+
+  it('바닷가 160m 안은 리조트·주거(창고 없음)이고 안쪽보다 낮다', () => {
+    expect(seafront.filter((b) => b.style === BUILDING_STYLE.warehouse)).toHaveLength(0);
+    expect(new Set(seafront.map((b) => b.style))).toEqual(new Set([BUILDING_STYLE.glass, BUILDING_STYLE.residential, BUILDING_STYLE.office]));
+    for (const b of seafront) expect(b.h).toBeLessThan(62);
+    expect(mean(seafront)).toBeLessThan(mean(inland));
+  });
+
+  it('어떤 건물도 도로·런오프·벽(+2m) 위나 바다 위에 놓이지 않는다', () => {
+    for (const b of cp.buildings) {
+      expect(cf.rectClear(b.x, b.z, b.yaw, b.w, b.d, 2), `building at ${b.x.toFixed(0)},${b.z.toFixed(0)}`).toBe(true);
+      for (const [x, z] of corners(b)) expect(cp.isSea(x, z)).toBe(false);
+    }
+  });
+
+  it('고가도로가 없다', () => {
+    expect(cp.piers).toHaveLength(0);
+  });
+
+  it('해안 도로: 트랙의 30% 이상에서 바다 쪽 벽 바깥 40m가 바다다', () => {
+    let coastal = 0;
+    for (let i = 0; i < ct.count; i++) {
+      const side = ct.lz[i]! < 0 ? 1 : -1; // 남쪽(바다 쪽)을 보는 옆
+      const wall = side > 0 ? ct.wallLeft[i]! : ct.wallRight[i]!;
+      if (cp.isSea(ct.px[i]! + ct.lx[i]! * side * (wall + 40), ct.pz[i]! + ct.lz[i]! * side * (wall + 40))) coastal++;
+    }
+    expect(coastal / ct.count).toBeGreaterThan(0.3);
+  });
+
+  it('관중석과 피트 건물은 바다에 걸리지 않는다', () => {
+    const st = cp.grandstands[0]!;
+    for (let i = st.index0; i !== st.index1; i = (i + 5) % ct.count) {
+      const wall = st.side > 0 ? ct.wallLeft[i]! : ct.wallRight[i]!;
+      const off = st.side * (wall + 40);
+      expect(cp.isSea(ct.px[i]! + ct.lx[i]! * off, ct.pz[i]! + ct.lz[i]! * off)).toBe(false);
+    }
+    expect(cp.pit).toBeDefined();
+    for (const [x, z] of corners(cp.pit!)) expect(cp.isSea(x, z)).toBe(false);
   });
 });
