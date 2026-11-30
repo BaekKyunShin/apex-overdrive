@@ -87,6 +87,9 @@ export function buildCityScenery(track: Track, def: TrackDef, quality: QualitySe
   const { minX, maxX, minZ, maxZ } = plan.bounds;
   const near = plan.near;
   const heightAt = (x: number, z: number): number => {
+    // 바다 쪽 꼭짓점은 아주 깊게: 격자(12m)가 해안선을 비스듬히 가로질러 안벽 앞 물 위로 비탈(보도 무늬)이 튀어나오지 않게
+    // (육지 꼭짓점에서 내려가는 비탈이 수면을 만나는 곳이 안벽에서 25cm 안으로 들어온다). 물속이라 보이지 않는다.
+    if (plan.isSea(x, z)) return -200;
     const h = plan.groundAt(x, z);
     const cx = Math.floor((x - near.x0) / near.cell);
     const cz = Math.floor((z - near.z0) / near.cell);
