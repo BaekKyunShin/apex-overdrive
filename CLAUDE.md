@@ -70,6 +70,7 @@ src/data     차 12종 스펙 · 트랙 · 시간대·날씨 · 가상 드라이
 - `src/sim`은 렌더링과 분리된 순수 TS(120Hz 고정 스텝 + 렌더 보간, 시드 RNG로 결정론). 렌더러·오디오는 시뮬레이션 상태를 **읽기만** 한다. 날씨 그립 배수만 시뮬레이션으로 넘긴다.
 - AI 차는 플레이어와 같은 `Vehicle` 물리를 쓰고 입력(조향·가속·제동·니트로)만 만든다.
 - 차 화면: 파라메트릭 차체를 먼저 띄우고 실사 GLB가 도착하면 바꿔 끼운다. 메뉴(차고) 미리보기에서는 지금 차를 보여 주다가 새 실사 모델이 준비되면 바꾼다. AI 차는 가벼운 버전(`lite`)을 쓴다.
+- 첫 화면(메뉴로 시작할 때): 플레이어 차 실사 모델·하늘 사진이 자리 잡을 때까지 장면을 페이지 배경색 판으로 가리고(로고는 위에 먼저 선다) 카메라가 다가오며 밝힌다(`src/app/firstReveal.ts`·`src/ui/sceneVeil.ts`·`MenuStage.arrive`, 최대 20초 기다림). 상대 차 원본은 플레이어 차를 받은 뒤에 받는다(`LoadGate`). 처음 온 사람의 기본 차는 람보르기니 SVJ(`defaultSave`), 그 뒤로는 마지막으로 고른 차다.
 - UI 디자인 규칙("Pit Wall": 글꼴 세 벌 Wanted Sans·Zalando Sans SemiExpanded·Barlow Semi Condensed, 흰 포커스 판, 가림막·세그먼트·숫자 단위·언어 규칙)은 [`docs/plans/2026-11-12-ui-redesign-design.md`](docs/plans/2026-11-12-ui-redesign-design.md) 3절·8절. 새 화면·부품은 `src/ui/kit`의 토큰과 부품만 쓴다(기울임·skew·평행사변형 금지). 트랙 간판·노면 글자(캔버스 텍스처)는 Saira를 쓴다.
 
 ## 규칙

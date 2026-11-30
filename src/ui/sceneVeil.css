@@ -1,0 +1,7 @@
+/* 장면 가림막(src/ui/sceneVeil.ts): 캔버스만 덮는다. 페이지 배경색이라 가린 동안은 페이지와 하나로 보인다. */
+.scene-veil {
+  position: absolute;
+  inset: 0;
+  background: var(--bg);
+  pointer-events: none;
+}

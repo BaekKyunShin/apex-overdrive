@@ -60,6 +60,8 @@ export class App {
       this.menu.show('results');
     };
     if (!direct) {
+      // 첫 화면: 차·하늘이 자리 잡을 때까지 장면을 가렸다가 서서히 밝힌다(바뀌는 장면을 보이지 않는다).
+      this.game.revealFirst();
       this.game.showMenu();
       this.menu.show('title');
     }

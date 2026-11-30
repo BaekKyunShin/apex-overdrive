@@ -61,10 +61,12 @@ import { Curtain } from '../ui/hud/Curtain';
 import { ControlsHint } from '../ui/hud/ControlsHint';
 import { formatLapTime } from '../ui/hud/format';
 import { Hud, type HudState, type MinimapMarker, type ResultRow, type SectorColor, type StandingRow } from '../ui/hud/Hud';
+import { SceneVeil } from '../ui/sceneVeil';
 import { ModelCache, ModelSwap } from './carSwap';
 import { DebugOverlay, type ResolutionInfo } from './DebugOverlay';
 import { devKeysActive } from './devKeys';
 import { DriveAssist } from './driveAssist';
+import { FirstReveal } from './firstReveal';
 import { FixedStepper } from './fixedStep';
 import type { LaunchParams } from './launchParams';
 import { rivalLineup, type RivalEntry } from './lineup';
@@ -106,6 +108,8 @@ export interface RaceSetup {
 }
 /** 셰이더 미리 컴파일을 기다리는 상한(ms): 넘으면 그냥 끼운다(처음 그릴 때 컴파일된다). */
 const WARM_TIMEOUT_MS = 2000;
+/** 상대 차 원본 받기를 플레이어 차 실사 모델이 올 때까지 미루는 상한(ms). 메뉴 첫 화면에는 상대 차가 안 보이므로 길게 둔다. */
+const PLAYER_CAR_FIRST_MS = 30_000;
 /** 방금 보던 플레이어 차 모델을 몇 개까지 보관하는지(차고에서 둘러보다 되돌아갈 때 다시 받아 손보지 않는다). */
 const KEPT_CAR_MODELS = 3;
 /** 메뉴 배경 그리드의 차종 원본을 받을 때, 하나 받고 다음 것까지 쉬는 시간(ms): 긴 프레임이 줄줄이 붙지 않게. */
@@ -242,6 +246,11 @@ export class Game {
   private readonly curtain: Curtain;
   /** 차고에서 고른 차에 맞춰 배경의 상대 그리드를 바꾸기: 차를 죽 넘기면 멈춘 뒤 한 번만 한다. */
   private readonly gridRefresh = new Settled<number>(STAGE.gridDelay);
+  /** 첫 화면 열기(메뉴로 시작할 때만): 플레이어 차의 실사 모델·하늘 사진이 자리 잡을 때까지 장면을 가렸다가 밝힌다. */
+  private reveal?: FirstReveal;
+  private veil?: SceneVeil;
+  /** 마지막으로 요청한 플레이어 차 실사 모델 받기(끝나면 끼웠는지). */
+  private carLoad: Promise<boolean> = Promise.resolve(false);
   private paint?: number;
   /** 플레이어가 완주했을 때(결과표가 뜬 뒤) 한 번 부른다. */
   onRaceFinished?: (r: RaceSummary) => void;
@@ -369,6 +378,8 @@ export class Game {
 
     this.applyConditions(false);
     this.spawnCar(CARS[this.carIndex]!);
+    // 플레이어 차를 먼저 받는다: 상대 차 원본(차종마다 수 MB)은 그 뒤에 받기 시작한다(느린 망에서 첫 화면이 빨리 열리게).
+    this.rivals.loads.hold(this.carLoad, PLAYER_CAR_FIRST_MS);
     this.startRace();
     this.beginShow(true);
 
@@ -544,25 +555,25 @@ export class Game {
     }
     // 못 받으면 직접 만든 차로 달린다(hold 중이었다면 그때 직접 만든 차로 바꾼다).
     let loaded = key;
-    void this.carSwap
-      .request(this.carView, this.scene, {
-        load: () =>
-          loadModelCar(spec, fit, paint).catch((e: unknown) => {
-            console.warn(`실사 모델을 못 불러와 기본 차로 달립니다: ${spec.id}`, e);
-            if (!held) throw e;
-            loaded = undefined;
-            return buildCar(spec, paint);
-          }),
-        warm: (m) => this.warm(m),
-        retire: (old) => {
-          this.retireCarModel(old, this.carModelKey);
-          this.carModelKey = loaded;
-        },
-      })
-      .then((swapped) => {
-        // 메뉴에서 기다렸다 바꾼 차: 구도를 새 차 치수에 맞춘다.
-        if (swapped && held && this.mode === 'menu') this.setStage(false);
-      });
+    const request = this.carSwap.request(this.carView, this.scene, {
+      load: () =>
+        loadModelCar(spec, fit, paint).catch((e: unknown) => {
+          console.warn(`실사 모델을 못 불러와 기본 차로 달립니다: ${spec.id}`, e);
+          if (!held) throw e;
+          loaded = undefined;
+          return buildCar(spec, paint);
+        }),
+      warm: (m) => this.warm(m),
+      retire: (old) => {
+        this.retireCarModel(old, this.carModelKey);
+        this.carModelKey = loaded;
+      },
+    });
+    this.carLoad = request;
+    void request.then((swapped) => {
+      // 메뉴에서 기다렸다 바꾼 차: 구도를 새 차 치수에 맞춘다.
+      if (swapped && held && this.mode === 'menu') this.setStage(false);
+    });
     return held;
   }
 
@@ -1085,8 +1096,35 @@ export class Game {
     this.applyConditions(false);
   }
 
+  /**
+   * 첫 화면 열기를 켠다(메뉴로 시작할 때, 첫 프레임 전에): 직접 만든 임시 차·계산 하늘이 실사 모델·사진 하늘로 바뀌는 장면을
+   * 보이지 않게, 둘 다 자리 잡을 때까지 장면을 가려 두고(로고는 그 위에 먼저 선다) 카메라가 다가오며 서서히 밝힌다(firstReveal.ts).
+   */
+  revealFirst(): void {
+    this.reveal = new FirstReveal(['car', 'sky']);
+    this.veil = new SceneVeil(this.renderer.domElement);
+  }
+
+  /** 첫 화면 열기 한 프레임: 준비를 살피고, 밝히기 시작하는 프레임에 카메라가 다가오기 시작한다. */
+  private updateReveal(dt: number): void {
+    const r = this.reveal;
+    if (!r) return;
+    // 마지막 차 모델 요청이 끝났다(실사 모델을 끼웠거나, 못 받아 직접 만든 차로 정해졌다).
+    if (!this.carSwap.busy) r.mark('car');
+    if (this.env.skySettled) r.mark('sky');
+    const f = r.update(dt);
+    if (f.began && this.mode === 'menu') this.stage.arrive();
+    this.veil?.set(f.veil);
+    if (!r.done) return;
+    this.veil?.remove();
+    this.veil = undefined;
+    this.reveal = undefined;
+  }
+
   /** 메뉴에서 고른 설정을 적용하고 신호등부터 레이스를 시작한다. 다른 트랙을 골랐으면 그 트랙으로 바꾼다. */
   beginRace(setup: RaceSetup): void {
+    // 첫 화면이 다 밝아지기 전에 출발하면 기다리지 않고 연다(시네마틱이 이어진다).
+    this.reveal?.hurry();
     this.laps = setup.laps;
     this.rivalCount = setup.opponents;
     this.hudState.totalLaps = setup.laps;
@@ -1305,6 +1343,7 @@ export class Game {
     this.updateResolution(time);
     this.timer.update(time);
     const real = Math.min(this.timer.getDelta(), 0.1) * this.timeScale;
+    this.updateReveal(real);
     if (this.mode === 'menu') {
       this.keyboard.endFrame();
       this.menuFrame(real);
