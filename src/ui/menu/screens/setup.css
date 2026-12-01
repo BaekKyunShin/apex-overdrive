@@ -11,7 +11,7 @@
   --pu: min(0.0521vw, 0.0926vh, 2px);
   /* 단의 폭(--col-w)은 왼쪽 단 화면이 같이 쓰는 값이다(menu.css). */
   --k-w: max(58px, calc(88 * var(--u))); /* 이름표 단 */
-  --aside-w: max(78px, calc(104 * var(--u))); /* 줄 오른쪽 끝의 수치 */
+  --aside-w: max(92px, calc(120 * var(--u))); /* 줄 오른쪽 끝의 수치(가장 긴 "총 35.1 km"까지) */
   --cell-gap: max(3px, calc(6 * var(--pu)));
   /* 격자 한 칸: 네 칸 + 이름표 + 오른쪽 수치가 단 안에 들어가는 폭. */
   --cell-w: min(calc(100 * var(--u)), calc((var(--col-w) - var(--k-w) - var(--aside-w) - 3 * var(--cell-gap)) / 4));
