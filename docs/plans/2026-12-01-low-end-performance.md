@@ -1,12 +1,16 @@
 # 저사양 PC 대응 구현 계획
 
-> **현재 상태(2026-12-01):** A의 Task 1~12 구현·커밋. **느린 PC 판정 방식을 바꿨다** — 아래 Task 2·3·10의 코드 블록은 원 계획(GPU 타이머 기준) 그대로 두었다.
-> - 지금: **해상도 자동 조절이 자리 잡은 뒤 조용한 메뉴 프레임의 rAF 간격 중앙값**으로 판정한다. 중앙값이 18ms를 넘으면(60Hz에서 약 55fps 미만) 느림 → `중앙값 × 1.15`를 단계 비(높음 1 : 중간 0.8 : 낮음 0.45)로 환산해 16.7ms 안에 드는 가장 높은 단계를 권한다(안 되면 낮음). `src/app/qualityAdvice.ts` `ADVICE = { slowMs: 18, raceFactor: 1.15, budgetMs: 16.7 }`. GPU 타이머는 판정에 쓰지 않는다.
-> - 까닭: 이 맥(M4 Pro, 헤드리스 크로미움 ANGLE-Metal)에서 메뉴 GPU 타이머 중앙값이 12.1ms인데 수직 동기를 끈 실제 프레임 간격은 4.5ms였다 — 겹쳐 도는 프레임 때문에 경과 시간이 비용이 아니다. 수직 동기를 켜면 12~13.6ms가 나와 옛 예산(14ms)에 닿아, 빠른 PC에도 물을 뻔했다. 윈도우는 확인할 수 없다.
-> - 해상도 자동 조절이 먼저 나선다: 조절이 올려 보는 중(`drs.testing`)이거나 단계를 바꾼 지(창 크기 바꿈 포함) 1초(`Game` `DRS_SETTLE_MS`)가 안 된 프레임은 표본에서 뺀다. 그래도 느리면 이미 맨 아래 단계이므로 해상도 덜어 주기(`resolutionRelief`)는 없앴다.
-> - 경계 PC(메뉴 55~60fps)는 묻지 않는 쪽을 택했다: 빠른 PC에 잘못 묻지 않는 것이 우선.
-> - 없앤 것: `PerfProbe.addCpu/addGpu`·`PerfReading.source`(이제 `{ frameMs, seconds }`)·`Measured`·`resolutionRelief`, Game 메뉴 경로의 GPU 타이머·`warmMs`. `GpuTimer` 모듈은 남겼다(판정에는 안 씀).
-> - 실측(배포 빌드, 헤드리스 Metal, 수직 동기 켬, 주소 파라미터 없음, 메뉴 15초): 1280×720·1920×1080 모두 `__apex.perf.frameMs` 16.70 → 출발해도 안내 없음. 메뉴가 뜬 뒤 약 8~10초에 표본(4초)이 찬다. Task 13의 기대치(`source: 'gpu'`, 7~9ms)는 이 방식에 맞게 읽는다.
+> **현재 상태(2026-12-01):** A의 Task 1~12 구현·커밋. **느린 PC 판정 규칙을 두 번 바꿨다** — 아래 Task 2·3·10·11의 코드 블록은 원 계획(GPU 타이머 기준) 그대로 두었다. 지금 규칙:
+> - **화면 주기**(`src/app/framePeriod.ts`): 잴 실행이면 `App.start()`가 게임 루프 전에 빈 rAF 12번의 **가장 짧은 간격**을 잰다(60Hz 16.7 · 120Hz 8.3 · 50Hz 20 · 절전 모드 30fps 상한 33.3). 그 뒤 `game.measurePerformance(주기)`·`game.start()`.
+> - **표본**(`src/app/perfProbe.ts`, 순수): 조용한 메뉴 프레임의 rAF 간격 4초. 목표 주기 `T = max(화면 주기, 16.7ms)`(주기를 모르면 무한대 = 느리다고 하지 않음), 간격 > `1.4 × T`면 놓친 프레임. 결과 `{ missRatio, medianMs, seconds }`(다 모으면 한 번만 계산). 해상도 단계가 바뀌면(`levelChanged`, 창 크기 포함) 덜 모은 표본을 버리고 1초(`PROBE.settleMs`) 뒤 다시 모은다. 메뉴로 돌아오면 `interrupt()`로 warmup부터.
+> - **조용한 프레임**(`Game.perfQuiet`): 첫 화면 열기·차 바꾸기·화면 전환·조건/트랙/그리드 미리보기·하늘 사진 미리 받기(`Environment.warmingSkies`)·하늘 미정(`skySettled`)·상대 차 원본 받기(`Rivals.loadingTemplates`)·해상도 조절이 올려 보는 중(`drs.testing`)·탭 숨김이 아닐 때.
+> - **판정**(`src/app/qualityAdvice.ts`): `ADVICE = { missShare: 0.25 }`. 놓친 비율 25% 이상이면 **낮음**을 권한다(지금 낮음이면 묻지 않는다). 중간 단계 권하기·레이스 배수·예산·단계 비(`LEVEL_COST`)는 없앴다 — 이만큼 느리면(60Hz에서 메뉴 약 48fps 미만 → 레이스 약 42fps 미만) 중간으로는 60fps에 못 미친다.
+> - 까닭 ①(GPU 타이머 안 씀): 이 맥(M4 Pro, 헤드리스 크로미움 ANGLE-Metal)에서 메뉴 GPU 타이머 중앙값 12.1ms인데 수직 동기를 끈 실제 간격은 4.5ms — 겹쳐 도는 프레임 때문에 경과 시간이 비용이 아니다. 윈도우는 확인할 수 없다.
+> - 까닭 ②(화면 주기 기준): '간격 중앙값 > 18ms'로는 상한에 묶인 빠른 PC(크롬 에너지 절약 30Hz·사파리 저전력 30fps·50/48Hz 화면·4K 30Hz 모니터, 간격 20~33ms)에 낮음을 권하게 된다. 또 rAF 간격은 화면 주기 단위로 끊겨 '중앙값 > 18ms'는 실제로는 '절반 넘게 놓침(약 40fps)'이었다.
+> - 경계 PC(메뉴 약 48~60fps)는 일부러 묻지 않는다: 빠른 PC에 잘못 묻지 않는 것이 우선. 해상도 자동 조절이 먼저 나서므로(느리면 MSAA·해상도를 내린다) 자리 잡은 뒤에도 놓치면 이미 맨 아래 단계다.
+> - 다시 열기: 저장소를 못 쓰면(`save.persistent` 거짓) 다시 열지 않고 답한 것으로만 쳐 지금 품질로 출발한다. 다시 여는 동안·다시 열린 뒤 장면이 밝아질 때까지 가림막 위에 안내 한 줄(`src/ui/loadingNote.ts`, '그래픽 품질을 바꿔 다시 불러오는 중').
+> - 실측(배포 빌드, 헤드리스 Metal, 수직 동기 켬): 기본 주소 1920×1080 → 화면 주기 16.6ms, `__apex.perf = { missRatio: 0, medianMs: 16.7, seconds: 4.02 }`, 출발해도 안내 없음(타이틀이 뜬 뒤 약 11초에 표본이 찬다). 3840×2160·배율 2·`?drs=0`(5760×3240 렌더) → `{ missRatio: 1, medianMs: 50 }`, 출발 시 '낮음으로 낮추고 출발' 안내.
+> - Task 13의 기대치(`source: 'gpu'`, 7~9ms)는 이 규칙에 맞게 읽는다(`__apex.perf`는 `{ missRatio, medianMs, seconds }`).
 > - **B(Task 15~17)**: 패스별 GPU 타이머도 이 맥에서 믿을 수 없다 → B는 패스를 켜고 끄며 수직 동기를 끈(상한 없는) 프레임 간격을 비교해 잰다. Task 15의 `attachProfiler`·Task 16 `profile.mjs`의 `__apex.gpu` 평균은 그 방식으로 바꿔 계획한다.
 
 > **For Claude:** REQUIRED SUB-SKILL: Use superpowers:executing-plans (또는 subagent-driven-development) to implement this plan task-by-task.
