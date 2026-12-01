@@ -135,11 +135,11 @@ describe('소리 크기 설정(오프라인 렌더)', () => {
     expect(Math.abs(db(rms(await at(0.8), 1, 1.5), base))).toBeLessThan(0.2);
   });
 
-  it('보통에서 풀가속 엔진은 −22dBFS 아래로 작지만 또렷이 들린다(시스템 소리를 가장 작게 해도 크다는 의견)', async () => {
+  it('보통에서 풀가속 엔진은 −30dBFS 아래로 작지만 또렷이 들린다(시스템 소리를 가장 작게 해도 크다는 의견)', async () => {
     const eng = rms(await render(1.6, engine), 1, 1.5);
     console.log(`보통 풀가속 엔진 ${db(eng, 1).toFixed(1)}dBFS`);
-    expect(db(eng, 1)).toBeLessThan(-22);
-    expect(db(eng, 1)).toBeGreaterThan(-30);
+    expect(db(eng, 1)).toBeLessThan(-30);
+    expect(db(eng, 1)).toBeGreaterThan(-38);
   });
 
   it('작게(0.4)는 보통보다 약 12dB 작고, 크게(1)는 보통보다 크다', async () => {
