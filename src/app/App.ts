@@ -1,8 +1,11 @@
+import type { QualityLevel } from '../render/core/quality';
 import { SaveStore, browserStorage, type SaveData } from '../save/store';
 import { Menu } from '../ui/menu/Menu';
 import { Game } from './Game';
 import type { LaunchParams } from './launchParams';
 import { watchPage } from './pageGuard';
+import { adviseQuality, mayAsk, type AdviceGate } from './qualityAdvice';
+import { markQuickStart, sessionStore, takeQuickStart } from './quickStart';
 import { linkSettings } from './settingsLink';
 
 /** URL에 레이스 옵션이 있으면(시험·개발) 메뉴를 건너뛰고 바로 달린다. */
@@ -31,19 +34,27 @@ export class App {
   readonly game: Game;
   readonly menu: Menu;
   readonly save: SaveStore;
+  private readonly params: LaunchParams;
+  /** 메뉴로 시작했다(주소로 바로 달리거나 '바로 출발'로 다시 열린 실행이 아니다). */
+  private readonly menuStart: boolean;
+  /** 이번 실행의 그래픽 품질(시작할 때 고정). */
+  private readonly quality: QualityLevel;
 
   constructor(canvas: HTMLCanvasElement, uiRoot: HTMLElement, params: LaunchParams, search: string) {
     this.save = new SaveStore(browserStorage());
+    this.params = params;
     const direct = skipsMenu(params, search);
-    this.game = new Game(canvas, uiRoot, launchFor(params, direct, this.save.data));
+    // 품질을 낮추고 다시 열린 실행: 메뉴 없이 마지막 설정으로 바로 출발한다(한 번만).
+    const quick = !direct && takeQuickStart(sessionStore());
+    this.menuStart = !direct && !quick;
+    const launch = launchFor(params, direct, this.save.data);
+    this.quality = launch.quality ?? 'high';
+    this.game = new Game(canvas, uiRoot, launch);
     // 설정의 소리 크기·주행 보조: 지금 값을 적용하고, 설정 화면에서 바꾸면 그 즉시 따라간다.
     linkSettings(this.save, this.game);
     this.menu = new Menu(uiRoot, this.save, {
       preview: (carId, paint) => this.game.previewCar(carId, paint),
-      start: () => {
-        const l = this.save.data.last;
-        this.game.beginRace({ carId: l.carId, paint: l.paint, trackId: l.trackId, timeOfDay: l.timeOfDay, weather: l.weather, laps: l.laps, opponents: l.opponents });
-      },
+      start: () => this.beginSavedRace(),
       restart: () => this.game.restartRace(),
       backToMenu: () => this.game.showMenu(),
       resume: () => this.game.setPaused(false),
@@ -53,6 +64,11 @@ export class App {
       previewConditions: (timeOfDay, weather) => this.game.previewConditions(timeOfDay, weather),
       previewTrack: (id) => this.game.previewTrack(id),
       raceInfo: () => this.game.raceSnapshot(),
+      qualityAdvice: () => {
+        const advice = adviseQuality(this.adviceGate(), this.game.perfReading());
+        return advice ? { current: this.quality, advice } : undefined;
+      },
+      applyQuality: (level) => this.applyQuality(level),
     });
     this.game.onRaceFinished = (r) => {
       if (r.bestLapMs !== undefined) this.save.recordLap(r.trackId, r.bestLapMs, { carId: r.carId, timeOfDay: r.timeOfDay, weather: r.weather });
@@ -63,8 +79,11 @@ export class App {
       // 첫 화면: 차·하늘이 자리 잡을 때까지 장면을 가렸다가 서서히 밝힌다(바뀌는 장면을 보이지 않는다).
       this.game.revealFirst();
       this.game.showMenu();
-      this.menu.show('title');
+      if (quick) this.game.onRevealBegin = () => this.beginSavedRace();
+      else this.menu.show('title');
     }
+    // 출발 전 품질 안내: 물어볼 수 있는 실행이면 메뉴 배경에서 성능을 잰다.
+    if (this.params.perfCheck === 'auto' && mayAsk(this.adviceGate())) this.game.measurePerformance();
     // 탭을 떠나거나 창이 포커스를 잃으면 자동 일시정지, 달리는 중에 페이지를 떠나려 하면 확인(자동 주행·배속 시험은 제외).
     const automated = params.autopilot || params.timeScale > 1;
     watchPage(document, window, {
@@ -78,5 +97,33 @@ export class App {
 
   start(): void {
     this.game.start();
+  }
+
+  /** 마지막으로 고른 설정(save.last)으로 출발(메뉴의 출발 · 다시 열린 바로 출발). */
+  private beginSavedRace(): void {
+    const l = this.save.data.last;
+    this.game.beginRace({ carId: l.carId, paint: l.paint, trackId: l.trackId, timeOfDay: l.timeOfDay, weather: l.weather, laps: l.laps, opponents: l.opponents });
+  }
+
+  private adviceGate(): AdviceGate {
+    return {
+      menu: this.menuStart,
+      perfCheck: this.params.perfCheck,
+      urlQuality: this.params.quality !== undefined,
+      answered: this.save.data.settings.qualityCheck === 'answered',
+      current: this.quality,
+    };
+  }
+
+  /** 품질을 낮추고 다시 연다(품질은 시작할 때 고정 — 셰이더 재컴파일 방지). 다시 열리면 메뉴 없이 바로 출발. */
+  private applyQuality(level: QualityLevel): void {
+    this.save.update((d) => {
+      d.settings.quality = level;
+      d.settings.qualityCheck = 'answered';
+    });
+    markQuickStart(sessionStore());
+    this.menu.hide();
+    this.game.coverScene();
+    location.reload();
   }
 }
