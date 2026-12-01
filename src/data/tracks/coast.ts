@@ -36,5 +36,14 @@ export const COAST_CIRCUIT: TrackDef = {
   laps: 3,
   startS: 380,
   scenery: { zoning: 'coast', seaside: true },
+  // 출발 전 첫 컷: 마지막 해안 스위퍼 앞바다(수면 위 약 9~11m)에서 해안선을 따라 서쪽으로 흐르며
+  // 해안 도로·안벽·바다와 만 건너편 스카이라인을 비춘다.
+  introAerial: {
+    from: [792.6, 8, -397.7],
+    to: [755.5, 9.5, -412.5],
+    lookFrom: [519, 2, -412],
+    lookTo: [482, 2, -427],
+    fov: [44, 40],
+  },
   layout: { points: fillet.points, defaultWidth: 16, defaultRunoff: 9, defaultRunoffSurface: 'asphalt' },
 };

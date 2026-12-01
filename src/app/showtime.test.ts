@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { INTRO, INTRO_DURATION } from '../render/camera/cinematic';
+import { AERIAL, INTRO, INTRO_DURATION } from '../render/camera/cinematic';
 import type { RacePhase } from '../sim/race/session';
 import { SHOW, Showtime, cooldownPedals, goPunch, hintVisible, showOptionsFor, slowMotion, type ShowEvent } from './showtime';
 
@@ -271,5 +271,19 @@ describe('조작 안내', () => {
   it('H로 직접 켜고 끈 값이 우선', () => {
     expect(hintVisible({ ...base, manual: false })).toBe(false);
     expect(hintVisible({ ...base, first: false, phase: 'race', sinceGo: 30, manual: true })).toBe(true);
+  });
+});
+
+describe('트랙별 시네마틱 길이(항공 첫 컷)', () => {
+  it('begin에 시네마틱 길이를 주면 그만큼 시네마틱이 이어지고 레터박스도 그 끝에서 걷힌다', () => {
+    const s = new Showtime({ intro: true, finish: true });
+    const length = INTRO_DURATION + AERIAL.duration;
+    s.begin(true, length);
+    s.update(INTRO_DURATION + 0.2, 'countdown');
+    expect(s.phase).toBe('intro');
+    expect(s.letterbox).toBe(1);
+    const ev = s.update(AERIAL.duration, 'countdown');
+    expect(ev).toContain('introEnd');
+    expect(s.phase).toBe('grid');
   });
 });

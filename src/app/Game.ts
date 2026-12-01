@@ -19,7 +19,7 @@ import type { TrackDef } from '../data/tracks/types';
 import { KeyboardInput } from '../input/keyboard';
 import { DEFAULT_STEERING } from '../input/steeringFilter';
 import { ChaseCamera, DEFAULT_CHASE } from '../render/camera/chase';
-import { finishPose, introPose, newPose, type CamPose, type CarPose, type StartLine } from '../render/camera/cinematic';
+import { finishPose, introDuration, introPose, introShot, newPose, type CamPose, type CarPose, type StartLine } from '../render/camera/cinematic';
 import { buildCar, type CarModel } from '../render/car/buildCar';
 import { lodPolicy } from '../render/car/carLod';
 import { modelFitFor } from '../render/car/carModels';
@@ -718,7 +718,8 @@ export class Game {
 
   /** 새 레이스 연출 시작. withIntro = false(다시 하기)면 시네마틱 없이 검은 화면에서 열리며 바로 카운트다운. */
   private beginShow(withIntro: boolean): void {
-    const phase = this.show.begin(withIntro);
+    // 트랙에 항공 첫 컷(해안 코스의 바다)이 있으면 시네마틱이 그만큼 길다.
+    const phase = this.show.begin(withIntro, introDuration(this.def.introAerial));
     this.introStamp = performance.now();
     this.hintFirst = this.racesStarted === 0;
     this.hintManual = null;
@@ -817,7 +818,7 @@ export class Game {
       c.look.z = cam.position.z - e[10]! * 10;
       c.fov = cam.fov;
       c.roll = this.cameraMode === 'hood' ? 0 : (this.cameraMode === 'far' ? this.far : this.chase).roll;
-      p = introPose(this.show.t, this.startLine, car, c, this.camPose);
+      p = introPose(this.show.t, this.startLine, car, c, this.camPose, this.def.introAerial);
     } else {
       p = finishPose(this.show.finishT, car, this.camPose);
     }
@@ -1490,10 +1491,13 @@ export class Game {
     if (feel.boostStarted) this.audio?.boost();
 
     const root = this.carView.model.root;
-    this.focus.copy(root.position);
+    // 항공 첫 컷 동안은 카메라가 보는 곳(차에서 멀다)에 그림자·가로등 불빛·비를 맞춘다.
+    const aerial = this.show.camera === 'intro' && introShot(this.show.t, this.def.introAerial) === 'aerial';
+    if (aerial) this.focus.set(this.camPose.look.x, this.camPose.look.y, this.camPose.look.z);
+    else this.focus.copy(root.position);
     this.env.update(dt, this.focus, this.camera);
-    this.lampLights.update(root.position.x, root.position.z, this.conditions.streetLights);
-    this.precipitation.update(dt, this.camera, root.position.y, root.position.x, root.position.z);
+    this.lampLights.update(this.focus.x, this.focus.z, this.conditions.streetLights);
+    this.precipitation.update(dt, this.camera, this.focus.y, this.focus.x, this.focus.z);
     this.headRig.position.copy(root.position);
     this.headRig.quaternion.copy(root.quaternion);
     for (const l of this.headLights) l.intensity = this.conditions.headlights ? 320 : 0;

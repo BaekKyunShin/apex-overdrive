@@ -356,6 +356,18 @@ describe('planCity — 해안 코스(바다와의 거리로 구역 판정)', () 
     }
   });
 
+  it('출발 전 첫 항공 컷: 만 위(바다) 수면 위 6~12m에서 해안 도로를 비춘다. 도심 코스는 항공 컷이 없다', () => {
+    const air = COAST_CIRCUIT.introAerial!;
+    expect(air).toBeDefined();
+    for (const p of [air.from, air.to]) {
+      expect(cp.isSea(p[0], p[2])).toBe(true);
+      expect(p[1] - -1.2).toBeGreaterThanOrEqual(6);
+      expect(p[1] - -1.2).toBeLessThanOrEqual(12);
+    }
+    for (const p of [air.lookFrom, air.lookTo]) expect(cf.distance(p[0], p[2])).toBeLessThan(80);
+    expect(CITY_CIRCUIT.introAerial).toBeUndefined();
+  });
+
   it('관중석과 피트 건물은 바다에 걸리지 않는다', () => {
     const st = cp.grandstands[0]!;
     for (let i = st.index0; i !== st.index1; i = (i + 5) % ct.count) {

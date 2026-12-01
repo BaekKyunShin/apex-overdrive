@@ -20,6 +20,18 @@ export interface CitySceneryDef {
   seaside?: boolean;
 }
 
+/**
+ * 출발 전 시네마틱 맨 앞 항공 컷(월드 좌표 m): 카메라가 from → to로 천천히 움직이며 lookFrom → lookTo를 본다.
+ * fov = 시작·끝 세로 화각(도). 길이는 cinematic.AERIAL.duration.
+ */
+export interface IntroAerial {
+  from: [number, number, number];
+  to: [number, number, number];
+  lookFrom: [number, number, number];
+  lookTo: [number, number, number];
+  fov: [number, number];
+}
+
 export interface TrackDef {
   id: string;
   name: { ko: string; en: string };
@@ -31,4 +43,6 @@ export interface TrackDef {
   startS: number;
   /** 도시형 배경(건물·가로등·관중석·바다). 없으면 들판 배경. */
   scenery?: CitySceneryDef;
+  /** 출발 전 시네마틱 맨 앞에 넣는 항공 컷(없으면 드론 샷부터). */
+  introAerial?: IntroAerial;
 }

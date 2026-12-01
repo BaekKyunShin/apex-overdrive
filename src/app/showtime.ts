@@ -119,6 +119,8 @@ export class Showtime {
   private dipIn = -1;
   private dipOut = -1;
   private readonly events: ShowEvent[] = [];
+  /** 이번 시네마틱 길이(초): 트랙에 항공 첫 컷이 있으면 더 길다(cinematic.introDuration). */
+  private introLength = INTRO_DURATION;
 
   constructor(opts: ShowOptions) {
     this.opts = opts;
@@ -128,7 +130,8 @@ export class Showtime {
    * 새 레이스: 시네마틱부터(연출을 끄면 곧바로 그리드). withIntro = false(다시 하기)면 시네마틱 없이
    * 검은 화면에서 열리며 바로 카운트다운. 시작 단계를 돌려준다.
    */
-  begin(withIntro = true): ShowPhase {
+  begin(withIntro = true, introLength = INTRO_DURATION): ShowPhase {
+    this.introLength = introLength;
     this.phase = this.opts.intro && withIntro ? 'intro' : 'grid';
     this.t = 0;
     this.finishT = 0;
@@ -162,7 +165,7 @@ export class Showtime {
             this.dipIn = -1;
             this.dipOut = 0;
           }
-        } else if (this.t >= INTRO_DURATION) this.enter('grid', 'introEnd');
+        } else if (this.t >= this.introLength) this.enter('grid', 'introEnd');
         break;
       case 'grid':
         if (race === 'racing') this.enter('race', 'go');
@@ -214,7 +217,7 @@ export class Showtime {
 
   /** 위아래 레터박스(0 = 없음, 1 = 시네마틱 두께). */
   get letterbox(): number {
-    if (this.phase === 'intro') return 1 - smoothstep(INTRO_DURATION - SHOW.barsOut, INTRO_DURATION, this.t);
+    if (this.phase === 'intro') return 1 - smoothstep(this.introLength - SHOW.barsOut, this.introLength, this.t);
     if ((this.phase === 'finish' || this.phase === 'results') && this.opts.finish) return SHOW.finishBars * smoothstep(0, 0.6, this.finishT);
     return 0;
   }
