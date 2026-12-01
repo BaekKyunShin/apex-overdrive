@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { CITY_CIRCUIT, CITY_OVERPASS } from '../../../data/tracks/city';
 import { COAST_CIRCUIT } from '../../../data/tracks/coast';
 import { buildTrack } from '../../../sim/track/track';
+import { SEAWALL } from '../../water/seawall';
+import { SEASIDE_PROMENADE } from '../seaside';
 import { BUILDING_STYLE, planCity } from './cityPlan';
 import { Footprints, TrackField } from './placement';
 
@@ -294,16 +296,54 @@ describe('planCity — 해안 코스(바다와의 거리로 구역 판정)', () 
     expect(cp.trees.length - seaTrees.length).toBeGreaterThan(60);
   });
 
-  it('지면은 바다 직전까지 높인 해안 도로 높이를 따라간다(안벽이 노면 높이에서 물로 떨어진다)', () => {
+  it('바다 쪽 방호벽 너머 산책로는 노면보다 낮고(SEASIDE_PROMENADE), 노면·도시 쪽 땅은 노면 높이를 따라간다', () => {
+    let checked = 0;
     for (let i = 0; i < ct.count; i += 25) {
-      if (Math.max(cp.seaside.left[i]!, cp.seaside.right[i]!) < 1) continue;
+      if (cp.seaside.right[i]! < 1) continue;
       const x = ct.px[i]!;
       const shore = cp.seaLimit(x) + 3;
-      // 그 열에서 해안선 바로 안쪽 땅 = 그 열에서 가장 가까운 트랙 샘플 높이(± 0.3m).
-      expect(Math.abs(cp.groundAt(x, shore) - ct.py[cf.nearest(x, shore)]!)).toBeLessThan(0.3);
-      expect(cp.groundAt(x, shore)).toBeGreaterThan(2.2);
+      if (ct.py[cf.nearest(x, shore)]! < 2) continue;
+      expect(cp.groundAt(x, shore)).toBeCloseTo(SEASIDE_PROMENADE, 1);
       expect(cp.groundAt(x, cp.seaLimit(x) - 3)).toBeLessThan(-1.2);
+      // 노면 위(도로 가운데)와 도시 쪽(왼쪽 벽 바깥 5m)은 노면 높이.
+      // (지면 격자 10m 칸의 가장 가까운 샘플을 쓰므로 비탈에서 몇 cm 차이는 난다.)
+      expect(Math.abs(cp.groundAt(ct.px[i]!, ct.pz[i]!) - (ct.py[i]! - 0.06))).toBeLessThan(0.2);
+      const off = ct.wallLeft[i]! + 5;
+      expect(Math.abs(cp.groundAt(ct.px[i]! + ct.lx[i]! * off, ct.pz[i]! + ct.lz[i]! * off) - (ct.py[i]! - 0.06))).toBeLessThan(0.2);
+      checked++;
     }
+    expect(checked).toBeGreaterThan(20);
+  });
+
+  it('바다 쪽 구간의 가로등은 방호벽 받침 위에 선다(낮춘 산책로 위에 떠 있지 않게)', () => {
+    let onKerb = 0;
+    for (const l of cp.lamps) {
+      const blend = (l.side > 0 ? cp.seaside.left : cp.seaside.right)[l.index]!;
+      if (blend <= 0) continue;
+      const lat = Math.abs((l.x - ct.px[l.index]!) * ct.lx[l.index]! + (l.z - ct.pz[l.index]!) * ct.lz[l.index]!);
+      const wall = l.side > 0 ? ct.wallLeft[l.index]! : ct.wallRight[l.index]!;
+      expect(lat).toBeGreaterThan(wall);
+      expect(lat).toBeLessThan(wall + 0.35);
+      onKerb++;
+    }
+    expect(onKerb).toBeGreaterThan(10);
+  });
+
+  it('추적 카메라(노면 위 1.7m)에서 안벽 갓돌 너머 수평선 아래 5.5° 넘게 바다가 보인다(산책로를 낮춘 덕)', () => {
+    let worst = Infinity;
+    for (let i = 0; i < ct.count; i += 10) {
+      if (cp.seaside.right[i]! < 1) continue;
+      // 오른쪽(바다 쪽) 수평 방향으로 해안선까지 거리.
+      const rx = -ct.lx[i]!;
+      const rz = -ct.lz[i]!;
+      let d = ct.wallRight[i]!;
+      while (d < 200 && !cp.isSea(ct.px[i]! + rx * d, ct.pz[i]! + rz * d)) d += 0.5;
+      if (d >= 200) continue;
+      const eye = ct.py[i]! + 1.7;
+      const coping = cp.groundAt(ct.px[i]! + rx * (d - 3), ct.pz[i]! + rz * (d - 3)) + 0.05 + SEAWALL.capRise;
+      worst = Math.min(worst, (Math.atan((eye - coping) / d) * 180) / Math.PI);
+    }
+    expect(worst).toBeGreaterThan(5.5);
   });
 
   it('런오프: 바다 쪽 방호벽 구간 밖은 8m 이상, 그 구간만 2.2m 이상(줄인 런오프가 구간 밖으로 새지 않는다)', () => {

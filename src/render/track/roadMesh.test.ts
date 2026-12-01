@@ -3,9 +3,9 @@ import type { BufferGeometry } from 'three';
 import { COAST_CIRCUIT } from '../../data/tracks/coast';
 import { PROVING_GROUND } from '../../data/tracks/proving';
 import { buildTrack, createTrackQuery } from '../../sim/track/track';
-import { buildRoadGeometry, buildRunoffGeometry, buildCurbGeometry, buildFenceGeometry, buildRailGeometry, buildWallGeometry } from './roadMesh';
+import { buildRoadGeometry, buildRunoffGeometry, buildCurbGeometry, buildFenceGeometry, buildRailGeometry, buildRetainingGeometry, buildWallGeometry } from './roadMesh';
 import { planCity } from './scenery/cityPlan';
-import { SEASIDE_KERB } from './seaside';
+import { SEASIDE_KERB, promenadeY } from './seaside';
 
 const track = buildTrack(PROVING_GROUND.layout);
 
@@ -162,8 +162,35 @@ describe('해안 도로: 바다 쪽 낮은 방호벽 + 유리 난간', () => {
     expect(finite(rail.glass) && finite(rail.frame)).toBe(true);
   });
 
+  it('옹벽: 바다 쪽 구간의 방호벽 바깥면이 노면(+받침)에서 낮춘 산책로 아래까지 내려간다', () => {
+    const geo = buildRetainingGeometry(coast, low)!;
+    const p = geo.getAttribute('position');
+    expect(p.count).toBeGreaterThan(0);
+    const q = createTrackQuery();
+    let hint = -1;
+    let lowest = Infinity;
+    let inside = 0;
+    let total = 0;
+    for (let v = 0; v < p.count; v += 5) {
+      coast.query(p.getX(v), p.getY(v), p.getZ(v), q, hint);
+      hint = q.index;
+      total++;
+      if (blendAt(seaSide, q.index) > 0) inside++;
+      expect(Math.sign(q.lateral)).toBe(seaSide);
+      const wallDist = seaSide > 0 ? coast.wallLeft[q.index]! : coast.wallRight[q.index]!;
+      expect(Math.abs(Math.abs(q.lateral) - (wallDist + 0.35))).toBeLessThan(0.3);
+      lowest = Math.min(lowest, p.getY(v) - promenadeY(coast.py[q.index]!, blendAt(seaSide, q.index)));
+    }
+    expect(lowest).toBeLessThan(0);
+    // 끝(구간 경계) 몇 점 말고는 모두 바다 쪽 구간 안.
+    expect(inside / total).toBeGreaterThan(0.98);
+    expect(finite(geo)).toBe(true);
+    expect(geo.getAttribute('aBoard').getX(0)).toBe(0);
+  });
+
   it('바다가 없는 트랙에는 난간이 없다', () => {
     const zero = { left: new Float32Array(coast.count), right: new Float32Array(coast.count) };
     expect(buildRailGeometry(coast, zero)).toBeUndefined();
+    expect(buildRetainingGeometry(coast, zero)).toBeUndefined();
   });
 });

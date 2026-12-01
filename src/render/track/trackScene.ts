@@ -4,7 +4,7 @@ import type { TrackDef } from '../../data/tracks/types';
 import type { RacingLine } from '../../sim/ai/racingLine';
 import type { Track } from '../../sim/track/track';
 import type { QualitySettings } from '../core/quality';
-import { buildCurbGeometry, buildEmbankmentGeometry, buildFenceGeometry, buildRailGeometry, buildRoadGeometry, buildRunoffGeometry, buildWallGeometry } from './roadMesh';
+import { buildCurbGeometry, buildEmbankmentGeometry, buildFenceGeometry, buildRailGeometry, buildRetainingGeometry, buildRoadGeometry, buildRunoffGeometry, buildWallGeometry } from './roadMesh';
 import { buildCityScenery } from './scenery/city';
 import { LAMP_OFFSET, LAMP_SPACING, type LampSpot } from './scenery/cityPlan';
 import { createCurbMaterial, createFenceMaterial, createGlassMaterial, createRailMaterial, createRoadMaterial, createRunoffMaterial, createWallMaterial, type LampLayout } from './trackMaterials';
@@ -63,6 +63,9 @@ export function buildTrackScene(track: Track, def: TrackDef, quality: QualitySet
   add(buildWallGeometry(track, 0.95, 0.35, low), createWallMaterial(), true);
   if (city) {
     add(buildFenceGeometry(track, 0.95, 2.6, low), createFenceMaterial(), false, false);
+    // 노면과 낮춘 바다 쪽 산책로 사이 옹벽(방호벽 바깥면이 산책로까지 내려간다).
+    const retaining = low && buildRetainingGeometry(track, low);
+    if (retaining) add(retaining, createWallMaterial(), true);
     const rail = low && buildRailGeometry(track, low);
     if (rail) {
       add(rail.frame, createRailMaterial(), false);

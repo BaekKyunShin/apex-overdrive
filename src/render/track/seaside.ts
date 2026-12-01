@@ -12,6 +12,17 @@ export const SEASIDE = { probe: 40, close: 20, ramp: 25 } as const;
  */
 export const SEASIDE_KERB = 0.13;
 
+/**
+ * 바다 쪽 산책로 높이(m): 노면(해안 스위퍼 2.8m)보다 낮춘 물가 보도. 안벽 갓돌도 이 높이를 따라 내려와(수면 위 약 2.2m)
+ * 추적 카메라에서 갓돌 너머로 가까운 물이 보인다(보도가 노면 높이면 갓돌 윗선이 물을 거의 다 가린다).
+ */
+export const SEASIDE_PROMENADE = 0.8;
+
+/** 바다 쪽 방호벽 너머 땅 높이: 노면에서 산책로 높이까지 blend로(노면보다 높아지지 않는다). */
+export function promenadeY(roadY: number, blend: number): number {
+  return roadY + (Math.min(roadY, SEASIDE_PROMENADE) - roadY) * blend;
+}
+
 /** 트랙 샘플마다 쪽별 "낮은 방호벽 정도"(0 = 원래 벽·펜스, 1 = 낮은 벽 + 유리 난간). */
 export interface SeasideProfile {
   left: Float32Array;

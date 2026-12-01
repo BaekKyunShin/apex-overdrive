@@ -1,7 +1,7 @@
 import { createRng, type Rng } from '../../../core/rng';
 import type { Overpass, TrackDef } from '../../../data/tracks/types';
 import type { Track } from '../../../sim/track/track';
-import { seasideProfile, type SeasideProfile } from '../seaside';
+import { promenadeY, seasideProfile, type SeasideProfile } from '../seaside';
 import { Footprints, TrackField, nearestSampleGrid, type NearestGrid } from './placement';
 
 export type { Overpass } from '../../../data/tracks/types';
@@ -126,6 +126,9 @@ type Zone = 'downtown' | 'harbor' | 'mid' | 'seafront';
 const SEAFRONT_DEPTH = 160;
 const DOWNTOWN_DEPTH = 450;
 
+/** 방호벽 두께(m, roadMesh.buildWallGeometry와 같다): 해안 도로 바다 쪽은 이 바깥부터 낮춘 산책로. */
+const SEASIDE_BARRIER_T = 0.35;
+
 /** 해안 도로 바다 쪽 산책로 나무: 15m 칸 every개마다 하나, 방호벽에서 behind(m) 뒤. */
 const SEA_TREE = { every: 5, behind: 9.5 } as const;
 
@@ -183,7 +186,8 @@ export function planCity(track: Track, def: TrackDef, seed: number, density: num
     return seaZ[k]! + (seaZ[k + 1]! - seaZ[k]!) * t;
   };
   const isSea = (x: number, z: number) => z < seaLimit(x);
-  const seaside: SeasideProfile = def.scenery?.seaside ? seasideProfile(track, isSea) : { left: new Float32Array(n), right: new Float32Array(n) };
+  const seasideOn = def.scenery?.seaside === true;
+  const seaside: SeasideProfile = seasideOn ? seasideProfile(track, isSea) : { left: new Float32Array(n), right: new Float32Array(n) };
   const seaEdge: [number, number][] = [];
   for (let x = seaX0; x <= seaX0 + (seaCols - 1) * seaStep; x += 10) seaEdge.push([x, seaLimit(x)]);
 
@@ -198,7 +202,15 @@ export function planCity(track: Track, def: TrackDef, seed: number, density: num
     const cz = Math.floor((z - gz0) / cell);
     if (cx < 0 || cz < 0 || cx >= near.nx || cz >= near.nz) return 1;
     const i = near.index[cz * near.nx + cx]!;
-    return i < 0 ? 1 : track.py[i]! - 0.06;
+    if (i < 0) return 1;
+    const road = track.py[i]! - 0.06;
+    if (!seasideOn) return road;
+    // 해안 도로: 바다 쪽 방호벽 너머(벽 두께 바깥)는 낮춘 산책로(seaside.promenadeY).
+    const lat = (x - track.px[i]!) * track.lx[i]! + (z - track.pz[i]!) * track.lz[i]!;
+    const blend = (lat > 0 ? seaside.left : seaside.right)[i]!;
+    if (blend <= 0) return road;
+    const wall = lat > 0 ? track.wallLeft[i]! : track.wallRight[i]!;
+    return Math.abs(lat) < wall + SEASIDE_BARRIER_T ? road : promenadeY(road, blend);
   };
 
   const rectOnLand = (x: number, z: number, yaw: number, w: number, d: number): boolean => {
@@ -373,7 +385,9 @@ export function planCity(track: Track, def: TrackDef, seed: number, density: num
     if (Math.abs(i - startI) < 10) continue;
     const wall = side > 0 ? track.wallLeft[i]! : track.wallRight[i]!;
     const hw = track.halfWidth[i]!;
-    const base = side * (wall + 0.7);
+    // 해안 도로 바다 쪽: 방호벽 받침(두께 가운데) 위에 선다(그 너머는 낮춘 산책로라 노면 높이에 서면 뜬다).
+    const onKerb = (side > 0 ? seaside.left : seaside.right)[i]! > 0;
+    const base = side * (wall + (onKerb ? SEASIDE_BARRIER_T / 2 : 0.7));
     const head = side * Math.max(hw - 0.6, wall - 2.6);
     const x = track.px[i]! + track.lx[i]! * base;
     const z = track.pz[i]! + track.lz[i]! * base;

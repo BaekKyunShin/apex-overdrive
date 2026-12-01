@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { PROVING_GROUND } from '../../data/tracks/proving';
 import { buildTrack } from '../../sim/track/track';
-import { SEASIDE_KERB, SEASIDE, seasideProfile, wallHeightAt } from './seaside';
+import { SEAWALL } from '../water/seawall';
+import { SEASIDE_KERB, SEASIDE, SEASIDE_PROMENADE, promenadeY, seasideProfile, wallHeightAt } from './seaside';
 
 const track = buildTrack(PROVING_GROUND.layout);
 const n = track.count;
@@ -69,6 +70,15 @@ describe('seasideProfile — 바다 쪽 낮은 방호벽 구간', () => {
     expect(SEASIDE_KERB).toBeGreaterThanOrEqual(0.12);
     expect(SEASIDE_KERB).toBeLessThanOrEqual(0.15);
     expect((Math.atan((1.7 - SEASIDE_KERB) / 10.8) * 180) / Math.PI).toBeGreaterThan(8);
+  });
+
+  it('바다 쪽 산책로는 노면보다 낮다: 구간 한가운데 SEASIDE_PROMENADE, 구간 밖은 노면, 노면보다 높아지지 않는다', () => {
+    expect(promenadeY(2.8, 1)).toBeCloseTo(SEASIDE_PROMENADE, 6);
+    expect(promenadeY(2.8, 0)).toBe(2.8);
+    expect(promenadeY(2.8, 0.5)).toBeCloseTo((2.8 + SEASIDE_PROMENADE) / 2, 6);
+    expect(promenadeY(0.3, 1)).toBe(0.3);
+    // 안벽 갓돌(보도 + 0.05 + 솟음)은 잔잔한 수면(−1.2) 위 1.8m 이상: 파 마루·물거품이 보도에 닿지 않는다.
+    expect(SEASIDE_PROMENADE + 0.05 + SEAWALL.capRise - -1.2).toBeGreaterThanOrEqual(1.8);
   });
 
   it('벽 높이: 0이면 원래 높이, 1이면 낮은 방호벽', () => {

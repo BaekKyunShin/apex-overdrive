@@ -1,7 +1,7 @@
 import { BufferGeometry, Float32BufferAttribute, Uint32BufferAttribute } from 'three';
 import { CURB_WIDTH, SURFACE_IDS, type SurfaceId } from '../../sim/track/surfaces';
 import type { Track } from '../../sim/track/track';
-import { wallHeightAt, type SeasideProfile } from './seaside';
+import { promenadeY, wallHeightAt, type SeasideProfile } from './seaside';
 
 /** 표면별 런오프 색(선형 공간 RGB). */
 const RUNOFF_COLOR: Record<SurfaceId, [number, number, number]> = {
@@ -411,6 +411,58 @@ export function buildRailGeometry(track: Track, low: SeasideProfile, wallHeight 
     return geo;
   };
   return { glass: make(gPos, gNor, gIdx, gUv), frame: make(fPos, fNor, fIdx) };
+}
+
+/**
+ * 해안 도로 옹벽: 바다 쪽 구간(low > 0)에서 방호벽 바깥면이 받침 윗면부터 낮춘 산책로(seaside.promenadeY) 아래 0.4m까지
+ * 내려간다(노면과 산책로 높이 차를 막는 콘크리트 면, 바다 쪽을 본다). 벽 재질을 그대로 쓰고 광고판은 없다(aBoard 0).
+ * 그런 구간이 없으면 undefined.
+ */
+export function buildRetainingGeometry(track: Track, low: SeasideProfile, thickness = 0.35): BufferGeometry | undefined {
+  const pos: number[] = [];
+  const nor: number[] = [];
+  const uv: number[] = [];
+  const idx: number[] = [];
+  const a = {} as Ring;
+  const b = {} as Ring;
+  const n = track.count;
+  const corner = (g: Ring, side: number): { x: number; z: number; top: number; bottom: number } => {
+    const wall = side > 0 ? track.wallLeft[g.i]! : track.wallRight[g.i]!;
+    const lat = (wall + thickness) * side;
+    const road = surfaceY(g, wall * side);
+    const blend = lowAt(low, side, g.i);
+    return { x: g.cx + g.lhx * lat, z: g.cz + g.lhz * lat, top: road + wallHeightAt(0.95, blend), bottom: promenadeY(g.cy, blend) - 0.4 };
+  };
+  for (const side of [1, -1]) {
+    for (let r = 0; r < n; r++) {
+      if (lowAt(low, side, r) <= 0 || lowAt(low, side, (r + 1) % n) <= 0) continue;
+      ring(track, r, a);
+      ring(track, r + 1, b);
+      const p = corner(a, side);
+      const q = corner(b, side);
+      const v = pos.length / 3;
+      const nx = a.lhx * side;
+      const nz = a.lhz * side;
+      // 바깥(바다 쪽)을 보는 면: 위 → 아래 순서로 감는다.
+      pos.push(p.x, p.top, p.z, p.x, p.bottom, p.z, q.x, q.bottom, q.z, q.x, q.top, q.z);
+      for (let k = 0; k < 4; k++) nor.push(nx, 0, nz);
+      const ua = (a.s / BOARD) * side;
+      const ub = (b.s / BOARD) * side;
+      // v: 높이(m)를 벽 높이 단위로(받침 윗면 0 → 아래로 늘어난다). 광고판 범위 밖이라 맨 콘크리트.
+      uv.push(ua, 0, ua, (p.top - p.bottom) / 0.95, ub, (q.top - q.bottom) / 0.95, ub, 0);
+      if (side > 0) idx.push(v, v + 1, v + 2, v, v + 2, v + 3);
+      else idx.push(v, v + 2, v + 1, v, v + 3, v + 2);
+    }
+  }
+  if (pos.length === 0) return undefined;
+  const geo = new BufferGeometry();
+  geo.setAttribute('position', new Float32BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new Float32BufferAttribute(nor, 3));
+  geo.setAttribute('uv', new Float32BufferAttribute(uv, 2));
+  geo.setAttribute('aBoard', new Float32BufferAttribute(new Float32Array(pos.length / 3), 1));
+  geo.setIndex(idx);
+  geo.computeBoundingSphere();
+  return geo;
 }
 
 /** 벽 바깥에서 주변 지면(baseY)까지 내려가는 비탈(고가 구간이 떠 보이지 않게). */
