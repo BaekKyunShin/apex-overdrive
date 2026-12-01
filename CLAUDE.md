@@ -11,7 +11,7 @@ APEX OVERDRIVE — Three.js(WebGL) 기반 브라우저 3D 레이싱 게임. 순�
 |---|---|
 | `npm run dev` | 개발 서버 `http://localhost:5173` (포트 고정 — 바뀌면 localStorage 출처가 달라져 저장 기록이 안 보인다) |
 | `npm test` | 단위 테스트(vitest `unit`, node) — `src/**/*.test.ts` |
-| `npm run test:browser` | 실제 크로미움에서 WebGL·셰이더·DOM — `*.browser.test.ts` |
+| `npm run test:browser` | 실제 크로미움에서 WebGL·셰이더·DOM — `*.browser.test.ts`. 파일은 순서대로 돈다(`fileParallelism: false` — 동시에 돌리면 GPU 경합으로 매번 다른 시험이 시간 초과) |
 | `npm run test:slow` | 긴 시뮬레이션(AI 완주 등) — `*.slow.test.ts` + 게임 전체를 짓는 브라우저 시험(트랙 바꾸기) — `*.browser.slow.test.ts`(다른 브라우저 시험과 같이 돌면 탭 메인 스레드를 막아 그쪽이 시간 초과) |
 | `npm run test:e2e` | Playwright. 직접 `vite build && vite preview`(4173)를 띄운다. 크로미움 전체 + WebKit은 `@smoke`만 |
 | `npm run typecheck` / `npm run build` | 타입 검사 / 타입 검사 + 빌드 |
@@ -26,7 +26,7 @@ APEX OVERDRIVE — Three.js(WebGL) 기반 브라우저 3D 레이싱 게임. 순�
 |---|---|---|
 | `car` | 차 id(`src/data/cars.ts`, 예 `porsche-911-gt3-rs`) | 플레이어 차 |
 | `paint` | 여섯 자리 16진수(예 `2366c4`) | 플레이어 차 색 |
-| `track` | `city`(기본) · `proving`(시험 트랙) | `src/data/tracks/index.ts` |
+| `track` | `city`(기본) · `coast`(크레센트 베이, 쉬운 해안 코스) · `proving`(시험 트랙) | `src/data/tracks/index.ts`. 메뉴로 시작하면 마지막에 고른 트랙(`save.last.trackId`) |
 | `tod` / `weather` | `day`·`sunset`·`night` / `clear`·`rain`·`fog`·`snow` | 시간대·날씨 |
 | `laps` / `ai` | 1~10 / 0~7 | 랩 수 / AI 상대 수 |
 | `seed` | 정수 | 장면·레이스 시드(기본 7) |
@@ -59,7 +59,8 @@ src/app      App(저장소→Game→Menu) · Game(주행 장면·게임 루프) 
 src/sim      순수 시뮬레이션 — vehicle(물리·타이어·파워트레인·스탯 보정) · track(곡선·위치 조회·노면) · collision
              race(progress 체크포인트·섹터·역주행 · standings · session · slipstream · drift) · ai(racingLine 곡률 최소화 · driver)
 src/render   core(pipeline·후처리·motionBlur·speedEffect·quality) · env(사진 하늘·PMREM 반사맵) · car(실사 모델 로더 modelCar/carModels + 파라메트릭 차체)
-             track(도로·지형, scenery/: city·cityPlan·venue·propsPlan/streetProps·trees·massing/rooftops/storefront·buildingMaterial) · fx · weather · camera(chase)
+             track(도로·지형, seaside(바다 쪽 낮은 방호벽·유리 난간 구간), scenery/: city·cityPlan·venue·propsPlan/streetProps·trees·massing/rooftops/storefront·buildingMaterial·skylineMaterial·farShore)
+             water(바다: waves 거스트너 파·seaState·shoreField·oceanGrid·ocean 재질·seawall 안벽/방파석) · fx · weather · camera(chase·cinematic)
 src/audio    AudioEngine · engineSynth(코드 합성 엔진음) · passBy(스치는 휙 소리) · driftVoice(타이어 비명)
 src/ui       kit(디자인 토큰 tokens.css · 부품 kit.css/parts.ts · 방향키 포커스 focus.ts · 조작 안내 줄) · hud(타이밍 타워·속도계·미니맵·드리프트 계기·배너·결과표·시네마틱 자막)
              menu(Menu.ts 화면 전환·이력 · model.ts 뷰모델 · screens/ 화면별 모듈: 타이틀·메인·차고·레이스 설정·기록·설정·크레딧·일시정지·결과)
@@ -69,6 +70,7 @@ src/data     차 12종 스펙 · 트랙 · 시간대·날씨 · 가상 드라이
 
 - `src/sim`은 렌더링과 분리된 순수 TS(120Hz 고정 스텝 + 렌더 보간, 시드 RNG로 결정론). 렌더러·오디오는 시뮬레이션 상태를 **읽기만** 한다. 날씨 그립 배수만 시뮬레이션으로 넘긴다.
 - AI 차는 플레이어와 같은 `Vehicle` 물리를 쓰고 입력(조향·가속·제동·니트로)만 만든다.
+- 트랙: `TrackDef.scenery`(`zoning`·`overpass?`·`seaside?`)가 있으면 도시 배경 생성기를 쓴다(도심·해안 공용, 바다는 "각 x열에서 가장 남쪽 도로 가장자리보다 남쪽"). 실행 중 트랙 바꾸기는 `Game.setTrack` → `loadTrack`(옛 장면·반사 프로브·가로등 불빛·수면 반사 수신자를 버리고 새로 짓는다, 약 0.3초 + 첫 프레임 0.6~0.9초 → 메뉴에서는 가림막 아래서). `TrackDef.introAerial`이 있으면 출발 전 시네마틱 맨 앞에 항공 컷.
 - 차 화면: 파라메트릭 차체를 먼저 띄우고 실사 GLB가 도착하면 바꿔 끼운다. 메뉴(차고) 미리보기에서는 지금 차를 보여 주다가 새 실사 모델이 준비되면 바꾼다. AI 차는 가벼운 버전(`lite`)을 쓴다.
 - 첫 화면(메뉴로 시작할 때): 플레이어 차 실사 모델·하늘 사진이 자리 잡을 때까지 장면을 페이지 배경색 판으로 가리고(로고는 위에 먼저 선다) 카메라가 다가오며 밝힌다(`src/app/firstReveal.ts`·`src/ui/sceneVeil.ts`·`MenuStage.arrive`, 최대 20초 기다림). 상대 차 원본은 플레이어 차를 받은 뒤에 받는다(`LoadGate`). 처음 온 사람의 기본 차는 람보르기니 SVJ(`defaultSave`), 그 뒤로는 마지막으로 고른 차다.
 - UI 디자인 규칙("Pit Wall": 글꼴 세 벌 Wanted Sans·Zalando Sans SemiExpanded·Barlow Semi Condensed, 흰 포커스 판, 가림막·세그먼트·숫자 단위·언어 규칙)은 [`docs/plans/2026-11-12-ui-redesign-design.md`](docs/plans/2026-11-12-ui-redesign-design.md) 3절·8절. 새 화면·부품은 `src/ui/kit`의 토큰과 부품만 쓴다(기울임·skew·평행사변형 금지). 트랙 간판·노면 글자(캔버스 텍스처)는 Saira를 쓴다.
