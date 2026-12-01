@@ -50,6 +50,11 @@ export interface OceanOptions {
   rocks?: readonly RockSpot[];
   /** 물가 가로등 갓 위치(밤에 수면에 세로로 일렁이는 빛기둥). 물에서 먼 것은 넣지 않아도 된다. */
   lamps?: readonly (readonly [number, number, number])[];
+  /**
+   * 만 건너편 불빛 띠(먼 해안선·스카이라인): 중심(cx, cz)에서 반지름 r, 각 a0~a1(x = sin, z = cos) 호. 밤에 수면에 은은히 비친다.
+   * 화면 반사(SSR)는 3km 밖을 맞히지 못해서 해석적으로 계산한다.
+   */
+  farLights?: { cx: number; cz: number; r: number; a0: number; a1: number };
 }
 
 export interface Ocean {
@@ -201,6 +206,8 @@ export function buildOcean(opts: OceanOptions): Ocean {
     uSeaDirRough: { value: 0 },
     /** 빛기둥을 계산할 가로등(가까운 순, w = 1이면 켜짐). */
     uSeaLamps: { value: Array.from({ length: SEA_LAMPS }, () => new Vector4()) },
+    uSeaFar: { value: new Vector4(opts.farLights?.cx ?? 0, opts.farLights?.cz ?? 0, opts.farLights?.r ?? 0, opts.level) },
+    uSeaFarArc: { value: new Vector2(opts.farLights?.a0 ?? 0, opts.farLights?.a1 ?? 0) },
     uSeaRockTex: { value: rockTex },
     uSeaNormalTex: normalSlot,
     uSeaFoamTex: foamSlot,
@@ -272,6 +279,8 @@ uniform float uSeaSpecMax;
 uniform float uSeaGlint;
 uniform float uSeaDirRough;
 uniform vec4 uSeaLamps[${SEA_LAMPS}];
+uniform vec4 uSeaFar;
+uniform vec2 uSeaFarArc;
 const vec3 SEA_LAMP_COLOR = vec3(1.0, 0.78, 0.52);
 /**
  * 가로등이 수면에 만드는 빛기둥: 시선 방향(화면 세로)으로 늘인 비등방 GGX(노면 trackMaterials의 streakGGX와 같은 식).
@@ -486,6 +495,39 @@ if (uStreetLights > 0.01) {
     sLampSpec += vec3(seaStreakGGX(sNLow, geometryViewDir, L, sLa, sStretch) / max(d2, 9.0));
   }
   reflectedLight.directSpecular += SEA_LAMP_COLOR * sLampSpec * (${glf(SEA_LAMP_CANDELA)} * uStreetLights * (1.0 - sFoam));
+}
+// 만 건너편 불빛(먼 해안 가로등·창, 스카이라인 창)의 반사: 물결 법선(낮은 주파수)으로 튄 광선이 건너편 호에 닿는 높이가
+// 불빛 띠(수면 위 1~30m, 그 위 스카이라인은 옅게) 안이면 비친다. 스치는 각이라 옆으로는 좁고 세로로 긴 빛 줄이 된다.
+if (uWindowLights > 0.01 && uSeaFar.z > 0.0) {
+  vec3 sRw = (vec4(reflect(-geometryViewDir, sNLow), 0.0) * viewMatrix).xyz;
+  float sRl = length(sRw.xz);
+  if (sRw.y > -0.01 && sRl > 1e-3) {
+    vec2 sDir = sRw.xz / sRl;
+    vec2 sO = vSeaW.xz - uSeaFar.xy;
+    float sB = dot(sO, sDir);
+    float sDisc = sB * sB - (dot(sO, sO) - uSeaFar.z * uSeaFar.z);
+    if (sDisc > 0.0) {
+      float sT = -sB + sqrt(sDisc);
+      vec2 sHit = sO + sDir * sT;
+      float sAz = atan(sHit.x, sHit.y);
+      if (sAz < 0.0) sAz += 6.2831853;
+      float sIn = smoothstep(uSeaFarArc.x, uSeaFarArc.x + 0.1, sAz) * (1.0 - smoothstep(uSeaFarArc.y - 0.1, uSeaFarArc.y, sAz));
+      float sHy = vSeaW.y + sT * sRw.y / sRl - uSeaFar.w;
+      // 거칠기만큼 높이 범위를 넓힌다(먼 물은 거칠어 빛 줄이 위아래로 번진다).
+      float sSp = 2.0 + sT * sRoughIbl * sRoughIbl * 0.5;
+      // 낮은 땅(가로등·저층 창, 0~12m)은 진하게, 그 위 스카이라인 창은 옅게(빌딩 사이는 비어 있다).
+      float sBand = smoothstep(-sSp, sSp * 0.5, sHy) * ((1.0 - smoothstep(8.0, 14.0 + sSp, sHy)) + 0.25 * (1.0 - smoothstep(20.0, 160.0 + sSp, sHy)));
+      // 불빛 덩어리: 호를 따라 밝고 어두운 곳(건물 무리·가로등 줄).
+      float sCl = rNoise(vec2(sAz * 420.0, 1.7)) * 0.7 + rNoise(vec2(sAz * 1700.0, 5.3)) * 0.3;
+      float sFar = 1.0;
+      #if defined(USE_FOG) && defined(FOG_EXP2)
+        sFar = exp(-pow(fogDensity * 0.32 * sT, 2.0));
+      #endif
+      float sF = 0.02 + 0.98 * pow(1.0 - clamp(dot(sNLow, geometryViewDir), 0.0, 1.0), 5.0);
+      // 세기: 띠 자체의 평균 밝기(불빛 점이 차지하는 비율이 작다) 수준. 더 세면 수평선 아래가 빛 벽이 된다.
+      reflectedLight.indirectSpecular += vec3(1.0, 0.8, 0.58) * (sIn * sBand * (0.1 + 0.9 * sCl * sCl * sCl) * sFar * sF * uWindowLights * uWindowLights * 0.07 * (1.0 - sFoam));
+    }
+  }
 }
 #if NUM_DIR_LIGHTS > 0
 {
