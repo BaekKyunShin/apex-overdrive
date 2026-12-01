@@ -1,0 +1,50 @@
+import { expect, test, type Page } from '@playwright/test';
+
+/** 타이틀 → 메인 → 레이스 설정. */
+async function toSetup(page: Page): Promise<void> {
+  await expect(page.locator('html')).toHaveAttribute('data-ready', '1');
+  await expect(page.locator('.mn-title')).toBeVisible();
+  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: '레이스 시작' }).click();
+  await expect(page.locator('.mn-head')).toHaveText('레이스 설정');
+}
+
+const saved = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem('apex-overdrive:save')!).settings);
+
+test('느린 PC(흉내): 첫 출발에 품질 안내 → 낮추고 출발하면 다시 열려 낮음으로 바로 달린다', async ({ page }) => {
+  test.setTimeout(180_000);
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('/?perfcheck=slow');
+  await toSetup(page);
+  await page.getByRole('button', { name: '출발', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: '그래픽 품질' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText('지금 품질(높음)');
+  await dialog.getByRole('button', { name: '낮음으로 낮추고 출발' }).click();
+  // 다시 열리면 메뉴 없이 바로 출발 전 시네마틱.
+  await expect(page.locator('html')).toHaveAttribute('data-phase', 'intro', { timeout: 90_000 });
+  await expect(page.locator('.mn')).toBeHidden();
+  expect(await saved(page)).toMatchObject({ quality: 'low', qualityCheck: 'answered' });
+  // 낮음 품질은 MSAA를 쓰지 않는다(실제로 낮음으로 열렸다).
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __apex?: { drs?: { msaa: number } } }).__apex?.drs?.msaa)).toBe(0);
+  expect(errors).toEqual([]);
+});
+
+test('그대로 출발하면 지금 품질로 달리고, 다시 열어도 묻지 않는다', async ({ page }) => {
+  test.setTimeout(180_000);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('/?perfcheck=slow');
+  await toSetup(page);
+  await page.getByRole('button', { name: '출발', exact: true }).click();
+  await page.getByRole('dialog', { name: '그래픽 품질' }).getByRole('button', { name: '그대로 출발' }).click();
+  await expect(page.locator('.mn')).toBeHidden();
+  await expect(page.locator('html')).toHaveAttribute('data-phase', 'intro');
+  expect(await saved(page)).toMatchObject({ quality: 'high', qualityCheck: 'answered' });
+  await page.goto('/?perfcheck=slow');
+  await toSetup(page);
+  await page.getByRole('button', { name: '출발', exact: true }).click();
+  await expect(page.locator('.mn')).toBeHidden();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
