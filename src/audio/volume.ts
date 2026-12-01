@@ -5,10 +5,11 @@
 export const REFERENCE_VOLUME = 0.8;
 
 /**
- * 맨 끝(클리퍼 뒤)에서 모든 단계를 한 번 더 줄이는 배수(−6dB).
- * 시스템 소리를 가장 작게 해도 크다는 의견(2026-11-30)에 따라 — 섞음 비율·단계 간 차이는 그대로 둔다.
+ * 맨 끝(클리퍼 뒤)에서 모든 단계를 한 번 더 줄이는 배수(약 −14dB).
+ * 시스템 소리를 가장 작게 해도 크다는 의견에 따라 0.5(−6dB, 2026-11-30) → 그 40%(2026-12-01).
+ * 섞음 비율·단계 간 차이는 그대로 둔다.
  */
-export const OUTPUT_TRIM = 0.5;
+export const OUTPUT_TRIM = 0.2;
 
 /** 출력 배수: 귀에 고르게 들리도록 제곱 곡선(작게 0.4 ≈ −12dB, 크게 1 ≈ +4dB). */
 export function volumeGain(volume: number): number {
