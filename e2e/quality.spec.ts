@@ -32,7 +32,7 @@ test('느린 PC(흉내): 첫 출발에 품질 안내 → 낮추고 출발하면 
   expect(errors).toEqual([]);
 });
 
-test('그대로 출발하면 지금 품질로 달리고, 다시 열어도 묻지 않는다', async ({ page }) => {
+test('그대로 출발하면 지금 품질로 달리고, 다시 열어도 묻지 않는다', async ({ page, context }) => {
   test.setTimeout(180_000);
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.goto('/?perfcheck=slow');
@@ -42,9 +42,38 @@ test('그대로 출발하면 지금 품질로 달리고, 다시 열어도 묻지
   await expect(page.locator('.mn')).toBeHidden();
   await expect(page.locator('html')).toHaveAttribute('data-phase', 'intro');
   expect(await saved(page)).toMatchObject({ quality: 'high', qualityCheck: 'answered' });
-  await page.goto('/?perfcheck=slow');
+  // 시네마틱 도중 떠나지 않고 창을 닫은 뒤 새로 연다(같은 저장소).
+  await page.close();
+  const again = await context.newPage();
+  await again.setViewportSize({ width: 1280, height: 720 });
+  await again.goto('/?perfcheck=slow');
+  await toSetup(again);
+  await again.getByRole('button', { name: '출발', exact: true }).click();
+  await expect(again.locator('.mn')).toBeHidden();
+  await expect(again.getByRole('dialog')).toHaveCount(0);
+});
+
+test('기본 흐름(주소 파라미터 없음): 메뉴에서 재고, 이 PC가 느리지 않으면 묻지 않고 출발한다', async ({ page }) => {
+  test.setTimeout(180_000);
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('/');
+  await expect(page.locator('html')).toHaveAttribute('data-ready', '1');
+  await expect(page.locator('.mn-title')).toBeVisible();
+  type Perf = { missRatio: number; medianMs: number; seconds: number };
+  const perf = () => page.evaluate(() => (window as unknown as { __apex?: { perf?: Perf } }).__apex?.perf);
+  // 첫 화면 열기·하늘 사진 미리 받기·상대 차 원본 받기가 끝난 뒤 4초를 모은다.
+  await expect.poll(async () => (await perf())?.seconds ?? 0, { timeout: 120_000 }).toBeGreaterThanOrEqual(4);
+  const measured = (await perf())!;
   await toSetup(page);
   await page.getByRole('button', { name: '출발', exact: true }).click();
-  await expect(page.locator('.mn')).toBeHidden();
-  await expect(page.getByRole('dialog')).toHaveCount(0);
+  if (measured.missRatio < 0.25) {
+    await expect(page.locator('html')).toHaveAttribute('data-phase', 'intro');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  } else {
+    // 이 기계가 정말 느리면 안내가 떠야 한다.
+    await expect(page.getByRole('dialog', { name: '그래픽 품질' })).toBeVisible();
+  }
+  expect(errors).toEqual([]);
 });
