@@ -86,6 +86,8 @@ export class Environment {
   private readonly skyUploads = new Map<SkyKey, { upload: SkyPhotoUpload; done: (t: Texture | null) => void }>();
   /** 지금 띠를 올리고 있는 하늘. */
   private skyJob?: SkyKey;
+  /** 미리 받기 중 디코드가 아직 안 끝난 하늘 수. */
+  private skyDecoding = 0;
   private bakeProps?: Object3D;
   private flashLevel = 0;
   private flashDecay = 0;
@@ -237,6 +239,7 @@ export class Environment {
     for (const key of SKY_WARM_ORDER) {
       if (this.photoSkies.has(key)) continue;
       const decoded = chain.then(() => decodeSkyPhoto(this.skyUrl(key)));
+      this.skyDecoding++;
       const p: Promise<Texture | null> = decoded
         .then((parts) => {
           // 디코드하는 사이 메뉴를 떠났으면(releaseSkies가 이 요청을 지웠으면) 버린다.
@@ -256,6 +259,11 @@ export class Environment {
           return this.loadPhotoSky(key);
         });
       this.photoSkies.set(key, p);
+      // 디코드가 끝나면(위에서 올릴 차례에 넣은 뒤) 센다.
+      const decodedOne = (): void => {
+        this.skyDecoding--;
+      };
+      void decoded.then(decodedOne, decodedOne);
       // 다음 장은 이 장의 디코드가 끝나면 시작한다(올리기까지 기다리지는 않는다).
       chain = decoded.then(
         () => undefined,
@@ -320,6 +328,11 @@ export class Environment {
       this.loadedSkies.delete(key);
     }
     for (const key of [...this.photoSkies.keys()]) if (key !== keep) this.photoSkies.delete(key);
+  }
+
+  /** 하늘 사진을 미리 받는 중인지(디코드 또는 GPU에 올리기가 남았다): 띠 올리기는 프레임이 길어 메뉴 성능 표본에서 뺀다. */
+  get warmingSkies(): boolean {
+    return this.skyDecoding > 0 || this.skyUploads.size > 0;
   }
 
   /** 지금 조건의 하늘이 자리 잡았는지: 사진을 받아 끼웠거나, 못 받아 계산 하늘로 정해졌다(받는 중이면 거짓). */

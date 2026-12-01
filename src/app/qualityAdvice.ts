@@ -3,37 +3,26 @@ import type { PerfCheck } from './launchParams';
 import type { PerfReading } from './perfProbe';
 
 /**
- * 출발 전 품질 안내(순수 로직): 플레이어가 보는 것을 잰다 — 해상도 자동 조절이 자리 잡은 뒤 메뉴 rAF 간격 중앙값.
- * 해상도 자동 조절이 먼저 나선다(느리면 MSAA·해상도를 내린다). 그래도 중앙값이 느리면 이미 맨 아래 단계라는 뜻이라
- * 그때만 낮출 단계를 고른다. GPU 타이머(EXT_disjoint_timer_query)는 판정에 쓰지 않는다: ANGLE-Metal 측정에서
- * 타이머 12ms인데 실제 프레임 간격은 4.5ms였다 — 겹쳐 도는 프레임 때문에 경과 시간이 비용이 아니다(윈도우는 확인할 수 없다).
- * 경계 PC(메뉴 55~60fps)는 묻지 않는 쪽을 택한다: 빠른 PC에 잘못 묻는 것이 가장 피할 일이다.
+ * 출발 전 품질 안내(순수 로직): 플레이어가 보는 것을 잰다 — 조용한 메뉴 프레임의 rAF 간격이 목표 주기를 놓친 비율
+ * (src/app/perfProbe.ts). 기준은 이렇게 정했다.
+ * - GPU 타이머(EXT_disjoint_timer_query)는 쓰지 않는다: ANGLE-Metal 측정에서 타이머 12ms인데 실제 프레임 간격은 4.5ms였다
+ *   — 겹쳐 도는 프레임 때문에 경과 시간이 비용이 아니다(윈도우는 확인할 수 없다).
+ * - 화면 주기에 견준다(src/app/framePeriod.ts): 절전 모드의 30fps 상한·50Hz 화면·4K 30Hz 모니터처럼 상한에 묶인 빠른 PC는
+ *   간격이 길어도 놓친 프레임이 없어 묻지 않는다.
+ * - 해상도 자동 조절이 먼저 나선다(느리면 MSAA·해상도를 내린다). 단계가 자리 잡은 뒤에만 재므로, 그래도 놓치면 이미 맨 아래 단계다.
+ * - 25%: 60Hz에서 네 프레임 중 하나 이상 놓침 = 메뉴 약 48fps 미만 → 레이스(메뉴보다 약 15% 무겁다) 약 42fps 미만.
+ *   이만큼 느리면 중간으로는 레이스 60fps에 못 미치므로 늘 낮음을 권한다.
+ * - 경계 PC(메뉴 약 48~60fps)는 일부러 묻지 않는다: 빠른 PC에 잘못 묻는 것이 가장 피할 일이다.
  */
 export const ADVICE = {
-  /** 메뉴 프레임 간격 중앙값이 이보다 길면(ms) 느린 PC — 60Hz에서 약 55fps 미만, 빠른 PC는 16.7·8.3ms에 붙는다. */
-  slowMs: 18,
-  /** 메뉴 → 레이스 비용 배수(2026-12-01 측정: 메뉴 8.0~8.3ms, 레이스 8.8~9.2ms). */
-  raceFactor: 1.15,
-  /** 예상 레이스 프레임 간격 상한(ms): 60fps 한 프레임. */
-  budgetMs: 16.7,
+  /** 놓친 프레임 비율이 이 이상이면 느린 PC(60Hz에서 메뉴 약 48fps 미만). */
+  missShare: 0.25,
 } as const;
 
-/** 품질 단계별 상대 비용(레이스 1080p: 높음 9.0 · 중간 7.2 · 낮음 4.0ms). */
-export const LEVEL_COST: Readonly<Record<QualityLevel, number>> = { high: 1, medium: 0.8, low: 0.45 };
-
-const LOWER: Readonly<Record<QualityLevel, readonly QualityLevel[]>> = { high: ['medium', 'low'], medium: ['low'], low: [] };
-
-/**
- * 낮출 단계(필요 없으면 undefined). 메뉴가 느리면 레이스 간격을 내다보고(raceFactor), 단계 비로 환산해
- * 60fps 안에 드는 가장 높은 단계, 어느 것도 안 되면 낮음.
- */
+/** 낮출 단계(필요 없으면 undefined): 느리면 낮음. 이미 낮음이면 묻지 않는다. */
 export function recommendQuality(current: QualityLevel, r: PerfReading): QualityLevel | undefined {
-  const lower = LOWER[current];
-  if (lower.length === 0) return undefined;
-  if (r.frameMs <= ADVICE.slowMs) return undefined;
-  const race = r.frameMs * ADVICE.raceFactor;
-  for (const level of lower) if ((race * LEVEL_COST[level]) / LEVEL_COST[current] <= ADVICE.budgetMs) return level;
-  return lower[lower.length - 1];
+  if (current === 'low') return undefined;
+  return r.missRatio >= ADVICE.missShare ? 'low' : undefined;
 }
 
 export interface AdviceGate {

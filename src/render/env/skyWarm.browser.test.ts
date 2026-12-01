@@ -23,7 +23,10 @@ describe('하늘 사진 미리 받기(Environment.prewarmSkies)', () => {
     await until(() => env.heldSkies.includes('sunset'));
 
     const before = renderer.info.memory.textures;
+    expect(env.warmingSkies).toBe(false);
     env.prewarmSkies();
+    // 디코드·올리기가 다 끝날 때까지 '미리 받는 중'(메뉴 성능 표본은 이때 재지 않는다).
+    expect(env.warmingSkies).toBe(true);
     // 디코드는 다른 스레드에서 끝난다. 올리기 전에는 쓸 수 있는 하늘이 늘지 않는다.
     await new Promise((r) => setTimeout(r, 1500));
     expect(env.heldSkies).toEqual(['sunset']);
@@ -43,6 +46,7 @@ describe('하늘 사진 미리 받기(Environment.prewarmSkies)', () => {
     // 나머지도 차례로 올라간다.
     for (let k = 0; k < 200 && env.heldSkies.length < 5; k++) env.warmSkies(1, true);
     expect([...env.heldSkies].sort()).toEqual(['day', 'night', 'overcast', 'snow', 'sunset']);
+    expect(env.warmingSkies).toBe(false);
     expect(renderer.info.memory.textures).toBe(before + 4);
     expect(renderer.getContext().getError()).toBe(0);
 
@@ -66,6 +70,7 @@ describe('하늘 사진 미리 받기(Environment.prewarmSkies)', () => {
     expect(env.heldSkies.length).toBeGreaterThanOrEqual(2);
     env.releaseSkies();
     expect(env.heldSkies).toEqual(['night']);
+    await until(() => !env.warmingSkies);
     expect(renderer.info.memory.textures).toBe(held - 4);
     expect(renderer.getContext().getError()).toBe(0);
     renderer.dispose();
