@@ -219,7 +219,7 @@ describe('메인 — 방향키 포커스', () => {
     const { menu } = make();
     menu.show('main');
     const text = root().querySelector('.mn-next')!.textContent!;
-    for (const part of ['네오 시티 서킷', '노을', '맑음', '7대', '911 GT3 RS', '아직 없음']) expect(text).toContain(part);
+    for (const part of ['크레센트 베이 서킷', '노을', '맑음', '7대', '911 GT3 RS', '아직 없음']) expect(text).toContain(part);
   });
 });
 
@@ -488,7 +488,7 @@ describe('Tab — 흰 판과 실제 포커스가 갈라지지 않는다', () => 
       seen.push(focused()?.getAttribute('aria-label') ?? focusedText());
       together();
     }
-    expect(seen).toEqual(['차 바꾸기', '네오 시티 서킷', '노을', '맑음', '3랩', '7대', '출발']);
+    expect(seen).toEqual(['차 바꾸기', '크레센트 베이 서킷', '노을', '맑음', '3랩', '7대', '출발']);
     expect(JSON.stringify(save.data.last)).toBe(before);
     await shiftTab();
     expect(focusedText()).toBe('7대');
@@ -755,7 +755,8 @@ describe('기록 · 설정', () => {
     const { menu, save } = make();
     menu.show('records');
     expect(root().querySelector('.mn-record__v')?.textContent).toBe('--:--.---');
-    save.recordLap('city', 83184, { carId: 'porsche-911-gt3-rs', timeOfDay: 'day', weather: 'clear' });
+    // 기록 화면 첫 칸 = 기본(1번) 트랙인 해안 코스.
+    save.recordLap('coast', 83184, { carId: 'porsche-911-gt3-rs', timeOfDay: 'day', weather: 'clear' });
     menu.show('records');
     expect(root().querySelector('.mn-record__v')?.textContent).toBe('1:23.184');
   });

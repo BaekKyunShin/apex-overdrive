@@ -26,7 +26,7 @@ APEX OVERDRIVE — Three.js(WebGL) 기반 브라우저 3D 레이싱 게임. 순�
 |---|---|---|
 | `car` | 차 id(`src/data/cars.ts`, 예 `porsche-911-gt3-rs`) | 플레이어 차 |
 | `paint` | 여섯 자리 16진수(예 `2366c4`) | 플레이어 차 색 |
-| `track` | `city`(기본) · `coast`(크레센트 베이, 쉬운 해안 코스) · `proving`(시험 트랙) | `src/data/tracks/index.ts`. 메뉴로 시작하면 마지막에 고른 트랙(`save.last.trackId`) |
+| `track` | `coast`(기본·1번, 크레센트 베이 — 쉬운 해안 코스) · `city`(2번, 네오 시티) · `proving`(시험 트랙) | `src/data/tracks/index.ts`. 메뉴로 시작하면 마지막에 고른 트랙(`save.last.trackId`) |
 | `tod` / `weather` | `day`·`sunset`·`night` / `clear`·`rain`·`fog`·`snow` | 시간대·날씨 |
 | `laps` / `ai` | 1~10 / 0~7 | 랩 수 / AI 상대 수 |
 | `seed` | 정수 | 장면·레이스 시드(기본 7) |

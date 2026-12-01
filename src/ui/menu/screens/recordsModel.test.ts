@@ -16,20 +16,20 @@ const lap = (over: Partial<LapRecord> = {}): LapRecord => ({
 describe('recordEntries — 기록 화면의 트랙별 한 장', () => {
   it('기록이 없으면 메뉴에서 고를 수 있는 트랙만 빈 상태로 보여 준다', () => {
     const list = recordEntries(defaultSave());
-    expect(list.map((e) => e.trackId)).toEqual(['city', 'coast']);
-    const city = list[0]!;
-    expect(city.has).toBe(false);
-    expect(city.time).toBe('--:--.---');
-    expect(city.car).toBeNull();
-    expect(city.cells).toEqual([]);
-    expect(city.track).toBe('네오 시티 서킷');
-    expect(city.trackEn).toBe('Neo City Circuit');
-    expect(city.length).toBe(`${trackLengthKm(TRACKS[0]!).toFixed(1)} km`);
+    expect(list.map((e) => e.trackId)).toEqual(['coast', 'city']);
+    const coast = list[0]!;
+    expect(coast.has).toBe(false);
+    expect(coast.time).toBe('--:--.---');
+    expect(coast.car).toBeNull();
+    expect(coast.cells).toEqual([]);
+    expect(coast.track).toBe('크레센트 베이 서킷');
+    expect(coast.trackEn).toBe('Crescent Bay Circuit');
+    expect(coast.length).toBe(`${trackLengthKm(TRACKS[0]!).toFixed(1)} km`);
   });
 
   it('기록이 있으면 랩 타임·차·조건·평균 속도·날짜를 채운다', () => {
     const save = defaultSave();
-    save.records.city = lap();
+    save.records.coast = lap();
     const city = recordEntries(save)[0]!;
     expect(city.has).toBe(true);
     expect(city.time).toBe('1:23.184');
@@ -47,20 +47,20 @@ describe('recordEntries — 기록 화면의 트랙별 한 장', () => {
     const save = defaultSave();
     save.records.proving = lap({ bestLapMs: 61000 });
     const list = recordEntries(save);
-    expect(list.map((e) => e.trackId)).toEqual(['city', 'coast', 'proving']);
+    expect(list.map((e) => e.trackId)).toEqual(['coast', 'city', 'proving']);
     expect(list[0]!.has).toBe(false);
     expect(list[2]!.time).toBe('1:01.000');
   });
 
   it('날짜가 없던 옛 기록은 날짜 칸을 뺀다', () => {
     const save = defaultSave();
-    save.records.city = lap({ date: new Date(0).toISOString() });
+    save.records.coast = lap({ date: new Date(0).toISOString() });
     expect(recordEntries(save)[0]!.cells.map((c) => c.k)).toEqual(['시간대', '날씨', '평균 속도']);
   });
 
   it('지금은 없는 차로 세운 기록이면 차 id를 이름으로 쓴다', () => {
     const save = defaultSave();
-    save.records.city = lap({ carId: 'ghost-car' });
+    save.records.coast = lap({ carId: 'ghost-car' });
     expect(recordEntries(save)[0]!.car).toEqual({ id: 'ghost-car', brand: '', model: 'ghost-car' });
   });
 });

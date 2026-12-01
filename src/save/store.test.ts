@@ -70,6 +70,32 @@ describe('SaveStore', () => {
     expect(s.data.stats.races).toBe(0);
   });
 
+  it('기본 트랙은 해안 코스(크레센트 베이)', () => {
+    expect(defaultSave().last.trackId).toBe('coast');
+    expect(defaultSave().version).toBe(2);
+  });
+
+  it('해안 코스가 생기기 전 저장(버전 1·버전 없음)은 마지막 트랙을 한 번 해안으로 옮긴다(도심만 고를 수 있던 값이라)', () => {
+    for (const version of [1, undefined]) {
+      const storage = memoryStorage({ [SAVE_KEY]: JSON.stringify({ version, last: { carId: 'bmw-m4-csl', trackId: 'city', laps: 5 }, records: { city: { bestLapMs: 90_000, carId: 'bmw-m4-csl' } } }) });
+      const s = new SaveStore(storage);
+      expect(s.data.last.trackId).toBe('coast');
+      expect(s.data.version).toBe(2);
+      // 나머지 값과 기록은 그대로.
+      expect(s.data.last.carId).toBe('bmw-m4-csl');
+      expect(s.data.last.laps).toBe(5);
+      expect(s.data.records['city']!.bestLapMs).toBe(90_000);
+    }
+  });
+
+  it('옮긴 뒤(버전 2) 사용자가 도심을 고르면 그대로 남는다', () => {
+    const storage = memoryStorage({ [SAVE_KEY]: JSON.stringify({ version: 1, last: { trackId: 'city' } }) });
+    const s = new SaveStore(storage);
+    s.update((d) => (d.last.trackId = 'city'));
+    expect(JSON.parse(storage.data[SAVE_KEY]!).version).toBe(2);
+    expect(new SaveStore(storage).data.last.trackId).toBe('city');
+  });
+
   it('저장소를 쓸 수 없으면(사파리 개인 정보 보호 모드 등) 메모리에만 두고 오류를 내지 않는다', () => {
     const broken: StorageLike = {
       getItem: () => {

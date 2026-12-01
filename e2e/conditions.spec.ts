@@ -4,7 +4,7 @@ import sharp from 'sharp';
 const TIMES = ['day', 'sunset', 'night'] as const;
 const WEATHERS = ['clear', 'rain', 'fog', 'snow'] as const;
 
-/** 성능 예산(높음 품질, 도심 서킷 출발선, 실사 차 8대 기준). */
+/** 성능 예산(높음 품질, 출발선, 실사 차 8대 기준). 트랙을 주지 않으면 기본(1번) 트랙인 해안 코스. */
 const BUDGET = { calls: 650, triangles: 3_000_000 };
 
 async function open(page: Page, query: string): Promise<string[]> {
@@ -22,7 +22,17 @@ async function open(page: Page, query: string): Promise<string[]> {
 }
 
 test('도심 서킷이 오류 없이 열리고 성능 예산 안에서 그린다 @smoke', async ({ page }) => {
+  const errors = await open(page, 'track=city&tod=sunset&weather=clear');
+  const stats = await page.evaluate(() => (window as unknown as { __apex: { calls: number; triangles: number } }).__apex);
+  expect(stats.calls).toBeGreaterThan(10);
+  expect(stats.calls).toBeLessThan(BUDGET.calls);
+  expect(stats.triangles).toBeLessThan(BUDGET.triangles);
+  expect(errors).toEqual([]);
+});
+
+test('해안 코스(기본)가 오류 없이 열리고 성능 예산 안에서 그린다 @smoke', async ({ page }) => {
   const errors = await open(page, 'tod=sunset&weather=clear');
+  await expect(page.locator('html')).toHaveAttribute('data-track', 'coast');
   const stats = await page.evaluate(() => (window as unknown as { __apex: { calls: number; triangles: number } }).__apex);
   expect(stats.calls).toBeGreaterThan(10);
   expect(stats.calls).toBeLessThan(BUDGET.calls);

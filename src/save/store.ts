@@ -2,7 +2,13 @@ import type { TimeOfDay, Weather } from '../app/launchParams';
 import { isAssistLevel, type AssistLevel } from '../sim/vehicle/assistLevels';
 
 export const SAVE_KEY = 'apex-overdrive:save';
-const VERSION = 1;
+/**
+ * 저장 형식 버전. 2: 해안 코스가 생기고 기본(1번) 트랙이 됐다 — 버전 1 저장의 마지막 트랙은 도심밖에 고를 수 없던 값이라
+ * 한 번 해안으로 옮긴다(그 뒤 도심을 고르면 버전 2로 저장돼 그대로 남는다).
+ */
+const VERSION = 2;
+/** 기본(1번) 트랙. */
+const DEFAULT_TRACK = 'coast';
 
 export type QualityChoice = 'low' | 'medium' | 'high';
 
@@ -43,7 +49,7 @@ export function defaultSave(): SaveData {
   return {
     version: VERSION,
     settings: { quality: 'high', assists: 0, volume: 0.8 },
-    last: { carId: 'lamborghini-aventador-svj', trackId: 'city', timeOfDay: 'sunset', weather: 'clear', laps: 3, opponents: 7 },
+    last: { carId: 'lamborghini-aventador-svj', trackId: DEFAULT_TRACK, timeOfDay: 'sunset', weather: 'clear', laps: 3, opponents: 7 },
     records: {},
     stats: { races: 0, wins: 0, distanceKm: 0 },
   };
@@ -80,7 +86,9 @@ function sanitize(raw: unknown): SaveData {
   const l = (r.last ?? {}) as Partial<SaveData['last']>;
   if (typeof l.carId === 'string') d.last.carId = l.carId;
   if (typeof l.paint === 'number') d.last.paint = l.paint;
-  if (typeof l.trackId === 'string') d.last.trackId = l.trackId;
+  // 버전 1(해안 코스 전) 저장의 트랙은 고른 값이 아니므로 기본 트랙으로 옮긴다.
+  const version = typeof r.version === 'number' ? r.version : 0;
+  if (typeof l.trackId === 'string' && version >= 2) d.last.trackId = l.trackId;
   d.last.timeOfDay = pick(l.timeOfDay, TIMES, d.last.timeOfDay);
   d.last.weather = pick(l.weather, WEATHERS, d.last.weather);
   d.last.laps = Math.round(num(l.laps, d.last.laps, 1, 10));

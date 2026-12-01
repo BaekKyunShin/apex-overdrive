@@ -9,8 +9,8 @@ const car = (id: string) => CARS.find((c) => c.id === id)!;
 describe('nextRace — 메인 화면 "다음 레이스" 요약', () => {
   it('마지막으로 고른 설정을 트랙·조건 칸·차로 풀어 준다', () => {
     const n = nextRace(defaultSave());
-    expect(n.track).toBe('네오 시티 서킷');
-    expect(n.trackEn).toBe('Neo City Circuit');
+    expect(n.track).toBe('크레센트 베이 서킷');
+    expect(n.trackEn).toBe('Crescent Bay Circuit');
     expect(n.cells).toEqual([
       { k: '시간대', v: '노을' },
       { k: '날씨', v: '맑음' },
@@ -24,8 +24,11 @@ describe('nextRace — 메인 화면 "다음 레이스" 요약', () => {
   it('그 트랙의 최고 랩이 없으면 null, 있으면 랩 타임 글자', () => {
     const save = defaultSave();
     expect(nextRace(save).bestLap).toBeNull();
-    save.records.city = { bestLapMs: 83184, carId: 'porsche-911-gt3-rs', timeOfDay: 'day', weather: 'clear', date: '2026-11-12T03:00:00.000Z' };
+    save.records.coast = { bestLapMs: 83184, carId: 'porsche-911-gt3-rs', timeOfDay: 'day', weather: 'clear', date: '2026-11-12T03:00:00.000Z' };
     expect(nextRace(save).bestLap).toBe('1:23.184');
+    // 다른 트랙(도심)의 기록은 보이지 않는다.
+    save.records = { city: save.records.coast! };
+    expect(nextRace(save).bestLap).toBeNull();
   });
 
   it('상대가 없으면 "없음"', () => {
@@ -155,19 +158,19 @@ describe('recordRows — 기록 화면 줄', () => {
   it('기록이 없는 트랙은 빈 시간', () => {
     const rows = recordRows(defaultSave());
     expect(rows.length).toBeGreaterThan(0);
-    expect(rows[0]).toMatchObject({ trackId: 'city', track: '네오 시티 서킷', time: '--:--.---', has: false, car: '', conditions: '', date: '' });
+    expect(rows[0]).toMatchObject({ trackId: 'coast', track: '크레센트 베이 서킷', time: '--:--.---', has: false, car: '', conditions: '', date: '' });
   });
 
   it('기록이 있으면 랩 타임·차·조건·날짜', () => {
     const save = defaultSave();
-    save.records.city = { bestLapMs: 83184, carId: 'porsche-911-gt3-rs', timeOfDay: 'night', weather: 'rain', date: '2026-11-12T03:00:00.000Z' };
+    save.records.coast = { bestLapMs: 83184, carId: 'porsche-911-gt3-rs', timeOfDay: 'night', weather: 'rain', date: '2026-11-12T03:00:00.000Z' };
     expect(recordRows(save)[0]).toMatchObject({ time: '1:23.184', has: true, car: '911 GT3 RS', conditions: '밤 · 비' });
     expect(recordRows(save)[0]!.date).toMatch(/^2026\.11\.1[12]$/);
   });
 
   it('모르는 차 id는 id 그대로 보여 준다', () => {
     const save = defaultSave();
-    save.records.city = { bestLapMs: 90000, carId: 'ghost', timeOfDay: 'day', weather: 'clear', date: '' };
+    save.records.coast = { bestLapMs: 90000, carId: 'ghost', timeOfDay: 'day', weather: 'clear', date: '' };
     expect(recordRows(save)[0]!.car).toBe('ghost');
   });
 });

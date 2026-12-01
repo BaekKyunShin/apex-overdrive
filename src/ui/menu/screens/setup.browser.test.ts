@@ -125,7 +125,8 @@ describe('레이스 설정 — E2E가 기대는 것', () => {
 
 describe('레이스 설정 — 트랙 카드', () => {
   it('지도 + 한/영 이름 + 길이·코너·고저차', () => {
-    open();
+    // 도심 서킷 카드(기본은 해안 코스라 도심을 고른 저장으로 연다).
+    open((d) => (d.last.trackId = 'city'));
     // 트랙 머리는 킷 부품(메인·기록과 같은 모양)이다.
     expect(text('.mn-setup__track .k-track__name')).toBe('네오 시티 서킷');
     expect(text('.mn-setup__track .k-track__sub')).toBe('Neo City Circuit');
@@ -145,6 +146,7 @@ describe('레이스 설정 — 트랙 카드', () => {
 
   it('트랙이 여럿이면 작은 지도 칸으로 고른다: 카드·총 거리·최고 랩이 바뀌고 저장된다(화면은 그대로)', () => {
     const { view, save, focus } = mount([CITY_CIRCUIT, COAST], (d) => {
+      d.last.trackId = 'city';
       d.records.coast = { bestLapMs: 71234, carId: 'mazda-rx7', timeOfDay: 'day', weather: 'clear', date: '2026-11-12T03:00:00.000Z' };
     });
     const tiles = [...group('트랙').querySelectorAll<HTMLElement>('[role="radio"]')];
@@ -175,7 +177,7 @@ describe('레이스 설정 — 트랙 카드', () => {
   });
 
   it('트랙 칸을 옮기면 previewTrack으로 배경에 알린다(고른 차례대로, 마지막이 지금 값)', () => {
-    const { focus, calls } = mount([CITY_CIRCUIT, COAST]);
+    const { focus, calls } = mount([CITY_CIRCUIT, COAST], (d) => (d.last.trackId = 'city'));
     // 화면을 열면 배경을 보여 주는 트랙에 맞춘다(기록 화면에서 다른 트랙을 골라 들어온 경우).
     expect(calls.tracks).toEqual(['city']);
     focus.move('down');
@@ -250,7 +252,7 @@ describe('레이스 설정 — 시간대·날씨', () => {
 
 describe('레이스 설정 — 랩·상대', () => {
   it('숫자만 보이고(단위는 이름에만) 고른 값에서 총 거리·그리드가 나온다', async () => {
-    const { save } = open();
+    const { save } = open((d) => (d.last.trackId = 'city'));
     expect(checked('랩 수')).toBe('3랩');
     expect(option('랩 수', '3랩').querySelector('.mn-setup__n')?.textContent).toBe('3');
     const asides = (): string[] => all('.mn-setup__aside').map((a) => a.textContent ?? '');
@@ -294,6 +296,7 @@ describe('레이스 설정 — 차 · 최고 랩', () => {
 
   it('최고 랩이 있으면 기록과 그때의 차·조건', () => {
     open((d) => {
+      d.last.trackId = 'city';
       d.records.city = { bestLapMs: 83184, carId: 'porsche-911-gt3-rs', timeOfDay: 'night', weather: 'rain', date: '2026-11-12T03:00:00.000Z' };
     });
     expect(text('.mn-setup__best-k')).toBe('최고 랩 · 밤 · 비');
@@ -313,10 +316,11 @@ describe('레이스 설정 — 포커스 흐름', () => {
       await press('{ArrowUp}');
       seen.push(name());
     }
-    expect(seen).toEqual(['7대', '3랩', '맑음', '노을', '네오 시티 서킷', '출발']);
+    // 트랙 칸의 지금 값 = 기본(1번) 트랙인 해안 코스.
+    expect(seen).toEqual(['7대', '3랩', '맑음', '노을', '크레센트 베이 서킷', '출발']);
     // 아래로 돌면 맨 위 줄의 지금 값.
     await press('{ArrowDown}');
-    expect(name()).toBe('네오 시티 서킷');
+    expect(name()).toBe('크레센트 베이 서킷');
   });
 
   it('흰 판은 하나, 빨강(주 행동)은 출발 하나뿐', async () => {
@@ -453,8 +457,17 @@ describe('레이스 설정 — 배치(1280×720)', () => {
     }
   });
 
+  it('총 거리가 가장 길어도(해안 10랩 35.1 km) 오른쪽 수치가 칸과 겹치지 않는다', () => {
+    open((d) => (d.last.laps = 10));
+    const aside = rect(group('랩 수').parentElement!.querySelector('.mn-setup__aside')!);
+    expect(q('.mn-setup__aside-v').textContent).toMatch(/^35\.\d km$/);
+    expect(aside.left).toBeGreaterThanOrEqual(rect(group('랩 수')).right + 4);
+    expect(aside.right).toBeLessThanOrEqual(rect(q('.mn-setup')).right + 0.5);
+  });
+
   it('최고 랩 칸은 차 이름이 길어도 버튼과 겹치지 않는다', () => {
     open((d) => {
+      d.last.trackId = 'city';
       d.records.city = { bestLapMs: 83184, carId: 'ford-mustang-gt500', timeOfDay: 'sunset', weather: 'fog', date: '2026-11-12T03:00:00.000Z' };
     });
     const buttons = all('.mn-setup__actions .k-btn').map(rect);
