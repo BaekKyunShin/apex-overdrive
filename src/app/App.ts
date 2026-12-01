@@ -1,5 +1,6 @@
 import type { QualityLevel } from '../render/core/quality';
 import { SaveStore, browserStorage, type SaveData } from '../save/store';
+import { LoadingNote } from '../ui/loadingNote';
 import { Menu } from '../ui/menu/Menu';
 import { measureFramePeriod } from './framePeriod';
 import { Game } from './Game';
@@ -28,6 +29,9 @@ export function launchFor(params: LaunchParams, direct: boolean, save: SaveData)
   return { ...base, quality: params.quality ?? save.settings.quality };
 }
 
+/** 품질을 바꿔 다시 여는 동안 가림막 위 안내(앞 페이지의 마지막 화면과 다시 열린 페이지의 첫 화면이 같다). */
+const RELOAD_NOTE = '그래픽 품질을 바꿔 다시 불러오는 중';
+
 /**
  * 앱: 저장소 → 게임(3D) → 메뉴. 메뉴에서 고른 설정으로 레이스를 시작하고, 완주하면 기록을 저장한다.
  */
@@ -42,10 +46,12 @@ export class App {
   private readonly quality: QualityLevel;
   /** 출발 전 품질 안내용으로 메뉴 배경 성능을 잰다(물어볼 수 있는 실행만). */
   private readonly measuring: boolean;
+  private readonly uiRoot: HTMLElement;
 
   constructor(canvas: HTMLCanvasElement, uiRoot: HTMLElement, params: LaunchParams, search: string) {
     this.save = new SaveStore(browserStorage());
     this.params = params;
+    this.uiRoot = uiRoot;
     const direct = skipsMenu(params, search);
     // 품질을 낮추고 다시 열린 실행: 메뉴 없이 마지막 설정으로 바로 출발한다(한 번만).
     const quick = !direct && takeQuickStart(sessionStore());
@@ -82,8 +88,14 @@ export class App {
       // 첫 화면: 차·하늘이 자리 잡을 때까지 장면을 가렸다가 서서히 밝힌다(바뀌는 장면을 보이지 않는다).
       this.game.revealFirst();
       this.game.showMenu();
-      if (quick) this.game.onRevealBegin = () => this.beginSavedRace();
-      else this.menu.show('title');
+      if (quick) {
+        // 다시 열린 뒤 장면이 밝아질 때까지(느린 PC는 길다) 가림막만 보이지 않게 안내 한 줄을 둔다.
+        const note = new LoadingNote(uiRoot, RELOAD_NOTE);
+        this.game.onRevealBegin = () => {
+          note.remove();
+          this.beginSavedRace();
+        };
+      } else this.menu.show('title');
     }
     // 출발 전 품질 안내: 물어볼 수 있는 실행이면 메뉴 배경에서 성능을 잰다(start에서 화면 주기를 잰 뒤).
     this.measuring = this.params.perfCheck === 'auto' && mayAsk(this.adviceGate());
@@ -151,6 +163,7 @@ export class App {
     markQuickStart(sessionStore());
     this.menu.hide();
     this.game.coverScene();
+    new LoadingNote(this.uiRoot, RELOAD_NOTE);
     location.reload();
   }
 }
