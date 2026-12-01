@@ -1467,6 +1467,11 @@ export class Game {
     window.addEventListener('pointerdown', unlock);
     this.renderer.setAnimationLoop((time) => this.frame(time));
     document.documentElement.dataset.ready = '1';
+    // 성능 실험실(개발 서버·측정 빌드 `--mode perf`에서 주소에 lab·off가 있을 때만, 배포 빌드에서는 통째로 빠진다).
+    if (import.meta.env.DEV || import.meta.env.MODE === 'perf') {
+      const q = new URLSearchParams(location.search);
+      if (q.has('lab') || q.has('off')) void import('./perfLab/perfLab').then((m) => m.attachPerfLab(this));
+    }
   }
 
   private frame(time: number): void {
