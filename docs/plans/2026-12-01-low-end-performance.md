@@ -31,13 +31,14 @@ import { GpuTimer, MAX_IN_FLIGHT, type TimerGl } from './gpuTimer';
 const TIME_ELAPSED = 0x88bf;
 const DISJOINT = 0x8fbb;
 
-/** 가짜 GL: 쿼리는 겹치면 던지고, resolve로 먼저 시작한 쿼리부터 결과(ms)를 채운다. */
+/** 가짜 GL: 쿼리는 겹치면 던지고, resolve로 먼저 시작한 쿼리부터 결과(ms)를 채운다(resolveOnly는 i번째 쿼리만). */
 function fakeGl(ext = true) {
   const begun: object[] = [];
   const result = new Map<object, number>();
   let active: object | null = null;
   let disjoint = false;
   let created = 0;
+  let deleted = 0;
   const gl: TimerGl = {
     QUERY_RESULT: 0x8866,
     QUERY_RESULT_AVAILABLE: 0x8867,
@@ -46,7 +47,9 @@ function fakeGl(ext = true) {
       created++;
       return {} as WebGLQuery;
     },
-    deleteQuery: () => {},
+    deleteQuery: () => {
+      deleted++;
+    },
     beginQuery: (_t, q) => {
       if (active) throw new Error('겹친 쿼리');
       active = q;
@@ -67,8 +70,12 @@ function fakeGl(ext = true) {
   return {
     gl,
     created: () => created,
+    deleted: () => deleted,
     resolve(ms: number[]) {
       for (const q of begun) if (!result.has(q) && ms.length > 0) result.set(q, ms.shift()!);
+    },
+    resolveOnly(i: number, ms: number) {
+      result.set(begun[i]!, ms);
     },
     disjoint: () => (disjoint = true),
   };
@@ -120,6 +127,19 @@ describe('GpuTimer', () => {
     expect(t.poll().map((x) => x.total)).toEqual([4]);
   });
 
+  it('구간 하나라도 결과가 안 나왔으면 그 프레임은 기다린다(마지막 구간만 보지 않는다)', () => {
+    const f = fakeGl();
+    const t = GpuTimer.create(f.gl)!;
+    t.beginFrame();
+    t.segment('shadow');
+    t.segment('scene');
+    t.endFrame();
+    f.resolveOnly(1, 5);
+    expect(t.poll()).toEqual([]);
+    f.resolve([2]);
+    expect(t.poll()[0]!.total).toBeCloseTo(7);
+  });
+
   it('GPU가 끊기면(disjoint) 기다리던 프레임을 모두 버리고 쿼리는 다시 쓴다', () => {
     const f = fakeGl();
     const t = GpuTimer.create(f.gl)!;
@@ -145,6 +165,16 @@ describe('GpuTimer', () => {
     t.segment('frame'); // 재지 않는 프레임의 구간은 무시된다
     t.endFrame();
   });
+
+  it('프레임 도중에 버려도 그 프레임의 쿼리까지 지운다', () => {
+    const f = fakeGl();
+    const t = GpuTimer.create(f.gl)!;
+    t.beginFrame();
+    t.segment('shadow');
+    t.segment('scene');
+    t.dispose();
+    expect(f.deleted()).toBe(2);
+  });
 });
 ```
 
@@ -158,6 +188,7 @@ describe('GpuTimer', () => {
  * TIME_ELAPSED 쿼리는 겹칠 수 없으므로 구간은 이어 붙인다(segment가 앞 구간을 닫고 새 구간을 연다).
  * 결과는 몇 프레임 뒤에 나오므로 poll로 끝난 프레임만 받는다. 그사이 GPU가 끊겼으면(disjoint) 기다리던 프레임은 버린다.
  * 확장이 없으면(사파리) create가 null.
+ * WebGL 컨텍스트당 하나만 쓴다: TIME_ELAPSED 쿼리는 겹칠 수 없어 같은 컨텍스트에 타이머가 둘이면 서로 깨뜨린다.
  * 쓰는 곳: 저사양 품질 안내 측정(Game.perfTick), 개발용 패스별 시간(RenderPipeline.attachProfiler).
  */
 
@@ -257,9 +288,8 @@ export class GpuTimer {
     }
     while (this.flight.length > 0) {
       const f = this.flight[0]!;
-      // 쿼리는 낸 순서대로 끝난다: 마지막 구간이 나왔으면 그 프레임 전체가 나왔다.
-      const last = f.parts[f.parts.length - 1]!;
-      if (!this.gl.getQueryParameter(last.query, this.gl.QUERY_RESULT_AVAILABLE)) break;
+      // 구간 결과가 모두 나온 프레임만(드라이버가 낸 순서대로 끝낸다고 기대하지 않는다).
+      if (!f.parts.every((p) => this.gl.getQueryParameter(p.query, this.gl.QUERY_RESULT_AVAILABLE))) break;
       this.flight.shift();
       const parts = new Map<string, number>();
       let total = 0;
@@ -276,6 +306,7 @@ export class GpuTimer {
 
   dispose(): void {
     this.close();
+    if (this.current) this.recycle(this.current);
     this.current = null;
     for (const f of this.flight.splice(0)) this.recycle(f);
     for (const q of this.pool.splice(0)) this.gl.deleteQuery(q);
@@ -310,13 +341,13 @@ export class GpuTimer {
 ```ts
 import { describe, expect, it } from 'vitest';
 import { PROBE, PerfProbe, median } from './perfProbe';
+import { recommendQuality } from './qualityAdvice';
 
-const DT = 1 / 60;
-/** 조용한 프레임 n개(간격 16.7ms). 표본으로 쓴 프레임 수를 돌려준다. */
+/** 조용한 프레임 n개(기본 간격 16.7ms). 표본으로 쓴 프레임 수를 돌려준다. */
 function run(p: PerfProbe, n: number, quiet = true, interval = 16.7, cpu = 3, gpu?: number): number {
   let used = 0;
   for (let i = 0; i < n; i++) {
-    if (!p.tick(DT, interval, quiet)) continue;
+    if (!p.tick(interval, quiet)) continue;
     used++;
     p.addCpu(cpu);
     if (gpu !== undefined) p.addGpu(gpu);
@@ -341,11 +372,54 @@ describe('PerfProbe', () => {
   it('조용하지 않거나 끊긴 프레임(간격 100ms 초과)이 오면 warmup부터 다시', () => {
     const p = new PerfProbe();
     run(p, 70);
-    expect(p.tick(DT, 16.7, false)).toBe(false);
+    expect(p.tick(16.7, false)).toBe(false);
     expect(run(p, 59)).toBe(0);
     run(p, 10);
-    expect(p.tick(DT, PROBE.stallMs + 1, true)).toBe(false);
+    expect(p.tick(PROBE.stallMs + 1, true)).toBe(false);
     expect(run(p, 59)).toBe(0);
+  });
+
+  it('시간은 rAF 간격으로 센다(100ms × 10 = 1초 warmup, × 20 = 2초), 간격이 없는 프레임은 쓰지 않는다', () => {
+    const p = new PerfProbe();
+    expect(p.tick(0, true)).toBe(false);
+    expect(run(p, 10, true, 100)).toBe(0);
+    expect(p.tick(0, true)).toBe(false);
+    expect(run(p, 20, true, 100)).toBe(20);
+    expect(p.reading()!.seconds).toBeCloseTo(2, 5);
+  });
+
+  it('간격 합이 경계에 딱 맞으면(60Hz) 반올림 오차와 상관없이 1·2·4초에서 끊는다', () => {
+    const p = new PerfProbe();
+    const hz60 = 1000 / 60;
+    expect(run(p, 60, true, hz60)).toBe(0);
+    expect(run(p, 119, true, hz60)).toBe(119);
+    expect(p.reading()).toBeUndefined();
+    expect(run(p, 1, true, hz60)).toBe(1);
+    expect(p.reading()).toBeDefined();
+    expect(run(p, 120, true, hz60)).toBe(120);
+    expect(p.complete).toBe(true);
+  });
+
+  it('늘 느린 PC(간격 150ms, 7fps)도 멈춤으로 보지 않고 재서 낮음을 권한다', () => {
+    const p = new PerfProbe();
+    expect(run(p, 40, true, 150)).toBeGreaterThan(0);
+    const reading = p.reading();
+    expect(reading).toMatchObject({ source: 'interval', frameMs: 150 });
+    expect(recommendQuality('high', { ...reading!, relief: 1 })).toBe('low');
+  });
+
+  it('멈춤은 이 PC의 평소 간격에 견준다(평소의 3배 또는 100ms 중 큰 값보다 길면)', () => {
+    const fast = new PerfProbe();
+    expect(run(fast, 70)).toBeGreaterThan(0);
+    expect(fast.tick(200, true)).toBe(false); // 16.7ms 속에서 한 번 튄 200ms
+    expect(run(fast, 59)).toBe(0);
+    expect(run(fast, 10)).toBeGreaterThan(0);
+
+    const slow = new PerfProbe();
+    expect(run(slow, 10, true, 150)).toBeGreaterThan(0);
+    expect(slow.tick(400, true)).toBe(true); // 150ms PC에서 400ms는 멈춤이 아니다
+    expect(slow.tick(600, true)).toBe(false); // 평소의 3배를 넘으면 멈춤
+    expect(run(slow, 7, true, 150)).toBe(0);
   });
 
   it('2초 미만이면 판정할 값이 없고, 4초를 모으면 끝나 더 재지 않는다', () => {
@@ -356,7 +430,7 @@ describe('PerfProbe', () => {
     expect(p.reading()).toBeDefined();
     run(p, 200, true, 16.7, 3, 8);
     expect(p.complete).toBe(true);
-    expect(p.tick(DT, 16.7, true)).toBe(false);
+    expect(p.tick(16.7, true)).toBe(false);
   });
 
   it('GPU 시간이 있으면 GPU·CPU 중앙값 중 큰 값(주사율에 묶이지 않는다)', () => {
@@ -386,6 +460,7 @@ describe('PerfProbe', () => {
  * 모아 프레임 비용 중앙값을 낸다. GPU 시간이 있으면 GPU·CPU 중앙값 중 큰 값(화면 주사율에 묶이지 않아 여유까지 안다),
  * 없으면(사파리) rAF 간격 중앙값(주사율 상한에 묶인다 → 판정은 qualityAdvice가 보수적으로).
  * 표본을 쓰는 프레임만 GPU·CPU 시간을 잰다(tick이 true인 프레임).
+ * 시간은 rAF 간격으로 센다(게임 dt는 0.1초로 잘려 10fps 미만 PC에서 덜 센다).
  */
 export const PROBE = {
   /** 조용해진 뒤 이만큼(초) 지나야 모은다(방금 끝난 전환·로딩의 꼬리를 빼려고). */
@@ -394,11 +469,18 @@ export const PROBE = {
   window: 4,
   /** 판정에 쓰려면 적어도 이만큼(초). */
   minWindow: 2,
-  /** 이보다 긴 간격(ms)은 멈춤(차종 원본 손질·탭 전환): warmup부터 다시. */
+  /** 멈춤으로 보는 간격의 하한(ms): 이것과 평소 간격의 stallFactor배 중 큰 값보다 길면 멈춤(차종 원본 손질·탭 전환) → warmup부터 다시. */
   stallMs: 100,
+  /** 평소 간격의 이만큼 배보다 길면 멈춤(늘 느린 PC는 간격이 길어도 멈춤이 아니다 — 그런 PC를 재려는 것). */
+  stallFactor: 3,
+  /** 평소 간격(조용한 프레임 간격의 이동 평균)이 이번 간격을 따라가는 비율(프레임당). */
+  typicalRate: 0.1,
   /** GPU 표본이 이만큼 이상이면 GPU로 판정. */
   minGpuSamples: 30,
 } as const;
+
+/** 경계 비교 여유(초): 간격 합이 경계에 딱 맞을 때 반올림 오차로 한 프레임 밀리지 않게. */
+const EPS = 1e-9;
 
 export interface PerfReading {
   /** 프레임 비용 중앙값(ms). */
@@ -418,25 +500,39 @@ export function median(values: readonly number[]): number {
 export class PerfProbe {
   private quietFor = 0;
   private collected = 0;
+  /** 평소 간격(ms, 조용한 프레임의 이동 평균). 0 = 아직 없음. */
+  private typical = 0;
   private readonly cpu: number[] = [];
   private readonly gpu: number[] = [];
   private readonly interval: number[] = [];
 
   get complete(): boolean {
-    return this.collected >= PROBE.window;
+    return this.collected >= PROBE.window - EPS;
   }
 
-  /** 한 프레임(dt초, 직전 rAF 간격 ms). 이 프레임을 표본으로 쓰면 true: 그 프레임의 CPU·GPU 시간을 재서 넣는다. */
-  tick(dt: number, intervalMs: number, quiet: boolean): boolean {
+  /** 한 프레임(직전 rAF 간격 ms — 시간도 이것으로 센다). 이 프레임을 표본으로 쓰면 true: 그 프레임의 CPU·GPU 시간을 재서 넣는다. */
+  tick(intervalMs: number, quiet: boolean): boolean {
     if (this.complete) return false;
-    if (!quiet || intervalMs > PROBE.stallMs) {
+    if (!quiet) {
       this.quietFor = 0;
       return false;
     }
-    this.quietFor += dt;
-    if (this.quietFor < PROBE.warmup) return false;
-    this.collected += dt;
-    if (intervalMs > 0) this.interval.push(intervalMs);
+    // 간격이 없으면(첫 프레임) 시간을 세지 않고 쓰지도 않는다.
+    if (!(intervalMs > 0)) return false;
+    // 멈춤은 이 PC의 평소 간격에 견준다: 늘 10fps 미만인 PC도 재야 한다.
+    const typical = this.typical > 0 ? this.typical : intervalMs;
+    this.typical = typical + PROBE.typicalRate * (intervalMs - typical);
+    if (intervalMs > Math.max(PROBE.stallMs, PROBE.stallFactor * typical)) {
+      this.quietFor = 0;
+      return false;
+    }
+    const seconds = intervalMs / 1000;
+    // 이 프레임이 시작할 때 이미 warmup이 지났어야 쓴다(프레임 전체가 warmup 뒤).
+    const quietBefore = this.quietFor;
+    this.quietFor += seconds;
+    if (quietBefore < PROBE.warmup - EPS) return false;
+    this.collected += seconds;
+    this.interval.push(intervalMs);
     return true;
   }
 
@@ -450,7 +546,7 @@ export class PerfProbe {
 
   /** 판정할 값(덜 모았으면 없음). */
   reading(): PerfReading | undefined {
-    if (this.collected < PROBE.minWindow) return undefined;
+    if (this.collected < PROBE.minWindow - EPS) return undefined;
     if (this.gpu.length >= PROBE.minGpuSamples) {
       return { frameMs: Math.max(median(this.gpu), median(this.cpu)), source: 'gpu', seconds: this.collected };
     }
@@ -1180,7 +1276,7 @@ import { SceneVeil } from '../ui/sceneVeil'; // 이미 있으면 생략
 ```ts
     if (this.mode === 'menu') {
       this.keyboard.endFrame();
-      const sampling = this.perfTick(real, interval);
+      const sampling = this.perfTick(interval);
       this.menuFrame(real);
       if (sampling) this.perf!.probe.addCpu(performance.now() - started - this.warmMs);
       return;
@@ -1209,12 +1305,12 @@ import { SceneVeil } from '../ui/sceneVeil'; // 이미 있으면 생략
 새 private 메서드:
 
 ```ts
-  /** 성능 재기 한 프레임: 끝난 GPU 결과를 넣고, 이번 프레임을 표본으로 쓸지 정한다. 측정 스크립트용으로 __apex.perf에 적는다. */
-  private perfTick(dt: number, interval: number): boolean {
+  /** 성능 재기 한 프레임: 끝난 GPU 결과를 넣고, 이번 프레임을 표본으로 쓸지 정한다(시간은 rAF 간격으로 센다 — dt는 0.1초로 잘린다). 측정 스크립트용으로 __apex.perf에 적는다. */
+  private perfTick(interval: number): boolean {
     const p = this.perf;
     if (!p) return false;
     if (p.gpu) for (const f of p.gpu.poll()) p.probe.addGpu(f.total);
-    p.sampling = p.probe.tick(dt, interval, this.perfQuiet());
+    p.sampling = p.probe.tick(interval, this.perfQuiet());
     const g = window as unknown as { __apex?: { calls: number; triangles: number; frames: number; perf?: Measured } };
     g.__apex ??= { calls: 0, triangles: 0, frames: 0 };
     g.__apex.perf = this.perfReading();
@@ -1410,8 +1506,9 @@ test('그대로 출발하면 지금 품질로 달리고, 다시 열어도 묻지
 1. 프로덕션 빌드 + `vite preview`. 스크립트(수직 동기 끔, 1920×1080·배율 1, `?drs=0` 없이 기본)로 메뉴에 10초 머문 뒤 `window.__apex.perf`를 읽는다 → 이 맥에서 `source: 'gpu'`, `frameMs` 7~9ms(높음)이고 출발해도 안내가 **뜨지 않아야** 한다.
 2. 진짜 느린 상황 만들기(흉내 아님): 2560×1440·`deviceScaleFactor: 1.5`·`?drs=0`(3840×2160 렌더, 예상 메뉴 GPU 25ms 이상) → `__apex.perf.frameMs`가 크게 나오고 출발 시 안내가 **떠야** 한다(권하는 단계 기록).
 3. 사파리 경로: WebKit으로 같은 1번 → `source: 'interval'`, 안내 없음.
-4. 안내 창 스크린샷: 1920×1080·1280×720, 해안 노을 배경. `.k-title` 크기·줄바꿈·가림막 대비를 직접 본다. 고칠 것은 `quality.css`에서 고치고 커밋 `style(메뉴): 품질 안내 창 다듬기`.
-5. 결과(측정값·스크린샷)를 사용자에게 보여 준다.
+4. 수직 동기를 켠 보통 크롬(이 맥)에서 메뉴 `__apex.perf.frameMs`를 기록 — GPU가 놀 때 클럭이 내려가 값이 부풀면(12ms 넘게) 빠른 PC에도 묻게 되므로, 그러면 하위 사분위수 사용이나 기준 재측정을 검토.
+5. 안내 창 스크린샷: 1920×1080·1280×720, 해안 노을 배경. `.k-title` 크기·줄바꿈·가림막 대비를 직접 본다. 고칠 것은 `quality.css`에서 고치고 커밋 `style(메뉴): 품질 안내 창 다듬기`.
+6. 결과(측정값·스크린샷)를 사용자에게 보여 준다.
 
 ---
 
@@ -1434,7 +1531,7 @@ test('그대로 출발하면 지금 품질로 달리고, 다시 열어도 묻지
 **Files:** Modify `src/render/core/pipeline.ts`, `src/app/Game.ts`, `src/app/DebugOverlay.ts`(+ 시험)
 
 1. `RenderPipeline.attachProfiler(timer: GpuTimer)`: 합성기의 각 패스 `render`를 감싸 `timer.segment(pass.name)`, `renderer.shadowMap.render`를 감싸 `segment('shadow')` 뒤 원래 구간(`timer.segmentLabel`)으로 돌아간다. 겹치는 쿼리가 없게 구간을 이어 붙이는 방식(Task 1)이라 가능하다.
-2. Game: `import.meta.env.DEV && params.debug`(또는 F3을 켰을 때)만 타이머를 만들어 붙인다. 레이스·메뉴 프레임 렌더를 `beginFrame()` … `segment('probe')`(반사 프로브) … `endFrame()`으로 감싼다. 끝난 프레임을 60프레임 평균해 `DebugOverlay`에 한 줄씩(이름 · ms), `window.__apex.gpu`에도 적는다. 배포 빌드에는 들어가지 않는다(`import.meta.env.DEV` 분기).
+2. Game: `import.meta.env.DEV && params.debug`(또는 F3을 켰을 때)만 타이머를 만들어 붙인다. 측정용 타이머가 이미 있으면 그 인스턴스를 같이 쓴다(컨텍스트당 GpuTimer 하나). 레이스·메뉴 프레임 렌더를 `beginFrame()` … `segment('probe')`(반사 프로브) … `endFrame()`으로 감싼다. 끝난 프레임을 60프레임 평균해 `DebugOverlay`에 한 줄씩(이름 · ms), `window.__apex.gpu`에도 적는다. 배포 빌드에는 들어가지 않는다(`import.meta.env.DEV` 분기).
 3. `DebugOverlay.setGpu(parts)` 단위 시험: 큰 순서로 줄, 합계 줄.
 4. 커밋 `feat(디버그): 패스별 GPU 시간 표시 추가`
 
