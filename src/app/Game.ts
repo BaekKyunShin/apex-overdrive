@@ -68,7 +68,7 @@ import { devKeysActive } from './devKeys';
 import { DriveAssist } from './driveAssist';
 import { FirstReveal } from './firstReveal';
 import { FixedStepper } from './fixedStep';
-import { minInterval } from './framePeriod';
+import { PeriodSampler } from './framePeriod';
 import type { LaunchParams } from './launchParams';
 import { rivalLineup, type RivalEntry } from './lineup';
 import { MenuStage, STAGE, Settled, inCameraZone, isStageScreen, openSide, stageCar, stageFocus, stageToWorld, type StageFocus, type StageRoom } from './menuStage';
@@ -116,7 +116,10 @@ const PLAYER_CAR_FIRST_MS = 30_000;
 const KEPT_CAR_MODELS = 3;
 /** 메뉴 배경 그리드의 차종 원본을 받을 때, 하나 받고 다음 것까지 쉬는 시간(ms): 긴 프레임이 줄줄이 붙지 않게. */
 const TEMPLATE_GAP_MS = 250;
-/** 화면 주기를 재는 빈 프레임 수(framePeriod.ts): 첫 화면 가림막이 다 덮인 동안 장면을 그리지 않고 rAF 시각만 모은다. */
+/**
+ * 화면 주기를 잴 때 rAF 시각을 모으는 프레임 수(framePeriod.ts PeriodSampler): 첫 화면 가림막이 다 덮인 동안, 첫 프레임을 그린 뒤
+ * 이만큼(간격 11개)을 모은다. 그중 마지막 것을 뺀 11프레임은 장면을 그리지 않는다(가려져 있어 보이지 않는다).
+ */
 const PERIOD_FRAMES = 12;
 /** AI 상대 수와 플레이어 출발 칸(0부터, 5번째). */
 const RIVAL_COUNT = 7;
@@ -259,10 +262,8 @@ export class Game {
   onRevealBegin?: () => void;
   /** 출발 전 품질 안내용 메뉴 성능 재기(화면 주기를 잰 뒤 samplePeriod가 만든다). */
   private perf?: { probe: PerfProbe };
-  /** 화면 주기 재기(measurePerformance가 켠다): 모은 rAF 시각. 다 모으면 성능 표본을 만들고 비운다. */
-  private periodTimes?: number[];
-  /** 화면 주기를 재기 전에 한 프레임을 그렸다. */
-  private periodDrawn = false;
+  /** 화면 주기 재기(measurePerformance가 켠다). 다 재면 성능 표본을 만들고 비운다. */
+  private period?: PeriodSampler;
   /** 마지막으로 요청한 플레이어 차 실사 모델 받기(끝나면 끼웠는지). */
   private carLoad: Promise<boolean> = Promise.resolve(false);
   private paint?: number;
@@ -1135,31 +1136,24 @@ export class Game {
    * 화면 주기를 재고(samplePeriod), 그 주기에 견줘 메뉴 프레임을 모은다. revealFirst 뒤에 부른다(루프는 그대로 바로 돈다).
    */
   measurePerformance(): void {
-    if (this.perf || this.periodTimes) return;
-    this.periodTimes = [];
+    if (this.perf || this.period) return;
+    this.period = new PeriodSampler(PERIOD_FRAMES);
   }
 
   /**
-   * 화면 주기 한 프레임: 첫 화면 가림막이 다 덮여 준비를 기다리는 동안, 첫 프레임은 그리고 그 뒤 PERIOD_FRAMES 프레임의 rAF 시각을
-   * 모으며 그 사이 프레임은 장면을 그리지 않는다(간격이 그리기 비용이 아니라 화면 주기가 되게 — 가려져 있어 보이지 않는다).
-   * 다 모았거나 가림막이 걷히기 시작하면 가장 짧은 간격으로 성능 표본을 만든다(두 프레임이 안 되면 주기를 모름 = 느리다고 하지 않는다).
+   * 화면 주기 한 프레임(순서는 framePeriod.ts PeriodSampler): 첫 화면 가림막이 다 덮여 준비를 기다리는 동안 빈 프레임으로 재고,
+   * 다 재면(가림막이 걷히기 시작해도) 그 주기로 성능 표본을 만든다(주기를 모르면 Infinity = 느리다고 하지 않는다).
    * 이번 프레임에 장면을 그리면 true.
    */
   private samplePeriod(time: number): boolean {
-    const times = this.periodTimes;
-    if (!times) return true;
-    if (this.reveal?.pending) {
-      // 첫 프레임은 그린다: 처음 그릴 때의 셰이더 컴파일이 원래대로 에셋을 받는 동안 끝나게(늦추면 첫 화면이 늦게 열린다).
-      if (!this.periodDrawn) {
-        this.periodDrawn = true;
-        return true;
-      }
-      times.push(time);
-      if (times.length < PERIOD_FRAMES) return false;
+    const s = this.period;
+    if (!s) return true;
+    const draw = s.frame(time, this.reveal?.pending === true);
+    if (s.period !== undefined) {
+      this.period = undefined;
+      this.perf = { probe: new PerfProbe(s.period) };
     }
-    this.periodTimes = undefined;
-    this.perf = { probe: new PerfProbe(minInterval(times)) };
-    return true;
+    return draw;
   }
 
   /** 지금까지 잰 값: 메뉴 프레임이 화면 주기를 놓친 비율(덜 쟀으면 없음). */
