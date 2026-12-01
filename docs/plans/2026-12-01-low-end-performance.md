@@ -1,5 +1,14 @@
 # 저사양 PC 대응 구현 계획
 
+> **현재 상태(2026-12-01):** A의 Task 1~12 구현·커밋. **느린 PC 판정 방식을 바꿨다** — 아래 Task 2·3·10의 코드 블록은 원 계획(GPU 타이머 기준) 그대로 두었다.
+> - 지금: **해상도 자동 조절이 자리 잡은 뒤 조용한 메뉴 프레임의 rAF 간격 중앙값**으로 판정한다. 중앙값이 18ms를 넘으면(60Hz에서 약 55fps 미만) 느림 → `중앙값 × 1.15`를 단계 비(높음 1 : 중간 0.8 : 낮음 0.45)로 환산해 16.7ms 안에 드는 가장 높은 단계를 권한다(안 되면 낮음). `src/app/qualityAdvice.ts` `ADVICE = { slowMs: 18, raceFactor: 1.15, budgetMs: 16.7 }`. GPU 타이머는 판정에 쓰지 않는다.
+> - 까닭: 이 맥(M4 Pro, 헤드리스 크로미움 ANGLE-Metal)에서 메뉴 GPU 타이머 중앙값이 12.1ms인데 수직 동기를 끈 실제 프레임 간격은 4.5ms였다 — 겹쳐 도는 프레임 때문에 경과 시간이 비용이 아니다. 수직 동기를 켜면 12~13.6ms가 나와 옛 예산(14ms)에 닿아, 빠른 PC에도 물을 뻔했다. 윈도우는 확인할 수 없다.
+> - 해상도 자동 조절이 먼저 나선다: 조절이 올려 보는 중(`drs.testing`)이거나 단계를 바꾼 지(창 크기 바꿈 포함) 1초(`Game` `DRS_SETTLE_MS`)가 안 된 프레임은 표본에서 뺀다. 그래도 느리면 이미 맨 아래 단계이므로 해상도 덜어 주기(`resolutionRelief`)는 없앴다.
+> - 경계 PC(메뉴 55~60fps)는 묻지 않는 쪽을 택했다: 빠른 PC에 잘못 묻지 않는 것이 우선.
+> - 없앤 것: `PerfProbe.addCpu/addGpu`·`PerfReading.source`(이제 `{ frameMs, seconds }`)·`Measured`·`resolutionRelief`, Game 메뉴 경로의 GPU 타이머·`warmMs`. `GpuTimer` 모듈은 남겼다(판정에는 안 씀).
+> - 실측(배포 빌드, 헤드리스 Metal, 수직 동기 켬, 주소 파라미터 없음, 메뉴 15초): 1280×720·1920×1080 모두 `__apex.perf.frameMs` 16.70 → 출발해도 안내 없음. 메뉴가 뜬 뒤 약 8~10초에 표본(4초)이 찬다. Task 13의 기대치(`source: 'gpu'`, 7~9ms)는 이 방식에 맞게 읽는다.
+> - **B(Task 15~17)**: 패스별 GPU 타이머도 이 맥에서 믿을 수 없다 → B는 패스를 켜고 끄며 수직 동기를 끈(상한 없는) 프레임 간격을 비교해 잰다. Task 15의 `attachProfiler`·Task 16 `profile.mjs`의 `__apex.gpu` 평균은 그 방식으로 바꿔 계획한다.
+
 > **For Claude:** REQUIRED SUB-SKILL: Use superpowers:executing-plans (또는 subagent-driven-development) to implement this plan task-by-task.
 
 **Goal:** 메뉴에서 성능을 재 느린 PC면 첫 출발 전에 낮은 품질을 팝업으로 권하고(A), 모든 PC에서 화면이 같은 최적화를 찾아 넣는다(B).
