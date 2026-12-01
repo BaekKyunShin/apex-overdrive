@@ -163,3 +163,19 @@ describe('SaveStore', () => {
     expect(load('2')).toBe(0);
   });
 });
+
+describe('품질 안내 상태(qualityCheck)', () => {
+  it('기본은 pending, 저장한 answered는 남고, 모르는 값은 pending', () => {
+    expect(defaultSave().settings.qualityCheck).toBe('pending');
+    const storage = memoryStorage();
+    new SaveStore(storage).update((d) => (d.settings.qualityCheck = 'answered'));
+    expect(new SaveStore(storage).data.settings.qualityCheck).toBe('answered');
+    const odd = memoryStorage({ [SAVE_KEY]: JSON.stringify({ version: 2, settings: { qualityCheck: 'maybe' } }) });
+    expect(new SaveStore(odd).data.settings.qualityCheck).toBe('pending');
+  });
+
+  it('이 항목이 없던 저장(기존 사용자)도 pending: 한 번은 잰다', () => {
+    const old = memoryStorage({ [SAVE_KEY]: JSON.stringify({ version: 2, settings: { quality: 'high', assists: 0, volume: 0.8 } }) });
+    expect(new SaveStore(old).data.settings.qualityCheck).toBe('pending');
+  });
+});

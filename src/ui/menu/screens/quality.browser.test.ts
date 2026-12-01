@@ -1,0 +1,64 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { mount, press, type Mounted } from './screenTestKit';
+
+let m: Mounted;
+beforeEach(() => {
+  m = mount();
+});
+afterEach(() => m.dispose());
+
+const go = (): HTMLElement => m.$$('.k-btn').find((b) => b.textContent === '출발')!;
+const btn = (name: string): HTMLElement => m.$$('.mn-quality .k-btn').find((b) => b.textContent === name)!;
+
+describe('품질 안내 — 출발 전', () => {
+  it('권할 단계가 없으면 출발은 바로(지금 그대로)', () => {
+    m.menu.show('setup');
+    go().click();
+    expect(m.calls.start).toBe(1);
+    expect(m.menu.visible).toBe(false);
+  });
+
+  it('권할 단계가 있으면 출발 전에 가운데 창으로 묻는다: 주 행동(낮추고 출발)에 포커스', () => {
+    m.advice = { current: 'high', advice: 'medium' };
+    m.menu.show('setup');
+    go().click();
+    expect(m.calls.start).toBe(0);
+    expect(m.screen()).toBe('quality');
+    const dialog = m.$('[role="dialog"]')!;
+    expect(dialog.getAttribute('aria-modal')).toBe('true');
+    expect(dialog.textContent).toContain('지금 품질(높음)');
+    expect(m.texts('.mn-quality .k-btn')).toEqual(['중간으로 낮추고 출발', '그대로 출발']);
+    expect(m.focused()).toBe(btn('중간으로 낮추고 출발'));
+    expect(m.prompts()).toBe('←→이동Enter선택Esc레이스 설정');
+  });
+
+  it('낮추고 출발: 게임에 맡긴다(저장·다시 열기는 App)', async () => {
+    m.advice = { current: 'high', advice: 'low' };
+    m.menu.show('setup');
+    go().click();
+    await press('{Enter}');
+    expect(m.calls.applyQuality).toEqual(['low']);
+    expect(m.calls.start).toBe(0);
+  });
+
+  it('그대로 출발: 답한 것으로 적고 지금 품질로 출발', () => {
+    m.advice = { current: 'high', advice: 'medium' };
+    m.menu.show('setup');
+    go().click();
+    btn('그대로 출발').click();
+    expect(m.save.data.settings.qualityCheck).toBe('answered');
+    expect(m.calls.start).toBe(1);
+    expect(m.menu.visible).toBe(false);
+  });
+
+  it('Esc: 답하지 않고 레이스 설정으로 돌아간다(다음 출발 때 다시 묻는다)', async () => {
+    m.advice = { current: 'high', advice: 'medium' };
+    m.menu.show('setup');
+    go().click();
+    await press('{Escape}');
+    expect(m.screen()).toBe('setup');
+    expect(m.save.data.settings.qualityCheck).toBe('pending');
+    go().click();
+    expect(m.screen()).toBe('quality');
+  });
+});

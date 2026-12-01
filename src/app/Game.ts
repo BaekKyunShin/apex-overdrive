@@ -68,9 +68,11 @@ import { devKeysActive } from './devKeys';
 import { DriveAssist } from './driveAssist';
 import { FirstReveal } from './firstReveal';
 import { FixedStepper } from './fixedStep';
+import { PeriodSampler } from './framePeriod';
 import type { LaunchParams } from './launchParams';
 import { rivalLineup, type RivalEntry } from './lineup';
 import { MenuStage, STAGE, Settled, inCameraZone, isStageScreen, openSide, stageCar, stageFocus, stageToWorld, type StageFocus, type StageRoom } from './menuStage';
+import { PerfProbe, type PerfReading } from './perfProbe';
 import { raceInfo } from './raceInfo';
 import { Rivals } from './Rivals';
 import { ShiftKick } from './shiftKick';
@@ -114,6 +116,12 @@ const PLAYER_CAR_FIRST_MS = 30_000;
 const KEPT_CAR_MODELS = 3;
 /** 메뉴 배경 그리드의 차종 원본을 받을 때, 하나 받고 다음 것까지 쉬는 시간(ms): 긴 프레임이 줄줄이 붙지 않게. */
 const TEMPLATE_GAP_MS = 250;
+/**
+ * 화면 주기를 잴 때 rAF 시각을 모으는 프레임 수의 상한(framePeriod.ts PeriodSampler): 첫 화면 가림막이 다 덮인 동안 첫 프레임을 그린 뒤
+ * 장면을 그리지 않고 시각을 모으다가, 가장 짧은 간격에 비슷한 것이 셋 모이거나(한가하면 시각 4개), 이만큼 모으거나, 가림막이 걷히기
+ * 시작하면 끝내고 그 프레임부터 그린다. 그리지 않는 프레임은 많아야 이보다 하나 적다(가려져 있어 보이지 않는다).
+ */
+const PERIOD_FRAMES = 30;
 /** AI 상대 수와 플레이어 출발 칸(0부터, 5번째). */
 const RIVAL_COUNT = 7;
 const PLAYER_GRID = 4;
@@ -251,6 +259,12 @@ export class Game {
   /** 첫 화면 열기(메뉴로 시작할 때만): 플레이어 차의 실사 모델·하늘 사진이 자리 잡을 때까지 장면을 가렸다가 밝힌다. */
   private reveal?: FirstReveal;
   private veil?: SceneVeil;
+  /** 첫 화면이 밝아지기 시작할 때 한 번(App: 품질을 낮추고 다시 열었을 때 바로 출발). */
+  onRevealBegin?: () => void;
+  /** 출발 전 품질 안내용 메뉴 성능 재기(화면 주기를 잰 뒤 samplePeriod가 만든다). */
+  private perf?: { probe: PerfProbe };
+  /** 화면 주기 재기(measurePerformance가 켠다). 다 재면 성능 표본을 만들고 비운다. */
+  private period?: PeriodSampler;
   /** 마지막으로 요청한 플레이어 차 실사 모델 받기(끝나면 끼웠는지). */
   private carLoad: Promise<boolean> = Promise.resolve(false);
   private paint?: number;
@@ -867,6 +881,13 @@ export class Game {
     this.drs.setLevels(this.autoResolution ? this.pipeline.ladder.length : 1);
     this.pipeline.setRenderLevel(this.drs.level);
     this.drs.reset();
+    // 덜 잰 메뉴 성능 재기는 이번 실행에서 그만둔다(다 잰 값은 그대로 쓴다): 창 크기가 바뀌면(다른 모니터로 옮김·전체 화면)
+    // 화면 주기·상한도 바뀌었을 수 있는데, 주기는 첫 화면 가림막 아래 빈 프레임으로만 잴 수 있어 다시 잴 수 없다.
+    // 옛 주기에 견주면 빠른 PC를 느리다고 볼 수 있으니 이번엔 묻지 않는 쪽(안전한 쪽)으로 간다.
+    if (this.period || (this.perf && !this.perf.probe.complete)) {
+      this.period = undefined;
+      this.perf = undefined;
+    }
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     // 창 크기가 바뀌면 화면비(투영)가 바뀌어 지난 프레임 기록으로는 움직임을 잘못 잰다: 다음 한 프레임은 번지지 않게.
@@ -877,11 +898,16 @@ export class Game {
   /**
    * 해상도 자동 조절: 직전 rAF 간격을 넣고, 단계가 바뀌면 이번 프레임을 그리기 전에 렌더러·합성기·패스 크기를 바꾼다.
    * 캔버스 CSS 크기·카메라 투영은 그대로라 화면 위치·모션 블러 기록은 이어진다(반사 버퍼는 패스가 이어 붙인다).
+   * 직전 rAF 간격(ms, 첫 프레임은 0)을 돌려준다(메뉴 성능 표본도 쓴다).
    */
-  private updateResolution(time: number): void {
+  private updateResolution(time: number): number {
     const interval = this.lastFrameAt >= 0 ? time - this.lastFrameAt : 0;
     this.lastFrameAt = time;
-    if (interval > 0 && this.drs.sample(interval)) this.pipeline.setRenderLevel(this.drs.level);
+    if (interval > 0 && this.drs.sample(interval)) {
+      this.pipeline.setRenderLevel(this.drs.level);
+      // 덜 모은 메뉴 성능 표본은 바뀐 단계가 자리 잡은 뒤 다시 모은다(조절이 먼저 나선다).
+      this.perf?.probe.levelChanged();
+    }
     const rung = this.pipeline.renderRung;
     const canvas = this.renderer.domElement;
     const r = this.resolution;
@@ -896,6 +922,7 @@ export class Game {
     this.debug.setResolution(r);
     const g = window as unknown as { __apex?: { drs?: ResolutionInfo } };
     if (g.__apex) g.__apex.drs = r;
+    return interval;
   }
 
   private savePrev(): void {
@@ -1008,6 +1035,8 @@ export class Game {
     this.setStage(true);
     // 레이스 설정에서 넘겨 볼 다른 시간대·날씨의 하늘 사진을 미리 받아 둔다(쉬는 프레임마다 조금씩 올린다, menuFrame).
     if (this.quality.level !== 'low') this.env.prewarmSkies();
+    // 덜 모은 메뉴 성능 표본은 이어 모으되, 레이스에서 막 돌아온 꼬리는 빼도록 warmup부터.
+    this.perf?.probe.interrupt();
   }
 
   /** 차고 미리보기: 고른 차·색으로 바꿔 보여 준다(메뉴 상태 유지, 구도는 그대로). */
@@ -1108,6 +1137,41 @@ export class Game {
     this.veil = new SceneVeil(this.renderer.domElement);
   }
 
+  /**
+   * 메뉴 배경에서 성능을 잰다(출발 전 품질 안내, src/app/qualityAdvice.ts): 먼저 첫 화면 가림막이 다 덮인 동안 빈 프레임 몇 개로
+   * 화면 주기를 재고(samplePeriod), 그 주기에 견줘 메뉴 프레임을 모은다. revealFirst 뒤에 부른다(루프는 그대로 바로 돈다).
+   */
+  measurePerformance(): void {
+    if (this.perf || this.period) return;
+    this.period = new PeriodSampler(PERIOD_FRAMES);
+  }
+
+  /**
+   * 화면 주기 한 프레임(순서는 framePeriod.ts PeriodSampler): 첫 화면 가림막이 다 덮여 준비를 기다리는 동안 빈 프레임으로 재고,
+   * 다 재면(가림막이 걷히기 시작해도) 그 주기로 성능 표본을 만든다(주기를 모르면 Infinity = 느리다고 하지 않는다).
+   * 이번 프레임에 장면을 그리면 true.
+   */
+  private samplePeriod(time: number): boolean {
+    const s = this.period;
+    if (!s) return true;
+    const draw = s.frame(time, this.reveal?.pending === true);
+    if (s.period !== undefined) {
+      this.period = undefined;
+      this.perf = { probe: new PerfProbe(s.period) };
+    }
+    return draw;
+  }
+
+  /** 지금까지 잰 값: 메뉴 프레임 간격 평균·화면 주기(덜 쟀으면 없음). */
+  perfReading(): PerfReading | undefined {
+    return this.perf?.probe.reading();
+  }
+
+  /** 장면을 페이지 배경색 판으로 덮는다(품질을 바꿔 다시 열기 직전: 멈춘 화면이 보이지 않게). */
+  coverScene(): void {
+    new SceneVeil(this.renderer.domElement).set(1);
+  }
+
   /** 첫 화면 열기 한 프레임: 준비를 살피고, 밝히기 시작하는 프레임에 카메라가 다가오기 시작한다. */
   private updateReveal(dt: number): void {
     const r = this.reveal;
@@ -1116,7 +1180,10 @@ export class Game {
     if (!this.carSwap.busy) r.mark('car');
     if (this.env.skySettled) r.mark('sky');
     const f = r.update(dt);
-    if (f.began && this.mode === 'menu') this.stage.arrive();
+    if (f.began) {
+      if (this.mode === 'menu') this.stage.arrive();
+      this.onRevealBegin?.();
+    }
     this.veil?.set(f.veil);
     if (!r.done) return;
     this.veil?.remove();
@@ -1222,8 +1289,8 @@ export class Game {
     if (p) this.hint.setVisible(false);
   }
 
-  /** 메뉴 배경: 물리는 멈추고, 지금 메뉴 화면의 구도(menuStage.ts)로 출발 그리드의 차를 비춘다. */
-  private menuFrame(dt: number): void {
+  /** 메뉴 배경: 물리는 멈추고, 지금 메뉴 화면의 구도(menuStage.ts)로 출발 그리드의 차를 비춘다. draw = 거짓이면 그리기만 건너뛴다. */
+  private menuFrame(dt: number, draw = true): void {
     const next = this.preview.update(dt);
     if (next) this.setConditions(next.time, next.weather);
     if (this.gridRefresh.update(dt) !== undefined) void this.refreshGrid();
@@ -1273,8 +1340,43 @@ export class Game {
     this.pipeline.finish.speedDesaturate = 0;
     this.pipeline.finish.setFlash(0, 0, 0);
     this.applyCarEnvironment();
+    // 화면 주기를 재는 빈 프레임(첫 화면 가림막 아래)은 그리지 않는다(samplePeriod).
+    if (!draw) return;
     this.pipeline.render(dt);
     this.updateProbe(this.stageProbeCars);
+  }
+
+  /**
+   * 성능 재기 한 프레임: 직전 rAF 간격(플레이어가 보는 프레임 간격)을 표본에 넣을지 정한다(dt는 0.1초로 잘려 쓰지 않는다).
+   * 측정 스크립트용으로 __apex.perf에 적는다.
+   */
+  private perfTick(interval: number): void {
+    const p = this.perf;
+    if (!p) return;
+    p.probe.tick(interval, this.perfQuiet());
+    const g = window as unknown as { __apex?: { calls: number; triangles: number; frames: number; perf?: PerfReading } };
+    g.__apex ??= { calls: 0, triangles: 0, frames: 0 };
+    g.__apex.perf = this.perfReading();
+  }
+
+  /**
+   * 재도 되는 메뉴 프레임: 첫 화면 열기·차 바꾸기·화면 전환·조건·트랙·그리드 미리보기·하늘 사진 미리 받기·상대 차 원본 받기 중이
+   * 아니고, 하늘이 자리 잡았고, 해상도 자동 조절이 올려 보는 중이 아니고, 탭이 보인다(단계를 바꾼 직후는 표본기가 warmup으로 거른다).
+   */
+  private perfQuiet(): boolean {
+    return (
+      !this.drs.testing &&
+      !this.env.warmingSkies &&
+      this.env.skySettled &&
+      this.rivals.loadingTemplates === 0 &&
+      !this.reveal &&
+      !this.carSwap.busy &&
+      !this.stage.moving &&
+      !this.preview.pending &&
+      !this.trackPreview.busy &&
+      !this.gridRefresh.pending &&
+      document.visibilityState === 'visible'
+    );
   }
 
   /**
@@ -1368,14 +1470,16 @@ export class Game {
   }
 
   private frame(time: number): void {
-    this.updateResolution(time);
+    const interval = this.updateResolution(time);
     this.timer.update(time);
     const real = Math.min(this.timer.getDelta(), 0.1) * this.timeScale;
     this.updateReveal(real);
     this.updateTrackPreview(real);
     if (this.mode === 'menu') {
       this.keyboard.endFrame();
-      this.menuFrame(real);
+      const draw = this.samplePeriod(time);
+      this.perfTick(interval);
+      this.menuFrame(real, draw);
       return;
     }
     if (this.paused) {

@@ -11,6 +11,8 @@ const VERSION = 2;
 const DEFAULT_TRACK = 'coast';
 
 export type QualityChoice = 'low' | 'medium' | 'high';
+/** 저사양 품질 안내: pending = 아직(첫 출발 전에 성능을 보고 물을 수 있다), answered = 답했거나 설정에서 품질을 직접 골랐다. */
+export type QualityCheck = 'pending' | 'answered';
 
 export interface LapRecord {
   bestLapMs: number;
@@ -29,6 +31,8 @@ export interface SaveData {
     assists: AssistLevel;
     /** 0~1 */
     volume: number;
+    /** 저사양 품질 안내를 이미 했는지(`QualityCheck`). 없던 저장은 pending — 기존 사용자도 한 번은 잰다. */
+    qualityCheck: QualityCheck;
   };
   /** 마지막으로 고른 레이스 설정(다음에 그대로 시작). */
   last: {
@@ -48,7 +52,7 @@ export interface SaveData {
 export function defaultSave(): SaveData {
   return {
     version: VERSION,
-    settings: { quality: 'high', assists: 0, volume: 0.8 },
+    settings: { quality: 'high', assists: 0, volume: 0.8, qualityCheck: 'pending' },
     last: { carId: 'lamborghini-aventador-svj', trackId: DEFAULT_TRACK, timeOfDay: 'sunset', weather: 'clear', laps: 3, opponents: 7 },
     records: {},
     stats: { races: 0, wins: 0, distanceKm: 0 },
@@ -65,6 +69,7 @@ export interface StorageLike {
 const TIMES: readonly string[] = ['day', 'sunset', 'night'];
 const WEATHERS: readonly string[] = ['clear', 'rain', 'fog', 'snow'];
 const QUALITIES: readonly string[] = ['low', 'medium', 'high'];
+const QUALITY_CHECKS: readonly string[] = ['pending', 'answered'];
 
 function num(v: unknown, fallback: number, min: number, max: number): number {
   return typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback;
@@ -83,6 +88,7 @@ function sanitize(raw: unknown): SaveData {
   d.settings.quality = pick(s.quality, QUALITIES, d.settings.quality);
   d.settings.assists = isAssistLevel(s.assists) ? s.assists : d.settings.assists;
   d.settings.volume = num(s.volume, d.settings.volume, 0, 1);
+  d.settings.qualityCheck = pick(s.qualityCheck, QUALITY_CHECKS, d.settings.qualityCheck);
   const l = (r.last ?? {}) as Partial<SaveData['last']>;
   if (typeof l.carId === 'string') d.last.carId = l.carId;
   if (typeof l.paint === 'number') d.last.paint = l.paint;

@@ -50,6 +50,7 @@ export class Rivals {
   private readonly near: boolean[] = [];
   /** 차종 원본 받기 순서: 플레이어 차가 먼저 오도록 Game이 잠깐 막아 둘 수 있다. */
   readonly loads = new LoadGate();
+  private inFlight = 0;
 
   /**
    * lod: 카메라 가까운 몇 대만 원본 텍스처 모델로 그리는 기준(나머지는 가벼운 버전).
@@ -74,12 +75,21 @@ export class Rivals {
     return this.list.map((r) => ({ spec: r.spec, driver: r.driver, team: r.team, paint: r.paint, color: r.color }));
   }
 
+  /** 받는 중인(문이 열리기를 기다리는 것 포함) 차종 원본 수: 원본 손질은 한 프레임이 길어 메뉴 성능 표본에서 뺀다. */
+  get loadingTemplates(): number {
+    return this.inFlight;
+  }
+
   /** 차종 원본을 받아 둔다(같은 차종은 한 번만). 다 받으면 ready에 올라 그 뒤로는 바로 세울 수 있다. */
   private template(spec: CarSpec, fit: ModelFit): Promise<CarTemplate> {
-    return this.loads.run(() => loadCarTemplate(spec, fit)).then((t) => {
-      this.ready.set(`${spec.id}|${fit.url}`, t);
-      return t;
-    });
+    this.inFlight++;
+    return this.loads
+      .run(() => loadCarTemplate(spec, fit))
+      .then((t) => {
+        this.ready.set(`${spec.id}|${fit.url}`, t);
+        return t;
+      })
+      .finally(() => this.inFlight--);
   }
 
   /**

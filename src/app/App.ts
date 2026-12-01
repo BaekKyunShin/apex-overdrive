@@ -1,8 +1,12 @@
+import type { QualityLevel } from '../render/core/quality';
 import { SaveStore, browserStorage, type SaveData } from '../save/store';
+import { LoadingNote } from '../ui/loadingNote';
 import { Menu } from '../ui/menu/Menu';
 import { Game } from './Game';
 import type { LaunchParams } from './launchParams';
 import { watchPage } from './pageGuard';
+import { adviseQuality, mayAsk, planQualityApply, vsyncTimestamps, type AdviceGate } from './qualityAdvice';
+import { markQuickStart, sessionStore, takeQuickStart } from './quickStart';
 import { linkSettings } from './settingsLink';
 
 /** URL에 레이스 옵션이 있으면(시험·개발) 메뉴를 건너뛰고 바로 달린다. */
@@ -24,6 +28,9 @@ export function launchFor(params: LaunchParams, direct: boolean, save: SaveData)
   return { ...base, quality: params.quality ?? save.settings.quality };
 }
 
+/** 품질을 바꿔 다시 여는 동안 가림막 위 안내(앞 페이지의 마지막 화면과 다시 열린 페이지의 첫 화면이 같다). */
+const RELOAD_NOTE = '그래픽 품질을 바꿔 다시 불러오는 중';
+
 /**
  * 앱: 저장소 → 게임(3D) → 메뉴. 메뉴에서 고른 설정으로 레이스를 시작하고, 완주하면 기록을 저장한다.
  */
@@ -31,19 +38,33 @@ export class App {
   readonly game: Game;
   readonly menu: Menu;
   readonly save: SaveStore;
+  private readonly params: LaunchParams;
+  /** 메뉴로 시작했다(주소로 바로 달리거나 '바로 출발'로 다시 열린 실행이 아니다). */
+  private readonly menuStart: boolean;
+  /** 이번 실행의 그래픽 품질(시작할 때 고정). */
+  private readonly quality: QualityLevel;
+  private readonly uiRoot: HTMLElement;
 
   constructor(canvas: HTMLCanvasElement, uiRoot: HTMLElement, params: LaunchParams, search: string) {
-    this.save = new SaveStore(browserStorage());
+    const storage = browserStorage();
+    this.save = new SaveStore(storage);
+    // 저장소가 아예 없으면(사이트 데이터 차단·저장소 꺼짐) SaveStore는 메모리에만 두면서도 persistent가 참이다
+    // (시험이 SaveStore(null)을 메모리 저장소로 쓴다). 이 실행에서는 아무것도 남지 않으므로 거짓으로 둔다(품질 안내를 묻지 않는다).
+    if (!storage) this.save.persistent = false;
+    this.params = params;
+    this.uiRoot = uiRoot;
     const direct = skipsMenu(params, search);
-    this.game = new Game(canvas, uiRoot, launchFor(params, direct, this.save.data));
+    // 품질을 낮추고 다시 열린 실행: 메뉴 없이 마지막 설정으로 바로 출발한다(한 번만).
+    const quick = !direct && takeQuickStart(sessionStore());
+    this.menuStart = !direct && !quick;
+    const launch = launchFor(params, direct, this.save.data);
+    this.quality = launch.quality ?? 'high';
+    this.game = new Game(canvas, uiRoot, launch);
     // 설정의 소리 크기·주행 보조: 지금 값을 적용하고, 설정 화면에서 바꾸면 그 즉시 따라간다.
     linkSettings(this.save, this.game);
     this.menu = new Menu(uiRoot, this.save, {
       preview: (carId, paint) => this.game.previewCar(carId, paint),
-      start: () => {
-        const l = this.save.data.last;
-        this.game.beginRace({ carId: l.carId, paint: l.paint, trackId: l.trackId, timeOfDay: l.timeOfDay, weather: l.weather, laps: l.laps, opponents: l.opponents });
-      },
+      start: () => this.beginSavedRace(),
       restart: () => this.game.restartRace(),
       backToMenu: () => this.game.showMenu(),
       resume: () => this.game.setPaused(false),
@@ -53,6 +74,11 @@ export class App {
       previewConditions: (timeOfDay, weather) => this.game.previewConditions(timeOfDay, weather),
       previewTrack: (id) => this.game.previewTrack(id),
       raceInfo: () => this.game.raceSnapshot(),
+      qualityAdvice: () => {
+        const advice = adviseQuality(this.adviceGate(), this.game.perfReading());
+        return advice ? { current: this.quality, advice } : undefined;
+      },
+      applyQuality: (level) => this.applyQuality(level),
     });
     this.game.onRaceFinished = (r) => {
       if (r.bestLapMs !== undefined) this.save.recordLap(r.trackId, r.bestLapMs, { carId: r.carId, timeOfDay: r.timeOfDay, weather: r.weather });
@@ -63,8 +89,17 @@ export class App {
       // 첫 화면: 차·하늘이 자리 잡을 때까지 장면을 가렸다가 서서히 밝힌다(바뀌는 장면을 보이지 않는다).
       this.game.revealFirst();
       this.game.showMenu();
-      this.menu.show('title');
+      if (quick) {
+        // 다시 열린 뒤 장면이 밝아질 때까지(느린 PC는 길다) 가림막만 보이지 않게 안내 한 줄을 둔다.
+        const note = new LoadingNote(uiRoot, RELOAD_NOTE);
+        this.game.onRevealBegin = () => {
+          note.remove();
+          this.beginSavedRace();
+        };
+      } else this.menu.show('title');
     }
+    // 출발 전 품질 안내: 물어볼 수 있는 실행이면 메뉴 배경에서 성능을 잰다(화면 주기는 첫 화면 가림막 아래에서).
+    if (this.params.perfCheck === 'auto' && mayAsk(this.adviceGate())) this.game.measurePerformance();
     // 탭을 떠나거나 창이 포커스를 잃으면 자동 일시정지, 달리는 중에 페이지를 떠나려 하면 확인(자동 주행·배속 시험은 제외).
     const automated = params.autopilot || params.timeScale > 1;
     watchPage(document, window, {
@@ -78,5 +113,51 @@ export class App {
 
   start(): void {
     this.game.start();
+  }
+
+  /** 마지막으로 고른 설정(save.last)으로 출발(메뉴의 출발 · 다시 열린 바로 출발). */
+  private beginSavedRace(): void {
+    const l = this.save.data.last;
+    this.game.beginRace({ carId: l.carId, paint: l.paint, trackId: l.trackId, timeOfDay: l.timeOfDay, weather: l.weather, laps: l.laps, opponents: l.opponents });
+  }
+
+  private adviceGate(): AdviceGate {
+    return {
+      menu: this.menuStart,
+      perfCheck: this.params.perfCheck,
+      urlQuality: this.params.quality !== undefined,
+      answered: this.save.data.settings.qualityCheck === 'answered',
+      current: this.quality,
+      canApply: this.save.persistent,
+      vsyncClock: vsyncTimestamps(navigator.userAgent),
+    };
+  }
+
+  /** 품질을 낮추고 다시 연다(품질은 시작할 때 고정 — 셰이더 재컴파일 방지). 다시 열리면 메뉴 없이 바로 출발. */
+  private applyQuality(level: QualityLevel): void {
+    if (this.save.persistent) {
+      this.save.update((d) => {
+        d.settings.quality = level;
+        d.settings.qualityCheck = 'answered';
+      });
+    }
+    // persistent는 쓴 뒤에 다시 본다: 쓰기 자체가 실패하면(용량 초과·도중에 막힘) update 안에서 거짓으로 바뀐다.
+    // (처음부터 저장소를 못 쓰면 adviceGate의 canApply가 거짓이라 묻지도 않는다 — 여기는 쓰다가 실패한 경우를 지킨다.)
+    const plan = planQualityApply(level, this.quality, this.save.persistent);
+    if (!plan.reload) {
+      // 다시 열어도 품질이 남지 않는다: 이번 실행에서 답한 것으로만 치고 지금 품질로 출발한다.
+      this.save.update((d) => {
+        d.settings.quality = plan.quality;
+        d.settings.qualityCheck = 'answered';
+      });
+      this.menu.hide();
+      this.beginSavedRace();
+      return;
+    }
+    markQuickStart(sessionStore());
+    this.menu.hide();
+    this.game.coverScene();
+    new LoadingNote(this.uiRoot, RELOAD_NOTE);
+    location.reload();
   }
 }

@@ -3,6 +3,8 @@ import { QUALITY_LEVELS, type QualityLevel } from '../render/core/quality';
 
 export type TimeOfDay = 'day' | 'sunset' | 'night';
 export type Weather = 'clear' | 'rain' | 'fog' | 'snow';
+/** 저사양 품질 안내: auto(메뉴에서 재고 느리면 묻는다) · off(perfcheck=0) · slow(perfcheck=slow, 재지 않고 느리다고 친다 — 시험용). */
+export type PerfCheck = 'auto' | 'off' | 'slow';
 
 const TIMES: readonly TimeOfDay[] = ['day', 'sunset', 'night'];
 const WEATHERS: readonly Weather[] = ['clear', 'rain', 'fog', 'snow'];
@@ -33,6 +35,8 @@ export interface LaunchParams {
   quality?: QualityLevel;
   /** 해상도 자동 조절(drs=0이면 끄고 맨 위 단계로 고정: 측정·화질 비교용). */
   autoResolution: boolean;
+  /** 저사양 품질 안내(perfcheck). */
+  perfCheck: PerfCheck;
 }
 
 function pickOne<T extends string>(value: string | null, allowed: readonly T[]): T | undefined {
@@ -49,6 +53,11 @@ function intParam(value: string | null, min: number, max: number): number | unde
 function colorParam(value: string | null): number | undefined {
   const hex = value?.match(/^#?([0-9a-f]{6})$/i)?.[1];
   return hex === undefined ? undefined : parseInt(hex, 16);
+}
+
+function perfCheckParam(value: string | null): PerfCheck {
+  if (value === 'slow') return 'slow';
+  return value === '0' || value === 'off' || value === 'false' ? 'off' : 'auto';
 }
 
 function flag(q: URLSearchParams, key: string): boolean {
@@ -77,5 +86,6 @@ export function parseLaunchParams(search: string): LaunchParams {
     cinematic: q.has('cine') ? flag(q, 'cine') : undefined,
     quality: pickOne(q.get('quality'), QUALITY_LEVELS),
     autoResolution: !q.has('drs') || flag(q, 'drs'),
+    perfCheck: perfCheckParam(q.get('perfcheck')),
   };
 }

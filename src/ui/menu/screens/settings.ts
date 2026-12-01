@@ -111,7 +111,12 @@ export const settings: ScreenRender = (ctx, root) => {
     label: '그래픽 품질',
     choices: QUALITY_CHOICES,
     value: s.quality,
-    store: (v) => save.update((d) => (d.settings.quality = v)),
+    // 직접 고른 품질이 곧 답이다: 출발 전 저사양 품질 안내는 다시 묻지 않는다.
+    store: (v) =>
+      save.update((d) => {
+        d.settings.quality = v;
+        d.settings.qualityCheck = 'answered';
+      }),
     view(parent) {
       const summary = h('p', 'mn-set__summary', parent);
       // 언제 적용되는지는 설명 문장 바로 아래 줄에 둔다(값 이름 옆에 띄우지 않는다).
