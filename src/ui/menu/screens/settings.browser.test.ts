@@ -137,6 +137,14 @@ describe('설정 — 포커스한 값의 설명', () => {
     expect(view().textContent).not.toContain('60 fps');
   });
 
+  it('그래픽 품질을 직접 바꾸면 출발 전 품질 안내는 다시 묻지 않는다', async () => {
+    m.menu.show('settings');
+    expect(m.save.data.settings.qualityCheck).toBe('pending');
+    await press('{ArrowLeft}');
+    expect(m.save.data.settings.quality).toBe('medium');
+    expect(m.save.data.settings.qualityCheck).toBe('answered');
+  });
+
   it('소리 크기: 단계마다 한 줄(크기 막대 + 백분율), 지금 단계만 켜진다', async () => {
     m.menu.show('settings');
     await press('{ArrowDown}');
