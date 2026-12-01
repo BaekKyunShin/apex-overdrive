@@ -5,7 +5,7 @@ import { Menu } from '../ui/menu/Menu';
 import { Game } from './Game';
 import type { LaunchParams } from './launchParams';
 import { watchPage } from './pageGuard';
-import { adviseQuality, mayAsk, type AdviceGate } from './qualityAdvice';
+import { adviseQuality, mayAsk, planQualityApply, type AdviceGate } from './qualityAdvice';
 import { markQuickStart, sessionStore, takeQuickStart } from './quickStart';
 import { linkSettings } from './settingsLink';
 
@@ -46,7 +46,11 @@ export class App {
   private readonly uiRoot: HTMLElement;
 
   constructor(canvas: HTMLCanvasElement, uiRoot: HTMLElement, params: LaunchParams, search: string) {
-    this.save = new SaveStore(browserStorage());
+    const storage = browserStorage();
+    this.save = new SaveStore(storage);
+    // 저장소가 아예 없으면(사이트 데이터 차단·저장소 꺼짐) SaveStore는 메모리에만 두면서도 persistent가 참이다
+    // (시험이 SaveStore(null)을 메모리 저장소로 쓴다). 이 실행에서는 아무것도 남지 않으므로 거짓으로 둔다(품질 안내를 묻지 않는다).
+    if (!storage) this.save.persistent = false;
     this.params = params;
     this.uiRoot = uiRoot;
     const direct = skipsMenu(params, search);
@@ -124,6 +128,7 @@ export class App {
       urlQuality: this.params.quality !== undefined,
       answered: this.save.data.settings.qualityCheck === 'answered',
       current: this.quality,
+      canApply: this.save.persistent,
     };
   }
 
@@ -135,10 +140,13 @@ export class App {
         d.settings.qualityCheck = 'answered';
       });
     }
-    if (!this.save.persistent) {
-      // 저장소를 못 쓰면 다시 열어도 품질이 남지 않는다: 이번 실행에서 답한 것으로만 치고 지금 품질로 출발한다.
+    // persistent는 쓴 뒤에 다시 본다: 쓰기 자체가 실패하면(용량 초과·도중에 막힘) update 안에서 거짓으로 바뀐다.
+    // (처음부터 저장소를 못 쓰면 adviceGate의 canApply가 거짓이라 묻지도 않는다 — 여기는 쓰다가 실패한 경우를 지킨다.)
+    const plan = planQualityApply(level, this.quality, this.save.persistent);
+    if (!plan.reload) {
+      // 다시 열어도 품질이 남지 않는다: 이번 실행에서 답한 것으로만 치고 지금 품질로 출발한다.
       this.save.update((d) => {
-        d.settings.quality = this.quality;
+        d.settings.quality = plan.quality;
         d.settings.qualityCheck = 'answered';
       });
       this.menu.hide();

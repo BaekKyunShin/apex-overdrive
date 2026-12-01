@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { QualityLevel } from '../render/core/quality';
 import { PerfProbe, median, type PerfReading } from './perfProbe';
-import { ADVICE, adviseQuality, mayAsk, recommendQuality, targetMs, type AdviceGate } from './qualityAdvice';
+import { ADVICE, adviseQuality, mayAsk, planQualityApply, recommendQuality, targetMs, type AdviceGate } from './qualityAdvice';
 
 const HZ60 = 1000 / 60;
 
@@ -89,11 +89,12 @@ describe('recommendQuality — 평균 간격이 목표 주기의 1.25배 이상�
 });
 
 describe('mayAsk / adviseQuality', () => {
-  const gate: AdviceGate = { menu: true, perfCheck: 'auto', urlQuality: false, answered: false, current: 'high' };
+  const gate: AdviceGate = { menu: true, perfCheck: 'auto', urlQuality: false, answered: false, current: 'high', canApply: true };
   const slow = reading(HZ60, [33.3]);
   const fast = reading(HZ60, [16.7]);
-  it('메뉴로 시작했고, 끄지 않았고, 주소로 품질을 정하지 않았고, 답한 적 없고, 낮음이 아닐 때만', () => {
+  it('메뉴로 시작했고, 끄지 않았고, 주소로 품질을 정하지 않았고, 답한 적 없고, 낮음이 아니고, 고른 품질을 저장할 수 있을 때만', () => {
     expect(mayAsk(gate)).toBe(true);
+    expect(mayAsk({ ...gate, canApply: false })).toBe(false);
     expect(mayAsk({ ...gate, menu: false })).toBe(false);
     expect(mayAsk({ ...gate, perfCheck: 'off' })).toBe(false);
     expect(mayAsk({ ...gate, urlQuality: true })).toBe(false);
@@ -107,9 +108,21 @@ describe('mayAsk / adviseQuality', () => {
   });
   it('물어볼 수 없는 실행이면 느려도 묻지 않는다', () => {
     expect(adviseQuality({ ...gate, answered: true }, slow)).toBeUndefined();
+    expect(adviseQuality({ ...gate, canApply: false }, slow)).toBeUndefined();
   });
   it('perfcheck=slow(시험): 재지 않고 낮음을 권한다', () => {
     expect(adviseQuality({ ...gate, perfCheck: 'slow' }, undefined)).toBe('low');
     expect(adviseQuality({ ...gate, perfCheck: 'slow', answered: true }, undefined)).toBeUndefined();
+    expect(adviseQuality({ ...gate, perfCheck: 'slow', canApply: false }, undefined)).toBeUndefined();
+  });
+});
+
+describe('planQualityApply — 고른 품질을 적용하는 방법', () => {
+  it('저장했으면 다시 열어 고른 품질로', () => {
+    expect(planQualityApply('low', 'high', true)).toEqual({ reload: true, quality: 'low' });
+  });
+  it('쓰다가 실패했으면(다시 열어도 남지 않는다) 다시 열지 않고 지금 품질로 바로 출발', () => {
+    expect(planQualityApply('low', 'high', false)).toEqual({ reload: false, quality: 'high' });
+    expect(planQualityApply('low', 'medium', false)).toEqual({ reload: false, quality: 'medium' });
   });
 });

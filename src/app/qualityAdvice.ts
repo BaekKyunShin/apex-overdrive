@@ -45,11 +45,16 @@ export interface AdviceGate {
   answered: boolean;
   /** 이번 실행의 품질. */
   current: QualityLevel;
+  /**
+   * 고른 품질을 적용할 수 있다(저장소에 남는다, save.persistent). 품질은 다시 열어야 바뀌므로 저장소를 아예 못 쓰면
+   * (사이트 데이터 차단 등) 낮추라고 물어도 적용할 길이 없다 → 묻지 않는다.
+   */
+  canApply: boolean;
 }
 
 /** 이번 실행에서 재고 물어볼 수 있는가. */
 export function mayAsk(g: AdviceGate): boolean {
-  return g.menu && g.perfCheck !== 'off' && !g.urlQuality && !g.answered && g.current !== 'low';
+  return g.menu && g.perfCheck !== 'off' && !g.urlQuality && !g.answered && g.current !== 'low' && g.canApply;
 }
 
 /** 출발할 때 권할 단계(없으면 바로 출발). 덜 쟀으면(measured 없음) 이번엔 묻지 않는다. */
@@ -57,4 +62,19 @@ export function adviseQuality(g: AdviceGate, measured: PerfReading | undefined):
   if (!mayAsk(g)) return undefined;
   if (g.perfCheck === 'slow') return 'low';
   return measured ? recommendQuality(g.current, measured) : undefined;
+}
+
+export interface QualityApply {
+  /** 다시 열어 적용한다(false면 다시 열지 않고 지금 품질로 바로 출발). */
+  reload: boolean;
+  /** 저장 데이터(적어도 이번 실행의 메모리)에 남길 품질: 다시 열지 않으면 지금 도는 품질 그대로. */
+  quality: QualityLevel;
+}
+
+/**
+ * 고른 품질을 적용하는 방법(saved = 고른 품질을 저장소에 썼다): 품질은 시작할 때 고정이라(셰이더 재컴파일 방지) 다시 열어야 바뀐다.
+ * 쓰지 못했으면 다시 열어도 남지 않으므로(옛 품질로 열려 또 묻는다) 다시 열지 않고 지금 품질로 바로 출발한다.
+ */
+export function planQualityApply(chosen: QualityLevel, current: QualityLevel, saved: boolean): QualityApply {
+  return saved ? { reload: true, quality: chosen } : { reload: false, quality: current };
 }
