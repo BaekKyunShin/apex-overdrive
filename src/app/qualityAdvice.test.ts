@@ -1,46 +1,34 @@
 import { describe, expect, it } from 'vitest';
 import type { PerfReading } from './perfProbe';
-import { adviseQuality, mayAsk, recommendQuality, resolutionRelief, type AdviceGate } from './qualityAdvice';
+import { ADVICE, adviseQuality, mayAsk, recommendQuality, type AdviceGate } from './qualityAdvice';
 
-const gpu = (frameMs: number, relief = 1) => ({ frameMs, source: 'gpu', seconds: 4, relief }) as PerfReading & { relief: number };
-const interval = (frameMs: number) => ({ frameMs, source: 'interval', seconds: 4, relief: 1 }) as PerfReading & { relief: number };
+/** 메뉴 rAF 간격 중앙값(ms)으로 잰 값. */
+const reading = (frameMs: number): PerfReading => ({ frameMs, seconds: 4 });
 
-describe('resolutionRelief — 해상도 자동 조절이 맨 아래 단계로 내렸을 때 비용 배수', () => {
-  it('더 내릴 수 없으면 1', () => {
-    expect(resolutionRelief(1, 1)).toBe(1);
-    expect(resolutionRelief(0, 1)).toBe(1);
+describe('recommendQuality — 메뉴 프레임 간격 중앙값으로 판정', () => {
+  it('60Hz(16.7ms)·120Hz(8.3ms)에 붙어 도는 빠른 PC는 묻지 않는다', () => {
+    expect(recommendQuality('high', reading(16.7))).toBeUndefined();
+    expect(recommendQuality('high', reading(8.3))).toBeUndefined();
   });
-  it('1.5배 → 1.0배: 픽셀 44%, 픽셀 비례 몫 75% → 약 0.58', () => {
-    expect(resolutionRelief(1.5, 1)).toBeCloseTo(1 - 0.75 * (1 - 1 / 2.25), 5);
+  it('경계(18ms, 약 55fps)까지는 묻지 않는다', () => {
+    expect(ADVICE.slowMs).toBe(18);
+    expect(recommendQuality('high', reading(18))).toBeUndefined();
   });
-});
-
-describe('recommendQuality', () => {
-  it('이 맥(1080p 높음 메뉴 8ms): 묻지 않는다', () => {
-    expect(recommendQuality('high', gpu(8))).toBeUndefined();
+  it('조금 넘으면(18.1ms) 중간으로 충분하다', () => {
+    expect(recommendQuality('high', reading(18.1))).toBe('medium');
   });
-  it('메뉴 13ms(레이스 약 15ms) → 중간(약 12ms)', () => {
-    expect(recommendQuality('high', gpu(13))).toBe('medium');
-  });
-  it('메뉴 20ms → 중간으로도 모자라 낮음', () => {
-    expect(recommendQuality('high', gpu(20))).toBe('low');
+  it('25ms(40fps) → 중간으로도 모자라 낮음', () => {
+    expect(recommendQuality('high', reading(25))).toBe('low');
   });
   it('낮음으로도 모자라도 낮음', () => {
-    expect(recommendQuality('high', gpu(60))).toBe('low');
+    expect(recommendQuality('high', reading(100))).toBe('low');
   });
   it('지금 중간이면 낮음만 고려한다', () => {
-    expect(recommendQuality('medium', gpu(14))).toBe('low');
-    expect(recommendQuality('medium', gpu(11))).toBeUndefined();
+    expect(recommendQuality('medium', reading(20))).toBe('low');
+    expect(recommendQuality('medium', reading(16.7))).toBeUndefined();
   });
   it('이미 낮음이면 묻지 않는다', () => {
-    expect(recommendQuality('low', gpu(60))).toBeUndefined();
-  });
-  it('해상도 자동 조절로 해결되면 묻지 않는다(레티나 맥 높음 1.5배 → 1.0배)', () => {
-    expect(recommendQuality('high', gpu(15, resolutionRelief(1.5, 1)))).toBeUndefined();
-  });
-  it('간격으로만 잰 값(사파리): 60Hz 상한(16.7ms)은 느린 것이 아니다, 20ms 이상만', () => {
-    expect(recommendQuality('high', interval(16.7))).toBeUndefined();
-    expect(recommendQuality('high', interval(25))).toBe('low');
+    expect(recommendQuality('low', reading(60))).toBeUndefined();
   });
 });
 
@@ -56,7 +44,11 @@ describe('mayAsk / adviseQuality', () => {
   });
   it('덜 쟀으면 묻지 않는다', () => {
     expect(adviseQuality(gate, undefined)).toBeUndefined();
-    expect(adviseQuality(gate, gpu(20))).toBe('low');
+    expect(adviseQuality(gate, reading(25))).toBe('low');
+    expect(adviseQuality(gate, reading(16.7))).toBeUndefined();
+  });
+  it('물어볼 수 없는 실행이면 느려도 묻지 않는다', () => {
+    expect(adviseQuality({ ...gate, answered: true }, reading(25))).toBeUndefined();
   });
   it('perfcheck=slow(시험): 재지 않고 낮음을 권한다', () => {
     expect(adviseQuality({ ...gate, perfCheck: 'slow' }, undefined)).toBe('low');

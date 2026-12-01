@@ -4,7 +4,8 @@
  * 결과는 몇 프레임 뒤에 나오므로 poll로 끝난 프레임만 받는다. 그사이 GPU가 끊겼으면(disjoint) 기다리던 프레임은 버린다.
  * 확장이 없으면(사파리) create가 null.
  * WebGL 컨텍스트당 하나만 쓴다: TIME_ELAPSED 쿼리는 겹칠 수 없어 같은 컨텍스트에 타이머가 둘이면 서로 깨뜨린다.
- * 쓰는 곳: 저사양 품질 안내 측정(Game.perfTick), 개발용 패스별 시간(RenderPipeline.attachProfiler).
+ * ANGLE-Metal(맥)에서는 겹쳐 도는 프레임 때문에 경과 시간이 실제 비용보다 크게 나온다 — 비용 판정에 쓰지 않는다
+ * (저사양 품질 안내는 메뉴 rAF 간격으로 판정한다, src/app/qualityAdvice.ts).
  */
 
 interface TimerQueryExt {

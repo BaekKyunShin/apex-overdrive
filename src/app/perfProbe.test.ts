@@ -3,14 +3,9 @@ import { PROBE, PerfProbe, median } from './perfProbe';
 import { recommendQuality } from './qualityAdvice';
 
 /** 조용한 프레임 n개(기본 간격 16.7ms). 표본으로 쓴 프레임 수를 돌려준다. */
-function run(p: PerfProbe, n: number, quiet = true, interval = 16.7, cpu = 3, gpu?: number): number {
+function run(p: PerfProbe, n: number, quiet = true, interval = 16.7): number {
   let used = 0;
-  for (let i = 0; i < n; i++) {
-    if (!p.tick(interval, quiet)) continue;
-    used++;
-    p.addCpu(cpu);
-    if (gpu !== undefined) p.addGpu(gpu);
-  }
+  for (let i = 0; i < n; i++) if (p.tick(interval, quiet)) used++;
   return used;
 }
 
@@ -63,8 +58,8 @@ describe('PerfProbe', () => {
     const p = new PerfProbe();
     expect(run(p, 40, true, 150)).toBeGreaterThan(0);
     const reading = p.reading();
-    expect(reading).toMatchObject({ source: 'interval', frameMs: 150 });
-    expect(recommendQuality('high', { ...reading!, relief: 1 })).toBe('low');
+    expect(reading).toMatchObject({ frameMs: 150 });
+    expect(recommendQuality('high', reading!)).toBe('low');
   });
 
   it('멈춤은 이 PC의 평소 간격에 견준다(평소의 3배 또는 100ms 중 큰 값보다 길면)', () => {
@@ -83,27 +78,36 @@ describe('PerfProbe', () => {
 
   it('2초 미만이면 판정할 값이 없고, 4초를 모으면 끝나 더 재지 않는다', () => {
     const p = new PerfProbe();
-    run(p, 60 + 90, true, 16.7, 3, 8);
+    run(p, 60 + 90);
     expect(p.reading()).toBeUndefined();
-    run(p, 40, true, 16.7, 3, 8);
+    run(p, 40);
     expect(p.reading()).toBeDefined();
-    run(p, 200, true, 16.7, 3, 8);
+    run(p, 200);
     expect(p.complete).toBe(true);
     expect(p.tick(16.7, true)).toBe(false);
   });
 
-  it('GPU 시간이 있으면 GPU·CPU 중앙값 중 큰 값(주사율에 묶이지 않는다)', () => {
+  it('판정 값은 표본 프레임의 rAF 간격 중앙값과 모은 시간뿐이다', () => {
     const p = new PerfProbe();
-    run(p, 60 + 240, true, 16.7, 3, 8);
-    expect(p.reading()).toEqual({ frameMs: 8, source: 'gpu', seconds: expect.closeTo(4, 1) });
-    const cpuBound = new PerfProbe();
-    run(cpuBound, 60 + 240, true, 16.7, 11, 8);
-    expect(cpuBound.reading()!.frameMs).toBe(11);
+    run(p, 30 + 120, true, 33.3);
+    expect(p.reading()).toEqual({ frameMs: 33.3, seconds: expect.closeTo(4, 1) });
   });
 
-  it('GPU 시간이 없으면(사파리) rAF 간격 중앙값', () => {
+  it('가끔 튀는 간격(멈춤까지는 아닌)은 중앙값을 흔들지 않는다', () => {
     const p = new PerfProbe();
-    run(p, 60 + 240, true, 33.3, 3);
-    expect(p.reading()).toMatchObject({ frameMs: 33.3, source: 'interval' });
+    run(p, 60);
+    for (let i = 0; i < 40; i++) {
+      p.tick(16.7, true);
+      p.tick(16.7, true);
+      p.tick(40, true);
+    }
+    expect(p.reading()!.frameMs).toBe(16.7);
+  });
+
+  it('warmup 동안의 간격은 표본에 넣지 않는다', () => {
+    const p = new PerfProbe();
+    run(p, 30, true, 33.3); // warmup(1초)을 느린 간격으로 채운다
+    run(p, 240);
+    expect(p.reading()!.frameMs).toBe(16.7);
   });
 });

@@ -26,7 +26,6 @@ import { modelFitFor } from '../render/car/carModels';
 import { loadModelCar } from '../render/car/modelCar';
 import { CarView, type Pose } from '../render/car/carView';
 import { DynamicResolution } from '../render/core/dynamicResolution';
-import { GpuTimer } from '../render/core/gpuTimer';
 import { RenderPipeline } from '../render/core/pipeline';
 import { qualitySettings, type QualitySettings } from '../render/core/quality';
 import { Environment } from '../render/env/environment';
@@ -72,8 +71,7 @@ import { FixedStepper } from './fixedStep';
 import type { LaunchParams } from './launchParams';
 import { rivalLineup, type RivalEntry } from './lineup';
 import { MenuStage, STAGE, Settled, inCameraZone, isStageScreen, openSide, stageCar, stageFocus, stageToWorld, type StageFocus, type StageRoom } from './menuStage';
-import { PerfProbe } from './perfProbe';
-import { resolutionRelief, type Measured } from './qualityAdvice';
+import { PerfProbe, type PerfReading } from './perfProbe';
 import { raceInfo } from './raceInfo';
 import { Rivals } from './Rivals';
 import { ShiftKick } from './shiftKick';
@@ -117,6 +115,8 @@ const PLAYER_CAR_FIRST_MS = 30_000;
 const KEPT_CAR_MODELS = 3;
 /** 메뉴 배경 그리드의 차종 원본을 받을 때, 하나 받고 다음 것까지 쉬는 시간(ms): 긴 프레임이 줄줄이 붙지 않게. */
 const TEMPLATE_GAP_MS = 250;
+/** 해상도 자동 조절 단계가 바뀐 뒤 이만큼(ms) 지나야 메뉴 성능 표본을 쓴다(자리 잡은 단계의 간격만 잰다). */
+const DRS_SETTLE_MS = 1000;
 /** AI 상대 수와 플레이어 출발 칸(0부터, 5번째). */
 const RIVAL_COUNT = 7;
 const PLAYER_GRID = 4;
@@ -256,10 +256,8 @@ export class Game {
   private veil?: SceneVeil;
   /** 첫 화면이 밝아지기 시작할 때 한 번(App: 품질을 낮추고 다시 열었을 때 바로 출발). */
   onRevealBegin?: () => void;
-  /** 출발 전 품질 안내용 메뉴 성능 재기(App이 measurePerformance로 켠다). sampling = 이번 프레임을 표본으로 쓴다. */
-  private perf?: { probe: PerfProbe; gpu: GpuTimer | null; sampling: boolean };
-  /** 이번 메뉴 프레임에 하늘 사진 올리기에 쓴 CPU 시간(ms): 성능 표본에서 뺀다(메뉴에서만 하는 일). */
-  private warmMs = 0;
+  /** 출발 전 품질 안내용 메뉴 성능 재기(App이 measurePerformance로 켠다). */
+  private perf?: { probe: PerfProbe };
   /** 마지막으로 요청한 플레이어 차 실사 모델 받기(끝나면 끼웠는지). */
   private carLoad: Promise<boolean> = Promise.resolve(false);
   private paint?: number;
@@ -280,6 +278,8 @@ export class Game {
   private readonly drs = new DynamicResolution(1);
   private readonly autoResolution: boolean;
   private lastFrameAt = -1;
+  /** 해상도 자동 조절 단계가 마지막으로 바뀐(또는 창 크기가 바뀐) 시각(ms, rAF 시계). */
+  private levelChangedAt = -Infinity;
   /** F3·측정 스크립트(window.__apex.drs)에 보이는 지금 해상도(매 프레임 같은 객체를 고쳐 쓴다). */
   private readonly resolution: ResolutionInfo = { pixelRatio: 1, msaa: 0, width: 0, height: 0, level: 0, levels: 1, auto: true, testing: false };
   private readonly contact = createContact();
@@ -876,6 +876,8 @@ export class Game {
     this.drs.setLevels(this.autoResolution ? this.pipeline.ladder.length : 1);
     this.pipeline.setRenderLevel(this.drs.level);
     this.drs.reset();
+    // rAF 시각과 같은 시계(performance 시간 원점).
+    this.levelChangedAt = performance.now();
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     // 창 크기가 바뀌면 화면비(투영)가 바뀌어 지난 프레임 기록으로는 움직임을 잘못 잰다: 다음 한 프레임은 번지지 않게.
@@ -890,7 +892,10 @@ export class Game {
   private updateResolution(time: number): void {
     const interval = this.lastFrameAt >= 0 ? time - this.lastFrameAt : 0;
     this.lastFrameAt = time;
-    if (interval > 0 && this.drs.sample(interval)) this.pipeline.setRenderLevel(this.drs.level);
+    if (interval > 0 && this.drs.sample(interval)) {
+      this.pipeline.setRenderLevel(this.drs.level);
+      this.levelChangedAt = time;
+    }
     const rung = this.pipeline.renderRung;
     const canvas = this.renderer.domElement;
     const r = this.resolution;
@@ -1119,19 +1124,12 @@ export class Game {
 
   /** 메뉴 배경에서 성능을 재기 시작한다(출발 전 품질 안내, src/app/qualityAdvice.ts). */
   measurePerformance(): void {
-    if (this.perf) return;
-    // three r186은 WebGL2만 쓴다.
-    this.perf = { probe: new PerfProbe(), gpu: GpuTimer.create(this.renderer.getContext() as WebGL2RenderingContext), sampling: false };
+    this.perf ??= { probe: new PerfProbe() };
   }
 
-  /** 지금까지 잰 값 + 해상도 자동 조절이 더 덜어 줄 배수(덜 쟀으면 없음). */
-  perfReading(): Measured | undefined {
-    const r = this.perf?.probe.reading();
-    if (!r) return undefined;
-    const ladder = this.pipeline.ladder;
-    const now = this.pipeline.renderRung.pixelRatio;
-    const bottom = this.autoResolution ? ladder[ladder.length - 1]!.pixelRatio : now;
-    return { ...r, relief: resolutionRelief(now, bottom) };
+  /** 지금까지 잰 값: 메뉴 rAF 간격 중앙값(덜 쟀으면 없음). */
+  perfReading(): PerfReading | undefined {
+    return this.perf?.probe.reading();
   }
 
   /** 장면을 페이지 배경색 판으로 덮는다(품질을 바꿔 다시 열기 직전: 멈춘 화면이 보이지 않게). */
@@ -1279,9 +1277,7 @@ export class Game {
     const focus = stageFocus(pose, this.stage.stageCar, this.stageFocus);
     this.pipeline.setFocus(focus.start, focus.range, focus.strength);
     // 미리 디코드해 둔 하늘 사진을 프레임마다 띠 하나씩 올린다(화면 전환·미리보기 적용 중에는 쉰다).
-    const warmFrom = performance.now();
     this.env.warmSkies(dt, !this.stage.moving && !this.preview.pending);
-    this.warmMs = performance.now() - warmFrom;
     cam.position.set(p.position.x, p.position.y, p.position.z);
     cam.lookAt(p.look.x, p.look.y, p.look.z);
     cam.fov = p.fov;
@@ -1309,32 +1305,31 @@ export class Game {
     this.pipeline.finish.speedDesaturate = 0;
     this.pipeline.finish.setFlash(0, 0, 0);
     this.applyCarEnvironment();
-    // 성능 표본 프레임이면 GPU 시간을 잰다(장면·반사 프로브 그리기만, 하늘 사진 올리기는 빼고).
-    const gpu = this.perf?.sampling ? this.perf.gpu : null;
-    if (gpu?.beginFrame()) gpu.segment('frame');
     this.pipeline.render(dt);
     this.updateProbe(this.stageProbeCars);
-    gpu?.endFrame();
   }
 
   /**
-   * 성능 재기 한 프레임: 끝난 GPU 결과를 넣고, 이번 프레임을 표본으로 쓸지 정한다(시간은 rAF 간격으로 센다 — dt는 0.1초로 잘린다).
+   * 성능 재기 한 프레임: 직전 rAF 간격(플레이어가 보는 프레임 간격)을 표본에 넣을지 정한다(dt는 0.1초로 잘려 쓰지 않는다).
    * 측정 스크립트용으로 __apex.perf에 적는다.
    */
-  private perfTick(interval: number): boolean {
+  private perfTick(interval: number, time: number): void {
     const p = this.perf;
-    if (!p) return false;
-    if (p.gpu) for (const f of p.gpu.poll()) p.probe.addGpu(f.total);
-    p.sampling = p.probe.tick(interval, this.perfQuiet());
-    const g = window as unknown as { __apex?: { calls: number; triangles: number; frames: number; perf?: Measured } };
+    if (!p) return;
+    p.probe.tick(interval, this.perfQuiet(time));
+    const g = window as unknown as { __apex?: { calls: number; triangles: number; frames: number; perf?: PerfReading } };
     g.__apex ??= { calls: 0, triangles: 0, frames: 0 };
     g.__apex.perf = this.perfReading();
-    return p.sampling;
   }
 
-  /** 재도 되는 메뉴 프레임: 첫 화면 열기·차 바꾸기·화면 전환·조건·트랙·그리드 미리보기 중이 아니고 탭이 보인다. */
-  private perfQuiet(): boolean {
+  /**
+   * 재도 되는 메뉴 프레임: 첫 화면 열기·차 바꾸기·화면 전환·조건·트랙·그리드 미리보기 중이 아니고, 탭이 보이고,
+   * 해상도 자동 조절이 자리 잡았다(올려 보는 중이 아니고 단계를 바꾼 지 DRS_SETTLE_MS 지났다 — 조절이 먼저 나선다).
+   */
+  private perfQuiet(time: number): boolean {
     return (
+      !this.drs.testing &&
+      time - this.levelChangedAt >= DRS_SETTLE_MS &&
       !this.reveal &&
       !this.carSwap.busy &&
       !this.stage.moving &&
@@ -1436,8 +1431,7 @@ export class Game {
   }
 
   private frame(time: number): void {
-    const started = performance.now();
-    // 직전 rAF 간격(updateResolution이 lastFrameAt을 고쳐 쓰기 전에): 메뉴 성능 표본의 시간.
+    // 직전 rAF 간격(updateResolution이 lastFrameAt을 고쳐 쓰기 전에): 메뉴 성능 표본.
     const interval = this.lastFrameAt >= 0 ? time - this.lastFrameAt : 0;
     this.updateResolution(time);
     this.timer.update(time);
@@ -1446,9 +1440,8 @@ export class Game {
     this.updateTrackPreview(real);
     if (this.mode === 'menu') {
       this.keyboard.endFrame();
-      const sampling = this.perfTick(interval);
+      this.perfTick(interval, time);
       this.menuFrame(real);
-      if (sampling) this.perf!.probe.addCpu(performance.now() - started - this.warmMs);
       return;
     }
     if (this.paused) {
