@@ -139,6 +139,19 @@ describe('첫 화면 열기(장면이 준비될 때까지 가렸다가 서서히
     expect(r.update(DT).began).toBe(false);
   });
 
+  it('pending: 준비를 기다리는 동안만 참(그동안 장면은 완전히 가려져 있다), 자리 잡기·밝히기에 들어가면 거짓', () => {
+    const r = new FirstReveal(['car']);
+    expect(r.pending).toBe(true);
+    for (let t = 0; t < 2; t += DT) r.update(DT);
+    expect(r.pending).toBe(true);
+    r.mark('car');
+    r.update(DT);
+    expect(r.pending).toBe(false);
+    const hurried = new FirstReveal(['car']);
+    hurried.hurry();
+    expect(hurried.pending).toBe(false);
+  });
+
   it('기다릴 것이 없으면 minHold 뒤 곧바로 연다', () => {
     const r = new FirstReveal([]);
     let t = 0;

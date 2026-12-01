@@ -68,6 +68,7 @@ import { devKeysActive } from './devKeys';
 import { DriveAssist } from './driveAssist';
 import { FirstReveal } from './firstReveal';
 import { FixedStepper } from './fixedStep';
+import { minInterval } from './framePeriod';
 import type { LaunchParams } from './launchParams';
 import { rivalLineup, type RivalEntry } from './lineup';
 import { MenuStage, STAGE, Settled, inCameraZone, isStageScreen, openSide, stageCar, stageFocus, stageToWorld, type StageFocus, type StageRoom } from './menuStage';
@@ -115,6 +116,8 @@ const PLAYER_CAR_FIRST_MS = 30_000;
 const KEPT_CAR_MODELS = 3;
 /** 메뉴 배경 그리드의 차종 원본을 받을 때, 하나 받고 다음 것까지 쉬는 시간(ms): 긴 프레임이 줄줄이 붙지 않게. */
 const TEMPLATE_GAP_MS = 250;
+/** 화면 주기를 재는 빈 프레임 수(framePeriod.ts): 첫 화면 가림막이 다 덮인 동안 장면을 그리지 않고 rAF 시각만 모은다. */
+const PERIOD_FRAMES = 12;
 /** AI 상대 수와 플레이어 출발 칸(0부터, 5번째). */
 const RIVAL_COUNT = 7;
 const PLAYER_GRID = 4;
@@ -254,8 +257,12 @@ export class Game {
   private veil?: SceneVeil;
   /** 첫 화면이 밝아지기 시작할 때 한 번(App: 품질을 낮추고 다시 열었을 때 바로 출발). */
   onRevealBegin?: () => void;
-  /** 출발 전 품질 안내용 메뉴 성능 재기(App이 measurePerformance로 켠다). */
+  /** 출발 전 품질 안내용 메뉴 성능 재기(화면 주기를 잰 뒤 samplePeriod가 만든다). */
   private perf?: { probe: PerfProbe };
+  /** 화면 주기 재기(measurePerformance가 켠다): 모은 rAF 시각. 다 모으면 성능 표본을 만들고 비운다. */
+  private periodTimes?: number[];
+  /** 화면 주기를 재기 전에 한 프레임을 그렸다. */
+  private periodDrawn = false;
   /** 마지막으로 요청한 플레이어 차 실사 모델 받기(끝나면 끼웠는지). */
   private carLoad: Promise<boolean> = Promise.resolve(false);
   private paint?: number;
@@ -1123,9 +1130,36 @@ export class Game {
     this.veil = new SceneVeil(this.renderer.domElement);
   }
 
-  /** 메뉴 배경에서 성능을 재기 시작한다(출발 전 품질 안내, src/app/qualityAdvice.ts). periodMs = 화면 주기(framePeriod.ts). */
-  measurePerformance(periodMs: number): void {
-    this.perf ??= { probe: new PerfProbe(periodMs) };
+  /**
+   * 메뉴 배경에서 성능을 잰다(출발 전 품질 안내, src/app/qualityAdvice.ts): 먼저 첫 화면 가림막이 다 덮인 동안 빈 프레임 몇 개로
+   * 화면 주기를 재고(samplePeriod), 그 주기에 견줘 메뉴 프레임을 모은다. revealFirst 뒤에 부른다(루프는 그대로 바로 돈다).
+   */
+  measurePerformance(): void {
+    if (this.perf || this.periodTimes) return;
+    this.periodTimes = [];
+  }
+
+  /**
+   * 화면 주기 한 프레임: 첫 화면 가림막이 다 덮여 준비를 기다리는 동안, 첫 프레임은 그리고 그 뒤 PERIOD_FRAMES 프레임의 rAF 시각을
+   * 모으며 그 사이 프레임은 장면을 그리지 않는다(간격이 그리기 비용이 아니라 화면 주기가 되게 — 가려져 있어 보이지 않는다).
+   * 다 모았거나 가림막이 걷히기 시작하면 가장 짧은 간격으로 성능 표본을 만든다(두 프레임이 안 되면 주기를 모름 = 느리다고 하지 않는다).
+   * 이번 프레임에 장면을 그리면 true.
+   */
+  private samplePeriod(time: number): boolean {
+    const times = this.periodTimes;
+    if (!times) return true;
+    if (this.reveal?.pending) {
+      // 첫 프레임은 그린다: 처음 그릴 때의 셰이더 컴파일이 원래대로 에셋을 받는 동안 끝나게(늦추면 첫 화면이 늦게 열린다).
+      if (!this.periodDrawn) {
+        this.periodDrawn = true;
+        return true;
+      }
+      times.push(time);
+      if (times.length < PERIOD_FRAMES) return false;
+    }
+    this.periodTimes = undefined;
+    this.perf = { probe: new PerfProbe(minInterval(times)) };
+    return true;
   }
 
   /** 지금까지 잰 값: 메뉴 프레임이 화면 주기를 놓친 비율(덜 쟀으면 없음). */
@@ -1255,8 +1289,8 @@ export class Game {
     if (p) this.hint.setVisible(false);
   }
 
-  /** 메뉴 배경: 물리는 멈추고, 지금 메뉴 화면의 구도(menuStage.ts)로 출발 그리드의 차를 비춘다. */
-  private menuFrame(dt: number): void {
+  /** 메뉴 배경: 물리는 멈추고, 지금 메뉴 화면의 구도(menuStage.ts)로 출발 그리드의 차를 비춘다. draw = 거짓이면 그리기만 건너뛴다. */
+  private menuFrame(dt: number, draw = true): void {
     const next = this.preview.update(dt);
     if (next) this.setConditions(next.time, next.weather);
     if (this.gridRefresh.update(dt) !== undefined) void this.refreshGrid();
@@ -1306,6 +1340,8 @@ export class Game {
     this.pipeline.finish.speedDesaturate = 0;
     this.pipeline.finish.setFlash(0, 0, 0);
     this.applyCarEnvironment();
+    // 화면 주기를 재는 빈 프레임(첫 화면 가림막 아래)은 그리지 않는다(samplePeriod).
+    if (!draw) return;
     this.pipeline.render(dt);
     this.updateProbe(this.stageProbeCars);
   }
@@ -1441,8 +1477,9 @@ export class Game {
     this.updateTrackPreview(real);
     if (this.mode === 'menu') {
       this.keyboard.endFrame();
+      const draw = this.samplePeriod(time);
       this.perfTick(interval, time);
-      this.menuFrame(real);
+      this.menuFrame(real, draw);
       return;
     }
     if (this.paused) {

@@ -2,7 +2,6 @@ import type { QualityLevel } from '../render/core/quality';
 import { SaveStore, browserStorage, type SaveData } from '../save/store';
 import { LoadingNote } from '../ui/loadingNote';
 import { Menu } from '../ui/menu/Menu';
-import { measureFramePeriod } from './framePeriod';
 import { Game } from './Game';
 import type { LaunchParams } from './launchParams';
 import { watchPage } from './pageGuard';
@@ -44,8 +43,6 @@ export class App {
   private readonly menuStart: boolean;
   /** 이번 실행의 그래픽 품질(시작할 때 고정). */
   private readonly quality: QualityLevel;
-  /** 출발 전 품질 안내용으로 메뉴 배경 성능을 잰다(물어볼 수 있는 실행만). */
-  private readonly measuring: boolean;
   private readonly uiRoot: HTMLElement;
 
   constructor(canvas: HTMLCanvasElement, uiRoot: HTMLElement, params: LaunchParams, search: string) {
@@ -97,8 +94,8 @@ export class App {
         };
       } else this.menu.show('title');
     }
-    // 출발 전 품질 안내: 물어볼 수 있는 실행이면 메뉴 배경에서 성능을 잰다(start에서 화면 주기를 잰 뒤).
-    this.measuring = this.params.perfCheck === 'auto' && mayAsk(this.adviceGate());
+    // 출발 전 품질 안내: 물어볼 수 있는 실행이면 메뉴 배경에서 성능을 잰다(화면 주기는 첫 화면 가림막 아래에서).
+    if (this.params.perfCheck === 'auto' && mayAsk(this.adviceGate())) this.game.measurePerformance();
     // 탭을 떠나거나 창이 포커스를 잃으면 자동 일시정지, 달리는 중에 페이지를 떠나려 하면 확인(자동 주행·배속 시험은 제외).
     const automated = params.autopilot || params.timeScale > 1;
     watchPage(document, window, {
@@ -110,20 +107,8 @@ export class App {
     });
   }
 
-  /**
-   * 게임 루프를 시작한다. 성능을 잴 실행이면 먼저 빈 rAF 12번으로 화면 주기를 잰다(60Hz에서 0.2초, 에셋을 받는 중이면 더 길다 —
-   * 그동안 장면은 첫 화면 가림막 아래).
-   * 판정은 이 주기에 견준다: 절전 모드 30fps 상한·50Hz 화면 같은 상한은 느린 PC가 아니다(src/app/framePeriod.ts).
-   */
   start(): void {
-    if (!this.measuring) {
-      this.game.start();
-      return;
-    }
-    void measureFramePeriod().then((period) => {
-      this.game.measurePerformance(period);
-      this.game.start();
-    });
+    this.game.start();
   }
 
   /** 마지막으로 고른 설정(save.last)으로 출발(메뉴의 출발 · 다시 열린 바로 출발). */

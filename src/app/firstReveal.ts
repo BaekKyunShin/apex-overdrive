@@ -59,6 +59,11 @@ export class FirstReveal {
     return this.phase === 'done';
   }
 
+  /** 준비를 기다리는 중(장면은 완전히 가려져 있고, 자리 잡기·밝히기는 아직). */
+  get pending(): boolean {
+    return this.phase === 'wait';
+  }
+
   /** dt초 진행한 이번 프레임의 가림 정도. */
   update(dt: number): RevealFrame {
     const out = this.frameOut;
