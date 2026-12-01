@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 
 test('배포 빌드에는 개발 확인용 모델이 없고 에셋 출처 목록은 있다', async ({ request }) => {
@@ -9,4 +9,12 @@ test('배포 빌드에는 개발 확인용 모델이 없고 에셋 출처 목록
   expect(res.ok()).toBe(true);
   const items = (await res.json()) as unknown[];
   expect(items.length).toBeGreaterThan(0);
+});
+
+test('배포 빌드에는 성능 실험실(src/app/perfLab)이 없다', () => {
+  // 측정 빌드(vite build --mode perf)에만 들어간다. Game.start의 import.meta.env 분기가 배포 빌드에서 통째로 빠져야 한다.
+  const js = readdirSync('dist/assets').filter((f) => f.endsWith('.js'));
+  expect(js.length).toBeGreaterThan(0);
+  expect(js.some((f) => f.startsWith('perfLab'))).toBe(false);
+  for (const f of js) expect(readFileSync(`dist/assets/${f}`, 'utf8')).not.toContain('__apexLab');
 });

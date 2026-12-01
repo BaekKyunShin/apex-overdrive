@@ -19,6 +19,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { createRng } from '../../core/rng';
 import type { Conditions } from '../../data/conditions';
 import { patchMaterial } from '../core/materialPatch';
+import { boundedGrid, groupByTile } from '../track/scenery/tiles';
 import { photoTexture } from '../track/trackMaterials';
 import { WET_GLSL } from '../weather/wetSurface';
 import { seaState } from './seaState';
@@ -374,6 +375,8 @@ export interface Seawall {
 }
 
 const ROCK_KEYS = ['rock_a', 'rock_b'] as const;
+/** 방파석 구역: 해안선을 따라 늘어선 범위를 3×3 칸 이하(한 변 500m 이상)로 나눠 화면 밖 칸은 그리지 않는다(scenery/tiles.ts). */
+const ROCK_TILING = { divisions: 3, minSize: 500 };
 
 export function buildSeawall(opts: SeawallOptions): Seawall {
   const group = new Group();
@@ -480,20 +483,28 @@ diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.3, 0.
       ],
     });
     rockMats.push(mat);
-    const mesh = new InstancedMesh(new BufferGeometry(), mat, spots.length);
-    mesh.name = `seawall-${key}`;
-    mesh.castShadow = false;
-    mesh.receiveShadow = true;
-    spots.forEach((r, i) => {
-      q.setFromEuler(e.set(r.rx, r.ry, r.rz));
-      m4.compose(p.set(r.x, r.y, r.z), q, s.set(r.size, r.size, r.size));
-      mesh.setMatrixAt(i, m4);
+    // 해안선을 따라 길게 늘어선 바위를 구역으로 나눠(scenery/tiles.ts) 화면 밖 구역은 통째로 건너뛴다. 바위·순서는 그대로다.
+    const xs = spots.map((r) => r.x);
+    const zs = spots.map((r) => r.z);
+    const tiles = groupByTile(xs, zs, boundedGrid(Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs), ROCK_TILING.divisions, ROCK_TILING.minSize));
+    const meshes = tiles.map((ids, k) => {
+      const mesh = new InstancedMesh(new BufferGeometry(), mat, ids.length);
+      mesh.name = tiles.length > 1 ? `seawall-${key}:tile${k}` : `seawall-${key}`;
+      mesh.castShadow = false;
+      mesh.receiveShadow = true;
+      ids.forEach((id, i) => {
+        const r = spots[id]!;
+        q.setFromEuler(e.set(r.rx, r.ry, r.rz));
+        m4.compose(p.set(r.x, r.y, r.z), q, s.set(r.size, r.size, r.size));
+        mesh.setMatrixAt(i, m4);
+      });
+      mesh.instanceMatrix.needsUpdate = true;
+      // 모델이 오기 전에는 그리지 않는다.
+      mesh.count = 0;
+      rockMeshes.push(mesh);
+      group.add(mesh);
+      return { mesh, n: ids.length };
     });
-    mesh.instanceMatrix.needsUpdate = true;
-    // 모델이 오기 전에는 그리지 않는다.
-    mesh.count = 0;
-    rockMeshes.push(mesh);
-    group.add(mesh);
     if (photo) {
       void loader.loadAsync(`${import.meta.env.BASE_URL}assets/props/${key}.glb`).then((gltf) => {
         let geo: BufferGeometry | undefined;
@@ -503,10 +514,12 @@ diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.3, 0.
         });
         if (!geo) return;
         loadedGeos.push(geo);
-        mesh.geometry.dispose();
-        mesh.geometry = geo;
-        mesh.count = spots.length;
-        mesh.computeBoundingSphere();
+        for (const { mesh, n } of meshes) {
+          mesh.geometry.dispose();
+          mesh.geometry = geo;
+          mesh.count = n;
+          mesh.computeBoundingSphere();
+        }
       });
     }
   });

@@ -16,6 +16,8 @@ APEX OVERDRIVE — Three.js(WebGL) 기반 브라우저 3D 레이싱 게임. 순�
 | `npm run test:e2e` | Playwright. 직접 `vite build && vite preview`(4173)를 띄운다. 크로미움 전체 + WebKit은 `@smoke`만 |
 | `npm run typecheck` / `npm run build` | 타입 검사 / 타입 검사 + 빌드 |
 
+성능 측정(배포 빌드엔 안 들어감): `npx vite build --mode perf --outDir dist-perf` → 주소에 `lab=1`(또는 `off=shadow,probe,…`)이면 성능 실험실(`src/app/perfLab`, `window.__apexLab`)이 붙는다. `scripts/perf/{profile,shots,compareBuilds,reveal}.mjs` — 각 파일 첫 주석에 실행법. 이 맥에서는 GPU 타이머 대신 직렬 일(프레임마다 GPU 기다림)·상한 없는 간격으로 잰다.
+
 개발용 페이지(배포 빌드엔 안 들어감): `lab/{car,city,crowd,facade,hud,props,thumbs,track,trees,water}.html` — dev 서버에서 `/lab/car.html` 식으로 연다. `water.html`은 바다 확인용(고정 시점·시간대·날씨·시간 정지·품질, `?track=`, 스크린샷 스크립트는 `window.__water`).
 
 ## URL 파라미터 (`src/app/launchParams.ts`)
@@ -130,4 +132,6 @@ vercel deploy --prebuilt --prod --yes        # 만든 결과물만 올린다
 - 사용자 전역 dcg 훅이 `rm -rf`·`git checkout --`를 막는다. 우회하지 말고 다른 방법을 쓴다.
 - 서브에이전트 워크트리는 `.claude/worktrees/`(gitignore). 각자 커밋하지 않는 `vite.agent.config.ts`(`mergeConfig(base, { cacheDir: '.vite-agent-cache', server: { fs: { allow: ['<저장소 루트>'] } } })`)로 캐시를 나눈다. `fs.allow`가 없으면 심볼릭 링크된 `node_modules`의 글꼴 파일이 403으로 막혀 화면이 시스템 글꼴로 찍힌다. 메인 체크아웃은 병합 전용으로 두고 작업은 워크트리에서 한다.
 - 메뉴 전용 배경 흐림 패스는 세기 0이면 합성기가 건너뛴다(레이스 중 비용 0). 메뉴에서는 하늘 사진을 띠로 나눠 미리 올려 둔다(`src/render/env/warmQueue.ts`) — 한 번에 올리면 8192×2048 한 장에 76ms 멈춘다.
+- 도시 전체를 덮는 장식을 칸으로 나눌 때(`scenery/tiles.ts`): 작은 것까지 잘게 나누면 그리기 횟수(CPU)가 덜 그리는 정점보다 비싸다(삼각형 5만 개 이상·3×3칸 이하만). 나눈 칸은 반사 프로브 선택을 원본 기준으로 물려받는다(`userData.probeWorthy`).
+- 출발 신호 대기 시간은 장면을 지을 때 `Math.random`으로 뽑는다 → 물체 수가 바뀌면(three UUID) 고정 시드 스크린샷도 출발 뒤가 어긋난다. 그런 비교는 `shots.mjs`의 시네마틱 장면으로.
 - 차 모델의 고정 부품(캘리퍼 등)을 따로 떼면 재질별 합치기에서 빠져 그리기 횟수가 폭증한다(911 한 대 1000회) → `modelCar.browser.test.ts`의 차별 그리기 횟수 상한이 지킨다.
