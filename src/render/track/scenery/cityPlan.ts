@@ -193,10 +193,16 @@ export function planCity(track: Track, def: TrackDef, seed: number, density: num
   const seasideOn = def.scenery?.seaside === true;
   const seaside: SeasideProfile = seasideOn ? seasideProfile(track, isSea) : { left: new Float32Array(n), right: new Float32Array(n) };
   const seaEdge: [number, number][] = [];
-  // 해안선 점(수면·안벽·방파석이 따른다). 해안선 규칙이 있는 트랙은 열 간격(5m) 그대로 찍어 땅(isSea)과 정확히 맞춘다
-  // (해안 도로 바로 옆까지 당긴 해안선은 꺾이는 곳이 많아 10m 간격이면 수면과 땅이 몇 m씩 어긋난다). 도심은 10m 그대로.
-  const edgeStep = shore ? seaStep : 10;
-  for (let x = seaX0; x <= seaX0 + (seaCols - 1) * seaStep; x += edgeStep) seaEdge.push([x, seaLimit(x)]);
+  // 해안선 점(수면·안벽·방파석이 따른다): 10m 간격. 해안선 규칙이 있는 트랙은 꺾이는 곳(10m 사이 가운데 열이 직선에서
+  // 5cm 넘게 벗어나는 곳)에만 5m 점을 더 찍어 땅(isSea, 5m 열)과 맞춘다 — 해안 도로 바로 옆까지 당긴 해안선은 꺾이는 곳에서
+  // 수면과 땅이 몇 m씩 어긋나므로. 점을 다 5m로 찍으면 안벽 삼각형이 두 배가 된다. 도심은 10m 그대로.
+  const xEnd = seaX0 + (seaCols - 1) * seaStep;
+  for (let x = seaX0; x <= xEnd; x += 10) {
+    seaEdge.push([x, seaLimit(x)]);
+    if (!shore || x + 10 > xEnd) continue;
+    const mid = seaLimit(x + seaStep);
+    if (Math.abs(mid - (seaLimit(x) + seaLimit(x + 10)) / 2) > 0.05) seaEdge.push([x + seaStep, mid]);
+  }
 
   // 지형 높이: 가장 가까운 트랙 샘플 높이(격자로 미리 계산).
   const cell = 10;
