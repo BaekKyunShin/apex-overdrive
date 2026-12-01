@@ -132,10 +132,22 @@ export class App {
 
   /** 품질을 낮추고 다시 연다(품질은 시작할 때 고정 — 셰이더 재컴파일 방지). 다시 열리면 메뉴 없이 바로 출발. */
   private applyQuality(level: QualityLevel): void {
-    this.save.update((d) => {
-      d.settings.quality = level;
-      d.settings.qualityCheck = 'answered';
-    });
+    if (this.save.persistent) {
+      this.save.update((d) => {
+        d.settings.quality = level;
+        d.settings.qualityCheck = 'answered';
+      });
+    }
+    if (!this.save.persistent) {
+      // 저장소를 못 쓰면 다시 열어도 품질이 남지 않는다: 이번 실행에서 답한 것으로만 치고 지금 품질로 출발한다.
+      this.save.update((d) => {
+        d.settings.quality = this.quality;
+        d.settings.qualityCheck = 'answered';
+      });
+      this.menu.hide();
+      this.beginSavedRace();
+      return;
+    }
     markQuickStart(sessionStore());
     this.menu.hide();
     this.game.coverScene();
