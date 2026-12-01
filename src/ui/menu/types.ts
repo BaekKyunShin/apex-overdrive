@@ -1,10 +1,17 @@
 import type { TimeOfDay, Weather } from '../../data/conditions';
+import type { QualityLevel } from '../../render/core/quality';
 import type { SaveStore } from '../../save/store';
 import type { CarSpec } from '../../sim/vehicle/types';
 import type { FocusScope } from '../kit/focus';
 import type { Prompt } from '../kit/promptBar';
 
-export type MenuScreen = 'title' | 'main' | 'garage' | 'setup' | 'records' | 'settings' | 'credits' | 'pause' | 'results';
+export type MenuScreen = 'title' | 'main' | 'garage' | 'setup' | 'records' | 'settings' | 'credits' | 'pause' | 'results' | 'quality';
+
+/** 출발 전 품질 안내: 지금 품질과 권할 단계(src/app/qualityAdvice.ts). */
+export interface QualityAdvice {
+  current: QualityLevel;
+  advice: QualityLevel;
+}
 
 /** 메뉴가 게임(App)에 시키는 일. */
 export interface MenuHandlers {
@@ -29,6 +36,10 @@ export interface MenuHandlers {
   previewTrack(trackId: string): void;
   /** 지금 진행 중인 레이스 요약(일시정지 화면에 보여 준다). 레이스 중이 아니면 없음. */
   raceInfo?(): RaceInfo | undefined;
+  /** 출발 전 품질 안내: 이 PC에 낮출 단계를 권할 때만 값이 있다. 없으면(또는 이 함수가 없으면) 바로 출발. */
+  qualityAdvice?(): QualityAdvice | undefined;
+  /** 품질을 낮추고 다시 열어 바로 출발한다(App). */
+  applyQuality?(level: QualityLevel): void;
 }
 
 /** 진행 중인 레이스 요약. */
@@ -62,7 +73,7 @@ export interface MenuContext {
   selectCar(index: number): void;
   /** 색을 고른다: 저장 + 배경 미리보기. */
   selectPaint(index: number): void;
-  /** 출발(메뉴를 숨기고 레이스 시작). */
+  /** 출발(메뉴를 숨기고 레이스 시작). 게임이 낮은 품질을 권하면 먼저 품질 안내 화면으로 간다(그 화면에서 부르면 바로 출발). */
   startRace(): void;
   /** 다시 시작(결과·일시정지). */
   restart(): void;

@@ -1,8 +1,9 @@
 import { userEvent } from 'vitest/browser';
+import type { QualityLevel } from '../../../render/core/quality';
 import { SaveStore } from '../../../save/store';
 import '../../hud/hud.css';
 import { Menu, type MenuHandlers, type MenuScreen } from '../Menu';
-import type { RaceInfo } from '../types';
+import type { QualityAdvice, RaceInfo } from '../types';
 
 /**
  * 화면 모듈 브라우저 시험용 도우미(시험 파일만 가져다 쓴다): 메뉴를 화면에 띄우고, 게임 쪽 동작이 몇 번 불렸는지 센다.
@@ -14,6 +15,8 @@ export interface Calls {
   restart: number;
   backToMenu: number;
   resume: number;
+  /** 품질 안내에서 '낮추고 출발'로 고른 단계들. */
+  applyQuality: QualityLevel[];
 }
 
 export interface Mounted {
@@ -22,6 +25,8 @@ export interface Mounted {
   calls: Calls;
   /** 게임이 알려 주는 진행 중인 레이스 요약(일시정지 화면). 화면을 띄우기 전에 넣는다. 없으면 undefined. */
   raceInfo: RaceInfo | undefined;
+  /** 게임이 출발 전에 권하는 품질(품질 안내 화면). 출발을 누르기 전에 넣는다. 없으면 undefined(바로 출발). */
+  advice: QualityAdvice | undefined;
   host: HTMLDivElement;
   root(): HTMLElement;
   screen(): string | undefined;
@@ -40,7 +45,7 @@ export function mount(): Mounted {
   const host = document.createElement('div');
   host.style.cssText = 'position:fixed;inset:0';
   document.body.append(host);
-  const calls: Calls = { stage: [], start: 0, restart: 0, backToMenu: 0, resume: 0 };
+  const calls: Calls = { stage: [], start: 0, restart: 0, backToMenu: 0, resume: 0, applyQuality: [] };
   const handlers: MenuHandlers = {
     preview: () => {},
     start: () => calls.start++,
@@ -53,6 +58,8 @@ export function mount(): Mounted {
     previewConditions: () => {},
     previewTrack: () => {},
     raceInfo: () => mounted.raceInfo,
+    qualityAdvice: () => mounted.advice,
+    applyQuality: (level) => calls.applyQuality.push(level),
   };
   const save = new SaveStore(null);
   const menu = new Menu(host, save, handlers);
@@ -63,6 +70,7 @@ export function mount(): Mounted {
     save,
     calls,
     raceInfo: undefined,
+    advice: undefined,
     host,
     root,
     screen: () => root().dataset.screen,
