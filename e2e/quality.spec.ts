@@ -61,19 +61,18 @@ test('기본 흐름(주소 파라미터 없음): 메뉴에서 재고, 이 PC가 
   await page.goto('/');
   await expect(page.locator('html')).toHaveAttribute('data-ready', '1');
   await expect(page.locator('.mn-title')).toBeVisible();
-  type Perf = { missRatio: number; medianMs: number; seconds: number };
+  type Perf = { meanMs: number; medianMs: number; periodMs: number; seconds: number };
   const perf = () => page.evaluate(() => (window as unknown as { __apex?: { perf?: Perf } }).__apex?.perf);
-  // 첫 화면 열기·하늘 사진 미리 받기·상대 차 원본 받기가 끝난 뒤 4초를 모은다.
-  await expect.poll(async () => (await perf())?.seconds ?? 0, { timeout: 120_000 }).toBeGreaterThanOrEqual(4);
+  // 첫 화면 열기·하늘 사진 미리 받기·상대 차 원본 받기가 끝난 뒤 4초를 모은다(표본기는 4 - 1e-9초에서 끝낸다).
+  await expect.poll(async () => (await perf())?.seconds ?? 0, { timeout: 120_000 }).toBeGreaterThanOrEqual(3.99);
   const measured = (await perf())!;
+  // 이 시험은 이 맥(빠른 PC, 60Hz)에서만 돈다: 화면 주기를 바로 재고, 느리다고 보지 않아야 한다(요구: 빠른 PC는 아무것도 바뀌지 않는다).
+  expect(measured.periodMs).toBeGreaterThan(1000 / 60 - 1.5);
+  expect(measured.periodMs).toBeLessThan(1000 / 60 + 1.5);
+  expect(measured.meanMs).toBeLessThan(1.25 * Math.max(measured.periodMs, 1000 / 60));
   await toSetup(page);
   await page.getByRole('button', { name: '출발', exact: true }).click();
-  if (measured.missRatio < 0.25) {
-    await expect(page.locator('html')).toHaveAttribute('data-phase', 'intro');
-    await expect(page.getByRole('dialog')).toHaveCount(0);
-  } else {
-    // 이 기계가 정말 느리면 안내가 떠야 한다.
-    await expect(page.getByRole('dialog', { name: '그래픽 품질' })).toBeVisible();
-  }
+  await expect(page.locator('html')).toHaveAttribute('data-phase', 'intro');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   expect(errors).toEqual([]);
 });
