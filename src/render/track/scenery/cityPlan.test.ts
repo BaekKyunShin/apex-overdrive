@@ -305,11 +305,13 @@ describe('planCity — 해안 코스(바다와의 거리로 구역 판정)', () 
       if (ct.py[cf.nearest(x, shore)]! < 2) continue;
       expect(cp.groundAt(x, shore)).toBeCloseTo(SEASIDE_PROMENADE, 1);
       expect(cp.groundAt(x, cp.seaLimit(x) - 3)).toBeLessThan(-1.2);
-      // 노면 위(도로 가운데)와 도시 쪽(왼쪽 벽 바깥 5m)은 노면 높이.
-      // (지면 격자 10m 칸의 가장 가까운 샘플을 쓰므로 비탈에서 몇 cm 차이는 난다.)
-      expect(Math.abs(cp.groundAt(ct.px[i]!, ct.pz[i]!) - (ct.py[i]! - 0.06))).toBeLessThan(0.2);
-      const off = ct.wallLeft[i]! + 5;
-      expect(Math.abs(cp.groundAt(ct.px[i]! + ct.lx[i]! * off, ct.pz[i]! + ct.lz[i]! * off) - (ct.py[i]! - 0.06))).toBeLessThan(0.2);
+      // 도시 쪽(도로 왼쪽 절반·왼쪽 벽 바깥 5m)은 노면 높이(지면 격자 10m 칸의 가장 가까운 샘플이라 몇 cm 차이는 난다).
+      for (const off of [3, ct.wallLeft[i]! + 5]) {
+        expect(Math.abs(cp.groundAt(ct.px[i]! + ct.lx[i]! * off, ct.pz[i]! + ct.lz[i]! * off) - (ct.py[i]! - 0.06))).toBeLessThan(0.2);
+      }
+      // 도로 바다 쪽 절반 아래도 산책로 높이: 방호벽에 걸친 지면 칸이 비탈(둔덕)이 되지 않게(도로 밑이라 보이지 않는다).
+      const under = -3;
+      expect(cp.groundAt(ct.px[i]! + ct.lx[i]! * under, ct.pz[i]! + ct.lz[i]! * under)).toBeCloseTo(SEASIDE_PROMENADE, 1);
       checked++;
     }
     expect(checked).toBeGreaterThan(20);

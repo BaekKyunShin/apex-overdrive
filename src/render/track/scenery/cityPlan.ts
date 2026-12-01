@@ -205,12 +205,11 @@ export function planCity(track: Track, def: TrackDef, seed: number, density: num
     if (i < 0) return 1;
     const road = track.py[i]! - 0.06;
     if (!seasideOn) return road;
-    // 해안 도로: 바다 쪽 방호벽 너머(벽 두께 바깥)는 낮춘 산책로(seaside.promenadeY).
+    // 해안 도로: 바다 쪽 절반(도로 밑 포함)은 낮춘 산책로 높이(seaside.promenadeY). 도로 밑까지 낮춰야 방호벽에 걸친
+    // 지면 격자 칸이 노면 높이에서 산책로로 꺼지는 둔덕이 되지 않는다(도로·런오프·옹벽이 덮어 도로 밑은 보이지 않는다).
     const lat = (x - track.px[i]!) * track.lx[i]! + (z - track.pz[i]!) * track.lz[i]!;
     const blend = (lat > 0 ? seaside.left : seaside.right)[i]!;
-    if (blend <= 0) return road;
-    const wall = lat > 0 ? track.wallLeft[i]! : track.wallRight[i]!;
-    return Math.abs(lat) < wall + SEASIDE_BARRIER_T ? road : promenadeY(road, blend);
+    return blend > 0 ? promenadeY(road, blend) : road;
   };
 
   const rectOnLand = (x: number, z: number, yaw: number, w: number, d: number): boolean => {
