@@ -125,15 +125,16 @@
 |---|---|---|
 | 코스 | 3514m, 가장 급한 코너 반경 88.9m(도심 13.9m), 도로 16m·런오프 9m, 레이싱 라인 최저 속도 125km/h(도심 58km/h). 남쪽 해안 스위퍼가 트랙의 42%. AI 12종 벽 접촉 0 | `src/data/tracks/coast.ts`, `src/sim/ai/coastLap.slow.test.ts` |
 | 배경 | 도시 생성기를 `TrackDef.scenery`로 일반화(도심 배치는 스냅숏으로 불변). 해안 구역: 해안 160m 안 리조트·콘도, 안쪽 고층 | `cityPlan.ts`(`zoneOf`·`seaLimit`) |
-| 바다 쪽 시야 | 해안 구간만 바다 쪽 런오프 2.8m, 콘크리트 받침 0.13m + 유리 난간, 광고판·철망·보도 소품 없음, 나무 75m 간격. 산책로는 노면(수면 위 4m)보다 2m 낮고 옹벽. 추적 카메라에서 수평선 아래 바다 약 5.7°(처음 약 1°) | `src/render/track/seaside.ts`, `roadMesh.ts` |
+| 바다 쪽 시야 | 해안 구간만 바다 쪽 런오프 2.8m, 콘크리트 받침 0.12m + 유리 난간, 광고판·철망·보도 소품 없음, 나무는 좁은 산책로에 드문드문. 산책로는 노면(수면 위 4m)보다 2m 낮고 옹벽. 해안선을 트랙별 규칙(`scenery.shore.margin`, 해안 10m)으로 도로 쪽에 당김 → 추적 카메라에서 수평선 아래 바다 8.3°, 가장 가까운 물 약 39m(처음 약 1°·123m) | `src/render/track/seaside.ts`, `roadMesh.ts`, `cityPlan.ts` |
 | 수면 | 카메라를 따라가는 동심 격자(정점 3.6만) + 거스트너 파 6개(맑음 마루~골 최대 약 1m, 비 1.7배) + 자체 구운 이음매 없는 법선·물거품 텍스처, 프레넬·물 몸체 색·하위 산란·해/달 반짝임(번쩍임 억제), 안벽 앞 물거품 띠(수명 모델), 비 파문. 하늘만 구운 반사맵 + 수면 SSR(마른 날에도, medium 이상), 밤 가로등 빛기둥(해석적, 가까운 12개), 건너편 불빛 반사 | `src/render/water/`, `scripts/assets/ocean.mjs`, `ssrState.ts`·`ssr.ts`, `environment.ts`(`SKY_REFLECTION`) |
 | 해안 | 갓돌·수직 면·젖은 선·이끼·따개비 안벽, 방파석(Poly Haven CC0), 판석 보도(Poly Haven CC0, 도시 전체 보도도 바뀜) | `water/seawall.ts`, `scripts/assets/rocks.mjs`, `terrain.ts` |
 | 먼 풍경 | 만 건너편 스카이라인 전용 재질(창 격자·밤 층 띠 불빛·항공 장애등), 그 아래 먼 해안 띠(저층·나무·크레인, 밤 불빛) | `skylineMaterial.ts`, `farShore.ts` |
+| 기본 트랙 | 해안 코스가 1번·기본(사용자 요청). `TRACKS` = [coast, city, proving], 새 저장 기본 `coast`. 저장 형식 2: 해안 코스 전 저장(버전 1)의 `last.trackId`는 한 번 해안으로 옮기고 기록은 그대로 | `src/data/tracks/index.ts`, `src/save/store.ts` |
 | 트랙 바꾸기 | 메뉴 레이스 설정에서 고르면 배경이 그 코스로(가림막 아래), 출발도 그 코스. 도심↔해안 왕복에도 GPU 자원 누수 없음(시험). 해안 코스 출발 전 시네마틱 첫 컷은 바다 항공 샷 | `Game.loadTrack`·`setTrack`, `src/app/trackSwap.browser.slow.test.ts`, `cinematic.ts`(`introAerial`) |
 | 시험 환경 | 브라우저 시험을 파일 순서대로(동시 실행 시 GPU 경합으로 매번 다른 3~7개 시간 초과), 게임 전체를 짓는 시험은 `browser-slow` | `vitest.config.ts` |
 
-- 성능(프로덕션, high, 1600×900, drs=0, AI 3): 해안 노을 맑음 p95 13.7ms(바다 구간 13.0), 밤 비 14.7ms(13.9), 도심 노을 맑음 14.1ms.
-- 남은 아쉬움: 고속 주행 화면에서 가장 가까이 보이는 물이 약 53m라 물결은 결 정도로 읽힌다(더 당기려면 해안선을 방호벽 쪽으로 당기고 안벽 앞 보도 폭을 함께 줄여야 함). 먼 해안 띠는 낮에 얇고 윤곽이 계단 모양. 바위 사이 물거품은 단순한 흰 덩어리. 메뉴 해안 미리보기는 출발 직선이라 바다가 안 보인다.
+- 성능(프로덕션, high, 1600×900, drs=0, AI 3): 해안 노을 맑음 p95 13.6ms(바다 구간 13.2), 밤 비 14.7ms(13.9), 도심 노을 맑음 14.1ms.
+- 남은 아쉬움: 시속 250km 안팎에서는 모션 블러 때문에 가까운 물(약 39m)의 물결도 흐릿한 결로 읽힌다(받침이 이미 0.12m라 더 당기려면 런오프를 줄여야 함). 먼 해안 띠는 낮에 얇고 윤곽이 계단 모양. 바위 사이 물거품은 단순한 흰 덩어리. 메뉴 해안 미리보기는 출발 직선이라 바다가 안 보인다.
 
 ## 4. 다음 할 일 (우선순위 순)
 
@@ -150,8 +151,8 @@
 
 | 검사 | 결과 |
 |---|---|
-| `npm test` | 1557 통과 |
-| `npm run test:browser` | 495 통과(파일 순서대로, 81초) |
+| `npm test` | 1563 통과 |
+| `npm run test:browser` | 496 통과(파일 순서대로) |
 | `npm run test:slow` | 73 통과(해안·도심 AI 완주 + 트랙 바꾸기) |
-| `npm run test:e2e` | 24 통과(크로미움 21 + WebKit 3) |
+| `npm run test:e2e` | 26 통과(크로미움 22 + WebKit 4) |
 | `npm run typecheck` / `npm run build` | 통과 |
