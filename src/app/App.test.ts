@@ -7,6 +7,7 @@ describe('skipsMenu', () => {
   it('주소에 레이스 옵션이 없으면 메뉴부터', () => {
     expect(skipsMenu(parseLaunchParams(''), '')).toBe(false);
     expect(skipsMenu(parseLaunchParams('?quality=low'), '?quality=low')).toBe(false);
+    expect(skipsMenu(parseLaunchParams('?perfcheck=slow'), '?perfcheck=slow')).toBe(false);
   });
 
   it('시험·개발용 옵션이 있으면 바로 레이스', () => {

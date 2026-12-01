@@ -19,6 +19,7 @@ describe('parseLaunchParams', () => {
       timeScale: 1,
       devModel: false,
       autoResolution: true,
+      perfCheck: 'auto',
     });
   });
 
@@ -69,6 +70,14 @@ describe('그래픽 품질·해상도 자동 조절', () => {
     expect(parseLaunchParams('?drs=0').autoResolution).toBe(false);
     expect(parseLaunchParams('').autoResolution).toBe(true);
     expect(parseLaunchParams('?drs=1').autoResolution).toBe(true);
+  });
+
+  it('perfcheck: 없으면 auto, 0·off면 끔, slow면 느린 PC 흉내(시험용)', () => {
+    expect(parseLaunchParams('').perfCheck).toBe('auto');
+    expect(parseLaunchParams('?perfcheck=0').perfCheck).toBe('off');
+    expect(parseLaunchParams('?perfcheck=off').perfCheck).toBe('off');
+    expect(parseLaunchParams('?perfcheck=slow').perfCheck).toBe('slow');
+    expect(parseLaunchParams('?perfcheck=1').perfCheck).toBe('auto');
   });
 });
 
