@@ -877,7 +877,7 @@ export class Game {
     this.pipeline.setRenderLevel(this.drs.level);
     this.drs.reset();
     // rAF 시각과 같은 시계(performance 시간 원점).
-    this.levelChangedAt = performance.now();
+    this.levelChanged(performance.now());
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     // 창 크기가 바뀌면 화면비(투영)가 바뀌어 지난 프레임 기록으로는 움직임을 잘못 잰다: 다음 한 프레임은 번지지 않게.
@@ -894,7 +894,7 @@ export class Game {
     this.lastFrameAt = time;
     if (interval > 0 && this.drs.sample(interval)) {
       this.pipeline.setRenderLevel(this.drs.level);
-      this.levelChangedAt = time;
+      this.levelChanged(time);
     }
     const rung = this.pipeline.renderRung;
     const canvas = this.renderer.domElement;
@@ -1125,6 +1125,15 @@ export class Game {
   /** 메뉴 배경에서 성능을 재기 시작한다(출발 전 품질 안내, src/app/qualityAdvice.ts). */
   measurePerformance(): void {
     this.perf ??= { probe: new PerfProbe() };
+  }
+
+  /**
+   * 렌더 단계가 바뀌었다(해상도 자동 조절·창 크기). 덜 끝난 성능 표본은 처음부터 다시 모은다:
+   * 바뀌기 전(더 느린 단계)의 간격이 중앙값에 남으면 조절로 풀릴 PC도 느리다고 보게 된다.
+   */
+  private levelChanged(at: number): void {
+    this.levelChangedAt = at;
+    if (this.perf && !this.perf.probe.complete) this.perf.probe = new PerfProbe();
   }
 
   /** 지금까지 잰 값: 메뉴 rAF 간격 중앙값(덜 쟀으면 없음). */
