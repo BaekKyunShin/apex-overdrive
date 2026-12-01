@@ -5,7 +5,7 @@ import { Menu } from '../ui/menu/Menu';
 import { Game } from './Game';
 import type { LaunchParams } from './launchParams';
 import { watchPage } from './pageGuard';
-import { adviseQuality, mayAsk, planQualityApply, type AdviceGate } from './qualityAdvice';
+import { adviseQuality, mayAsk, planQualityApply, vsyncTimestamps, type AdviceGate } from './qualityAdvice';
 import { markQuickStart, sessionStore, takeQuickStart } from './quickStart';
 import { linkSettings } from './settingsLink';
 
@@ -129,6 +129,7 @@ export class App {
       answered: this.save.data.settings.qualityCheck === 'answered',
       current: this.quality,
       canApply: this.save.persistent,
+      vsyncClock: vsyncTimestamps(navigator.userAgent),
     };
   }
 

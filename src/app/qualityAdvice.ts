@@ -50,11 +50,23 @@ export interface AdviceGate {
    * (사이트 데이터 차단 등) 낮추라고 물어도 적용할 길이 없다 → 묻지 않는다.
    */
   canApply: boolean;
+  /** rAF 시각이 화면 갱신에 맞춰 찍힌다(vsyncTimestamps): 아니면 화면 주기를 믿을 수 없어 재지도 묻지도 않는다. */
+  vsyncClock: boolean;
 }
 
 /** 이번 실행에서 재고 물어볼 수 있는가. */
 export function mayAsk(g: AdviceGate): boolean {
-  return g.menu && g.perfCheck !== 'off' && !g.urlQuality && !g.answered && g.current !== 'low' && g.canApply;
+  return g.menu && g.perfCheck !== 'off' && !g.urlQuality && !g.answered && g.current !== 'low' && g.canApply && g.vsyncClock;
+}
+
+/**
+ * rAF 시각이 화면 갱신에 맞춰 찍히는 브라우저인가(크로미움 계열·파이어폭스). 사파리(WebKit)는 렌더링 갱신이 실제로 돈 시각이라
+ * 늦은 프레임 뒤 간격이 한 주기보다 짧게 찍혀 화면 주기를 짧게 볼 수 있다 → 저전력 모드(30fps)의 빠른 맥을 느리다고 잘못 볼 수 있어 묻지 않는다.
+ * (헤드리스 WebKit 실측: 주기를 52~54ms로 잡아 판정이 사실상 꺼진다 — 느린 맥은 놓치지만 빠른 맥을 잘못 묻는 일은 없게 아예 끈다.)
+ */
+export function vsyncTimestamps(userAgent: string): boolean {
+  const webkitOnly = /AppleWebKit/.test(userAgent) && !/Chrome|Chromium|CriOS|Edg/.test(userAgent);
+  return !webkitOnly;
 }
 
 /** 출발할 때 권할 단계(없으면 바로 출발). 덜 쟀으면(measured 없음) 이번엔 묻지 않는다. */

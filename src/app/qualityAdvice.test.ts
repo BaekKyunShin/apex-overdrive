@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { QualityLevel } from '../render/core/quality';
 import { PerfProbe, median, type PerfReading } from './perfProbe';
-import { ADVICE, adviseQuality, mayAsk, planQualityApply, recommendQuality, targetMs, type AdviceGate } from './qualityAdvice';
+import { ADVICE, adviseQuality, mayAsk, planQualityApply, recommendQuality, targetMs, vsyncTimestamps, type AdviceGate } from './qualityAdvice';
 
 const HZ60 = 1000 / 60;
 
@@ -89,12 +89,13 @@ describe('recommendQuality — 평균 간격이 목표 주기의 1.25배 이상�
 });
 
 describe('mayAsk / adviseQuality', () => {
-  const gate: AdviceGate = { menu: true, perfCheck: 'auto', urlQuality: false, answered: false, current: 'high', canApply: true };
+  const gate: AdviceGate = { menu: true, perfCheck: 'auto', urlQuality: false, answered: false, current: 'high', canApply: true, vsyncClock: true };
   const slow = reading(HZ60, [33.3]);
   const fast = reading(HZ60, [16.7]);
   it('메뉴로 시작했고, 끄지 않았고, 주소로 품질을 정하지 않았고, 답한 적 없고, 낮음이 아니고, 고른 품질을 저장할 수 있을 때만', () => {
     expect(mayAsk(gate)).toBe(true);
     expect(mayAsk({ ...gate, canApply: false })).toBe(false);
+    expect(mayAsk({ ...gate, vsyncClock: false })).toBe(false);
     expect(mayAsk({ ...gate, menu: false })).toBe(false);
     expect(mayAsk({ ...gate, perfCheck: 'off' })).toBe(false);
     expect(mayAsk({ ...gate, urlQuality: true })).toBe(false);
@@ -124,5 +125,16 @@ describe('planQualityApply — 고른 품질을 적용하는 방법', () => {
   it('쓰다가 실패했으면(다시 열어도 남지 않는다) 다시 열지 않고 지금 품질로 바로 출발', () => {
     expect(planQualityApply('low', 'high', false)).toEqual({ reload: false, quality: 'high' });
     expect(planQualityApply('low', 'medium', false)).toEqual({ reload: false, quality: 'medium' });
+  });
+});
+
+describe('vsyncTimestamps — rAF 시각이 화면 갱신에 맞춰 찍히는 브라우저인가', () => {
+  it('크로미움 계열(크롬·엣지·웨일)·파이어폭스는 그렇다', () => {
+    expect(vsyncTimestamps('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36')).toBe(true);
+    expect(vsyncTimestamps('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0')).toBe(true);
+    expect(vsyncTimestamps('Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:133.0) Gecko/20100101 Firefox/133.0')).toBe(true);
+  });
+  it('사파리(WebKit)는 아니다: 렌더링 갱신이 돈 시각이라 늦은 프레임 뒤 간격이 짧게 찍힌다', () => {
+    expect(vsyncTimestamps('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15')).toBe(false);
   });
 });
