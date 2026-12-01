@@ -2,8 +2,9 @@ import { Matrix4, type Texture } from 'three';
 import { GLOBAL_UNIFORMS } from './materialPatch';
 
 /**
- * 젖은 노면 반사(ssr.ts)와 반사를 받는 재질(노면·연석·런오프)이 함께 보는 상태.
+ * 화면 공간 반사(ssr.ts)와 반사를 받는 재질(젖은 노면·연석·런오프, 바다 수면)이 함께 보는 상태.
  * - 재질은 반사가 켜진 프레임에 출력 알파에 −반사 세기(물 덮임 0~1)를 적는다(반사 패스가 어디서 광선을 쏠지 안다).
+ *   수면은 −1 − 세기로 적어 노면과 구분한다(waterSsrAlphaGlsl).
  * - 반사 패스는 그 프레임 장면에서 광선을 추적·번짐해 반사 버퍼를 만들고, 다음 프레임에 재질이 그 버퍼를
  *   자기 월드 위치로 되짚어(지난 프레임 카메라 행렬) 읽어 환경 반사 대신 쓴다. 전체 화면 합성 패스가 없어 싸다.
  */
@@ -24,9 +25,34 @@ export function trackReflectionPass(delta: 1 | -1): void {
   liveInstances = Math.max(0, liveInstances + delta);
 }
 
-/** 이번 프레임에 반사 패스가 돈다(노면 재질과 패스가 같은 답을 쓴다). */
+/** 이번 프레임에 노면이 반사를 받는다(노면 재질과 패스가 같은 답을 쓴다). */
 export function roadReflectionsActive(): boolean {
   return liveInstances > 0 && ROAD_REFLECTIONS.enabled && GLOBAL_UNIFORMS.uWetness.value >= ROAD_SSR_MIN_WETNESS;
+}
+
+let waterReceivers = 0;
+
+/**
+ * 화면 반사를 받는 수면(바다)이 생기고 없어질 때 부른다. 수면은 날씨와 무관하게 늘 반사를 받는다
+ * (마른 날 노면은 받지 않는다). 품질 낮음 수면은 등록하지 않는다(ocean.ts).
+ */
+export function trackWaterReceiver(delta: 1 | -1): void {
+  waterReceivers = Math.max(0, waterReceivers + delta);
+}
+
+/** 지금 등록된 수면 수(트랙을 바꿀 때 누수·중복 확인용). */
+export function waterReceiverCount(): number {
+  return waterReceivers;
+}
+
+/** 이번 프레임에 수면이 반사를 받는다: 반사 패스가 있고 수면이 하나라도 있으면. */
+export function waterReflectionsActive(): boolean {
+  return liveInstances > 0 && ROAD_REFLECTIONS.enabled && waterReceivers > 0;
+}
+
+/** 반사 패스가 돌 이유가 있다(젖은 노면 또는 수면). */
+export function reflectionPassActive(): boolean {
+  return roadReflectionsActive() || waterReflectionsActive();
 }
 
 /**
@@ -46,6 +72,18 @@ export const ROAD_SSR_UNIFORMS = {
   tSsr: { value: null as Texture | null },
   /** 반사 버퍼를 만든 프레임의 투영 × 뷰 행렬(되짚기용). */
   uSsrViewProj: { value: new Matrix4() },
+};
+
+/** 수면 재질 유니폼(셰이더에 `uniform float uWaterSsrOn;`): 1이면 알파에 −반사 세기를 적고 화면 반사를 읽는다. */
+export const WATER_SSR_UNIFORMS = {
+  uWaterSsrOn: {
+    get value(): number {
+      return waterReflectionsActive() ? 1 : 0;
+    },
+    set value(_v: number) {
+      // 읽기 전용(상태는 패스·수면 등록이 정한다).
+    },
+  },
 };
 
 /**
@@ -74,4 +112,13 @@ export function ssrRadianceGlsl(worldPos: string, shake = 'vec2(0.0)'): string {
 /** 반사 받는 재질의 마지막 조각: 반사가 켜졌고 세기가 있으면 알파에 −세기를 적는다(디더링 뒤에 넣는다). */
 export function ssrAlphaGlsl(weight: string): string {
   return `if (uSsrOn > 0.5 && ${weight} > 0.01) gl_FragColor.a = -min(${weight}, 1.0);`;
+}
+
+/**
+ * 수면 재질의 마지막 조각: 수면 반사가 켜졌고 세기가 있으면 알파에 −1 − 세기를 적는다(노면 −세기와 구분).
+ * 세기는 번짐 거칠기를 정하고(reflectionMath.coverageRoughness), −1 아래 값은 반사 패스가 "수면 픽셀"로 알아
+ * 다른 물결에 맞은 반사 광선을 막힌 것으로 치지 않는다(스치는 각에서 물결 마루가 반사를 지우지 않게).
+ */
+export function waterSsrAlphaGlsl(weight: string): string {
+  return `if (uWaterSsrOn > 0.5 && ${weight} > 0.01) gl_FragColor.a = -1.0 - min(${weight}, 0.999);`;
 }

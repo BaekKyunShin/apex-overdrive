@@ -477,8 +477,11 @@ export class ReflectionProbe {
         mesh.geometry.dispose();
         (mesh.material as Material).dispose();
       } else {
-        // 띠 복제본은 원본과 정점 버퍼를 같이 쓰므로 색인만 버린다(원본 버퍼를 지우지 않게 지오메트리 dispose는 하지 않는다).
-        mesh.geometry.setIndex(null);
+        // 띠 복제본은 원본과 정점 버퍼를 같이 쓴다: 같이 쓰는 속성을 먼저 떼고 버려야 원본 버퍼는 남기고
+        // 자기 색인 버퍼·그리기 상태만 내놓는다(트랙을 바꿀 때마다 새지 않게).
+        const g = mesh.geometry;
+        for (const name of Object.keys(g.attributes)) g.deleteAttribute(name);
+        g.dispose();
       }
     }
     this.cube?.dispose();

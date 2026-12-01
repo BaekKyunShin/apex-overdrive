@@ -13,9 +13,9 @@ describe('기록 — 빈 상태', () => {
   it('메뉴에서 고를 수 있는 트랙만, 빈 시간과 무엇을 하면 채워지는지를 보여 준다', () => {
     m.menu.show('records');
     // 트랙 머리는 킷 부품(메인·레이스 설정과 같은 모양): 지도 + 이름 + 영문·길이.
-    expect(m.texts('.mn-record .k-track__name')).toEqual(['네오 시티 서킷']);
-    expect(m.texts('.mn-record .k-track__sub')).toEqual(['Neo City Circuit · 3.3 km']);
-    expect(m.$$('.mn-record .k-track__map')).toHaveLength(1);
+    expect(m.texts('.mn-record .k-track__name')).toEqual(['크레센트 베이 서킷', '네오 시티 서킷']);
+    expect(m.texts('.mn-record .k-track__sub')).toEqual(['Crescent Bay Circuit · 3.5 km', 'Neo City Circuit · 3.3 km']);
+    expect(m.$$('.mn-record .k-track__map')).toHaveLength(2);
     const time = m.$('.mn-record__v')!;
     expect(time.textContent).toBe('--:--.---');
     expect(time.classList.contains('is-empty')).toBe(true);
@@ -33,7 +33,8 @@ describe('기록 — 빈 상태', () => {
     expect(m.$('.k-plate')!.parentElement).toBe(m.$('.mn-rec__list'));
     await press('{Enter}');
     expect(m.screen()).toBe('setup');
-    expect(m.save.data.last.trackId).toBe('city');
+    // 기록이 없는 첫 트랙 = 해안 코스.
+    expect(m.save.data.last.trackId).toBe('coast');
   });
 
   it('통산 통계는 0으로 세 칸(승률은 없다)', () => {
@@ -44,7 +45,8 @@ describe('기록 — 빈 상태', () => {
 
 describe('기록 — 기록이 있을 때', () => {
   beforeEach(() => {
-    m.save.recordLap('city', 83184, lap);
+    m.save.recordLap('coast', 83184, lap);
+    m.save.recordLap('city', 64512, lap);
     m.save.recordRace({ position: 1, distanceM: 9900 });
     m.save.recordRace({ position: 3, distanceM: 9900 });
   });
@@ -56,7 +58,8 @@ describe('기록 — 기록이 있을 때', () => {
     expect(time.classList.contains('is-empty')).toBe(false);
     expect(m.$('.mn-record__carname')!.textContent).toBe('Porsche911 GT3 RS');
     expect(m.$<HTMLImageElement>('.mn-record__thumb')!.src).toContain('/assets/cars/thumbs/porsche-911-gt3-rs.webp');
-    expect(m.texts('.mn-record__cells .k-cell__k')).toEqual(['시간대', '날씨', '평균 속도', '날짜']);
+    // 첫 칸(도심 서킷)의 조건 칸.
+    expect(m.texts('.mn-record__cells .k-cell__k').slice(0, 4)).toEqual(['시간대', '날씨', '평균 속도', '날짜']);
     expect(m.texts('.mn-record__cells .k-cell__v').slice(0, 2)).toEqual(['노을', '비']);
     expect(m.$('.mn-record__invite')).toBeNull();
   });
@@ -105,8 +108,8 @@ describe('기록 — 기록이 있을 때', () => {
   it('메뉴에서 고를 수 없는 트랙도 기록이 있으면 한 칸 더 나온다', () => {
     m.save.recordLap('proving', 61240, { carId: 'bugatti-chiron-super-sport', timeOfDay: 'night', weather: 'clear' });
     m.menu.show('records');
-    expect(m.texts('.mn-record .k-track__name')).toEqual(['네오 시티 서킷', '프루빙 그라운드']);
-    expect(m.texts('.mn-record__v')).toEqual(['1:23.184', '1:01.240']);
+    expect(m.texts('.mn-record .k-track__name')).toEqual(['크레센트 베이 서킷', '네오 시티 서킷', '프루빙 그라운드']);
+    expect(m.texts('.mn-record__v')).toEqual(['1:23.184', '1:04.512', '1:01.240']);
   });
 });
 

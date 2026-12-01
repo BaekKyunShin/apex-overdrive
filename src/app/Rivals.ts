@@ -40,8 +40,8 @@ export class Rivals {
   readonly list: Rival[] = [];
   private readonly contact = createContact();
   private readonly scene: Scene;
-  private readonly track: Track;
-  private readonly line: RacingLine;
+  private track: Track;
+  private line: RacingLine;
   private readonly lod: LodPolicy;
   private readonly warm?: (model: CarModel) => Promise<void>;
   /** 다 받은 차종 원본: 있으면 직접 만든 차를 거치지 않고 바로 실사 모델로 세운다. */
@@ -61,6 +61,12 @@ export class Rivals {
     this.line = line;
     this.lod = lod;
     this.warm = warm;
+  }
+
+  /** 트랙을 바꾼다: 다음 spawn부터 새 트랙·레이싱 라인으로 세운다(받아 둔 차종 원본과 서 있는 차 모델은 그대로 다시 쓴다). */
+  setTrack(track: Track, line: RacingLine): void {
+    this.track = track;
+    this.line = line;
   }
 
   /** 지금 서 있는 그리드(차종·드라이버·팀 색). */

@@ -12,6 +12,7 @@ import {
   STAND,
   STAND_BOARD,
   deckFrame,
+  deckLampHeads,
   deckLamps,
   gantryFrame,
   deckMembers,
@@ -31,7 +32,7 @@ import {
 
 const track = buildTrack(CITY_CIRCUIT.layout);
 const field = new TrackField(track);
-const plan = planCity(track, CITY_CIRCUIT, CITY_OVERPASS, 7, 1);
+const plan = planCity(track, CITY_CIRCUIT, 7, 1);
 const DEG = 180 / Math.PI;
 
 describe('sideStrip(트랙 옆 직선 부지 좌표계)', () => {
@@ -232,6 +233,18 @@ describe('고가도로 상세', () => {
       expect(p.x).toBeLessThanOrEqual(d.length);
     }
     for (let k = 1; k < left.length; k++) expect(left[k]! - left[k - 1]!).toBeCloseTo(2.5, 6);
+  });
+
+  it('상판 가로등 갓(발광면) 세계 위치: 조명 수만큼, 상판 위 7.7m 남짓, 좌우 가장자리 안쪽', () => {
+    const heads = deckLampHeads(o);
+    const lamps = deckLamps(d, 36);
+    expect(heads.length).toBe(lamps.length);
+    heads.forEach(([x, y, z], k) => {
+      expect(y).toBeCloseTo(o.deckY + DECK.parapetH + 7.7, 6);
+      const [wx, , wz] = toWorld(d, lamps[k]!.x, 0, lamps[k]!.side * (d.width / 2 - 2.3));
+      expect(x).toBeCloseTo(wx, 6);
+      expect(z).toBeCloseTo(wz, 6);
+    });
   });
 
   it('상판 조명은 좌우를 번갈아 간격대로 놓인다', () => {

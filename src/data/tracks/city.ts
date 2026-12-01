@@ -1,5 +1,5 @@
 import { filletLoop, type FilletVertex } from '../../sim/track/fillet';
-import type { TrackDef } from './types';
+import type { Overpass, TrackDef } from './types';
 
 /**
  * Neo City Circuit — 도심 시가지 서킷(약 3.4km).
@@ -23,12 +23,16 @@ const VERTICES: FilletVertex[] = [
 
 const fillet = filletLoop(VERTICES, { straightStep: 45, arcStep: 3.5 });
 
+/** 고가도로: 트랙을 두 번 가로지르는 남북 방향 고가(장식). 시작·끝 점(x, z)과 상판 높이. */
+export const CITY_OVERPASS: Overpass = { x0: 450, z0: -760, x1: 450, z1: 980, deckY: 10.5, width: 22 };
+
 export const CITY_CIRCUIT: TrackDef = {
   id: 'city',
   name: { ko: '네오 시티 서킷', en: 'Neo City Circuit' },
   theme: 'city',
   laps: 3,
   startS: 330,
+  scenery: { zoning: 'city', overpass: CITY_OVERPASS },
   layout: {
     points: fillet.points,
     defaultWidth: 13,
@@ -36,6 +40,3 @@ export const CITY_CIRCUIT: TrackDef = {
     defaultRunoffSurface: 'asphalt',
   },
 };
-
-/** 고가도로: 트랙을 두 번 가로지르는 남북 방향 고가(장식). 시작·끝 점(x, z)과 상판 높이. */
-export const CITY_OVERPASS = { x0: 450, z0: -760, x1: 450, z1: 980, deckY: 10.5, width: 22 };

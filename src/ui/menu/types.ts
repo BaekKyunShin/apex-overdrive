@@ -25,6 +25,8 @@ export interface MenuHandlers {
   stage(screen: MenuScreen): void;
   /** 레이스 설정에서 시간대·날씨를 고를 때: 배경 장면에 바로 적용한다. */
   previewConditions(timeOfDay: TimeOfDay, weather: Weather): void;
+  /** 레이스 설정에서 트랙을 고를 때: 배경 장면을 그 트랙으로 바꾼다(빠르게 넘기면 게임 쪽이 마지막 것만, 가림막 아래서). */
+  previewTrack(trackId: string): void;
   /** 지금 진행 중인 레이스 요약(일시정지 화면에 보여 준다). 레이스 중이 아니면 없음. */
   raceInfo?(): RaceInfo | undefined;
 }

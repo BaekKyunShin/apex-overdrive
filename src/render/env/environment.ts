@@ -23,6 +23,7 @@ import { GLOBAL_UNIFORMS } from '../core/materialPatch';
 import type { RenderPipeline } from '../core/pipeline';
 import type { QualitySettings } from '../core/quality';
 import { Sky } from './sky';
+import { SKY_REFLECTION, SKY_REFLECTION_SIZE } from './skyReflection';
 import { SkyPhotoUpload, configureSkyPhoto, decodeSkyPhoto } from './skyPhoto';
 import { WarmQueue } from './warmQueue';
 
@@ -71,6 +72,8 @@ export class Environment {
   private readonly scene: Scene;
   private readonly renderer: WebGLRenderer;
   private envTarget?: WebGLRenderTarget;
+  /** 하늘만 구운 반사맵(SKY_REFLECTION — 수면용). */
+  private skyTarget?: WebGLRenderTarget;
   private shadowHalf = 85;
   private lightningTimer = 3;
   private readonly photoSkies = new Map<SkyKey, Promise<Texture | null>>();
@@ -337,10 +340,18 @@ export class Environment {
   private bake(c: Conditions, props?: Object3D): void {
     const envScene = new Scene();
     envScene.fog = new FogExp2(this.fog.color.getHex(), this.fog.density * 0.6);
-    envScene.add(this.sky.cloneForBake(1500));
+    const skyClone = this.sky.cloneForBake(1500);
+    envScene.add(skyClone);
     const sun = new DirectionalLight(this.sun.color, this.sun.intensity);
     sun.position.copy(this.sunDir).multiplyScalar(100);
     envScene.add(sun, new HemisphereLight(this.hemi.color, this.hemi.groundColor, this.hemi.intensity));
+    const pmrem = new PMREMGenerator(this.renderer);
+    // 하늘만(수면 반사용): 주변 실루엣을 넣기 전에 굽는다.
+    const skyTarget = pmrem.fromScene(envScene, 0, 0.5, 3000, { size: SKY_REFLECTION_SIZE, position: BAKE_EYE });
+    this.skyTarget?.dispose();
+    this.skyTarget = skyTarget;
+    SKY_REFLECTION.texture = skyTarget.texture;
+    SKY_REFLECTION.intensity = c.envIntensity;
     const swapped: [Mesh, Material | Material[]][] = [];
     if (props) {
       rgb(c.facadeAlbedo, this.bakeFacade.color);
@@ -357,9 +368,10 @@ export class Environment {
       });
       envScene.add(props);
     }
-    const pmrem = new PMREMGenerator(this.renderer);
     const target = pmrem.fromScene(envScene, 0, 0.5, 3000, { size: 512, position: BAKE_EYE });
     pmrem.dispose();
+    // 하늘 복제본의 구는 굽기마다 새로 만든다: 버리지 않으면 조건·트랙을 바꿀 때마다 GPU에 쌓인다(재질은 본 하늘 것).
+    skyClone.geometry.dispose();
     for (const [m, mat] of swapped) m.material = mat;
     if (props) envScene.remove(props);
     this.envTarget?.dispose();

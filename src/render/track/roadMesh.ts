@@ -1,6 +1,7 @@
 import { BufferGeometry, Float32BufferAttribute, Uint32BufferAttribute } from 'three';
 import { CURB_WIDTH, SURFACE_IDS, type SurfaceId } from '../../sim/track/surfaces';
 import type { Track } from '../../sim/track/track';
+import { promenadeY, wallHeightAt, type SeasideProfile } from './seaside';
 
 /** 표면별 런오프 색(선형 공간 RGB). */
 const RUNOFF_COLOR: Record<SurfaceId, [number, number, number]> = {
@@ -200,22 +201,42 @@ export function buildCurbGeometry(track: Track): BufferGeometry {
   return geo;
 }
 
-/** 콘크리트 방호벽(높이 0.95m, 윗면 0.35m) — 안쪽 면과 윗면. */
-export function buildWallGeometry(track: Track, height = 0.95, thickness = 0.35): BufferGeometry {
+/** 광고판 한 장 길이(m): 벽 u 1. */
+const BOARD = 12;
+
+/** 쪽별 낮은 방호벽 정도(없으면 0). */
+function lowAt(low: SeasideProfile | undefined, side: number, i: number): number {
+  if (!low) return 0;
+  return (side > 0 ? low.left : low.right)[i]!;
+}
+
+/**
+ * 콘크리트 방호벽(높이 0.95m, 윗면 0.35m) — 안쪽 면과 윗면.
+ * low(해안 도로)가 있으면 그 쪽 구간은 낮은 방호벽(SEASIDE_KERB)으로 부드럽게 낮추고 광고판을 뺀다(aBoard = 0, 판 한 장 단위).
+ */
+export function buildWallGeometry(track: Track, height = 0.95, thickness = 0.35, low?: SeasideProfile): BufferGeometry {
   const rings = track.count + 1;
   const pos: number[] = [];
   const nor: number[] = [];
   const uv: number[] = [];
+  const board: number[] = [];
   const index: number[] = [];
   const g = {} as Ring;
+  const n = track.count;
   let base = 0;
   for (const side of [1, -1]) {
     for (let r = 0; r < rings; r++) {
       ring(track, r, g);
       const wall = side > 0 ? track.wallLeft[g.i]! : track.wallRight[g.i]!;
       const y = surfaceY(g, wall * side);
-      const u = (g.s / 12) * side;
+      const u = (g.s / BOARD) * side;
       uv.push(u, 0, u, 1, u, -1, u, -1);
+      const blend = lowAt(low, side, g.i);
+      const wallH = wallHeightAt(height, blend);
+      // 광고판은 판 한 장(12m) 단위로: 판 가운데가 낮은 방호벽 쪽이면 그 판을 통째로 뺀다.
+      const center = Math.round(((Math.floor(g.s / BOARD) + 0.5) * BOARD) / track.spacing) % n;
+      const b = lowAt(low, side, center) >= 0.5 ? 0 : 1;
+      board.push(b, b, b, b);
       const inner = wall * side;
       const outer = (wall + thickness) * side;
       const nx = -g.lhx * side;
@@ -223,11 +244,11 @@ export function buildWallGeometry(track: Track, height = 0.95, thickness = 0.35)
       // 안쪽 면 아래, 안쪽 면 위, 윗면 안, 윗면 밖
       pos.push(g.cx + g.lhx * inner, y, g.cz + g.lhz * inner);
       nor.push(nx, 0, nz);
-      pos.push(g.cx + g.lhx * inner, y + height, g.cz + g.lhz * inner);
+      pos.push(g.cx + g.lhx * inner, y + wallH, g.cz + g.lhz * inner);
       nor.push(nx, 0, nz);
-      pos.push(g.cx + g.lhx * inner, y + height, g.cz + g.lhz * inner);
+      pos.push(g.cx + g.lhx * inner, y + wallH, g.cz + g.lhz * inner);
       nor.push(0, 1, 0);
-      pos.push(g.cx + g.lhx * outer, y + height, g.cz + g.lhz * outer);
+      pos.push(g.cx + g.lhx * outer, y + wallH, g.cz + g.lhz * outer);
       nor.push(0, 1, 0);
     }
     for (let r = 0; r < rings - 1; r++) {
@@ -249,13 +270,15 @@ export function buildWallGeometry(track: Track, height = 0.95, thickness = 0.35)
   geo.setAttribute('normal', new Float32BufferAttribute(nor, 3));
   /** u = 진행거리/12m(광고판 한 장), v = 안쪽 면 높이 0~1, 윗면은 −1. */
   geo.setAttribute('uv', new Float32BufferAttribute(uv, 2));
+  /** 1 = 광고판, 0 = 맨 콘크리트(해안 쪽 낮은 방호벽). */
+  geo.setAttribute('aBoard', new Float32BufferAttribute(board, 1));
   geo.setIndex(index);
   geo.computeBoundingSphere();
   return geo;
 }
 
-/** 벽 위 철망 펜스 띠(벽 위 → 높이 h). u = 진행거리/4m, v = 0~1. */
-export function buildFenceGeometry(track: Track, wallHeight = 0.95, height = 2.6): BufferGeometry {
+/** 벽 위 철망 펜스 띠(벽 위 → 높이 h). u = 진행거리/4m, v = 0~1. low(해안 도로) 구간에서는 펜스가 끝난다(유리 난간이 대신 선다). */
+export function buildFenceGeometry(track: Track, wallHeight = 0.95, height = 2.6, low?: SeasideProfile): BufferGeometry {
   const rings = track.count + 1;
   const pos: number[] = [];
   const nor: number[] = [];
@@ -267,7 +290,7 @@ export function buildFenceGeometry(track: Track, wallHeight = 0.95, height = 2.6
     for (let r = 0; r < rings; r++) {
       ring(track, r, g);
       const wall = (side > 0 ? track.wallLeft[g.i]! : track.wallRight[g.i]!) + 0.15;
-      const y = surfaceY(g, wall * side) + wallHeight;
+      const y = surfaceY(g, wall * side) + wallHeightAt(wallHeight, lowAt(low, side, g.i));
       const x = g.cx + g.lhx * wall * side;
       const z = g.cz + g.lhz * wall * side;
       pos.push(x, y, z, x, y + height, z);
@@ -275,6 +298,7 @@ export function buildFenceGeometry(track: Track, wallHeight = 0.95, height = 2.6
       uv.push(g.s / 4, 0, g.s / 4, 1);
     }
     for (let r = 0; r < rings - 1; r++) {
+      if (lowAt(low, side, r % track.count) >= 0.5 || lowAt(low, side, (r + 1) % track.count) >= 0.5) continue;
       const a = base + r * 2;
       index.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
     }
@@ -285,6 +309,158 @@ export function buildFenceGeometry(track: Track, wallHeight = 0.95, height = 2.6
   geo.setAttribute('normal', new Float32BufferAttribute(nor, 3));
   geo.setAttribute('uv', new Float32BufferAttribute(uv, 2));
   geo.setIndex(index);
+  geo.computeBoundingSphere();
+  return geo;
+}
+
+/** 유리 난간 치수(m): 유리 판 아래·위(낮은 방호벽 윗면 기준), 윗 레일·기둥 굵기, 기둥 간격, 바닥 받침 높이. */
+export const RAIL = { glassBottom: 0.06, glassTop: 1.0, rail: 0.05, post: 0.05, postSpacing: 2, shoe: 0.06 } as const;
+
+export interface RailGeometry {
+  /** 유리 판(양면, 투명 재질). u = 진행거리/2m, v = 0~1. */
+  glass: BufferGeometry;
+  /** 금속 틀: 바닥 받침 · 기둥 · 윗 레일. */
+  frame: BufferGeometry;
+}
+
+/**
+ * 해안 쪽 낮은 방호벽 위 유리 난간(low ≥ 0.5인 구간). 방호벽 두께 가운데에 유리 판, 2m마다 가는 기둥, 위에 손잡이 레일.
+ * 그런 구간이 없으면 undefined.
+ */
+export function buildRailGeometry(track: Track, low: SeasideProfile, wallHeight = 0.95, thickness = 0.35): RailGeometry | undefined {
+  const gPos: number[] = [];
+  const gNor: number[] = [];
+  const gUv: number[] = [];
+  const gIdx: number[] = [];
+  const fPos: number[] = [];
+  const fNor: number[] = [];
+  const fIdx: number[] = [];
+  /** 둘레 순서로 준 네 점으로 사각형 하나(삼각형 둘), 네 정점 모두 법선 n. */
+  const quad = (pos: number[], nor: number[], idx: number[], pts: readonly (readonly [number, number, number])[], n: readonly [number, number, number]): void => {
+    const v = pos.length / 3;
+    for (const p of pts) {
+      pos.push(p[0], p[1], p[2]);
+      nor.push(n[0], n[1], n[2]);
+    }
+    idx.push(v, v + 1, v + 2, v, v + 2, v + 3);
+  };
+  const a = {} as Ring;
+  const b = {} as Ring;
+  const n = track.count;
+  // 링 r의 난간 기준선: 방호벽 두께 가운데의 (x, 벽 윗면 y, z)와 그 쪽 바깥 방향.
+  const base = (g: Ring, side: number): [number, number, number] => {
+    const wall = side > 0 ? track.wallLeft[g.i]! : track.wallRight[g.i]!;
+    const lat = (wall + thickness / 2) * side;
+    const top = surfaceY(g, wall * side) + wallHeightAt(wallHeight, lowAt(low, side, g.i));
+    return [g.cx + g.lhx * lat, top, g.cz + g.lhz * lat];
+  };
+  for (const side of [1, -1]) {
+    for (let r = 0; r < n; r++) {
+      if (lowAt(low, side, r) < 0.5 || lowAt(low, side, (r + 1) % n) < 0.5) continue;
+      ring(track, r, a);
+      ring(track, r + 1, b);
+      const [ax, ay, az] = base(a, side);
+      const [bx, by, bz] = base(b, side);
+      // 도로 쪽 법선(유리·안쪽 면), 바깥 법선.
+      const inN = [-a.lhx * side, 0, -a.lhz * side] as const;
+      const outN = [a.lhx * side, 0, a.lhz * side] as const;
+      const ox = a.lhx * side;
+      const oz = a.lhz * side;
+      // 유리 판
+      quad(gPos, gNor, gIdx, [
+        [ax, ay + RAIL.glassBottom, az],
+        [bx, by + RAIL.glassBottom, bz],
+        [bx, by + RAIL.glassTop, bz],
+        [ax, ay + RAIL.glassTop, az],
+      ], inN);
+      gUv.push(a.s / 2, 0, b.s / 2, 0, b.s / 2, 1, a.s / 2, 1);
+      // 띠 모양 틀(바닥 받침, 윗 레일): 단면 사각형의 안·바깥·윗면(레일은 아랫면도).
+      const band = (y0: number, y1: number, w: number, under: boolean): void => {
+        const h = w / 2;
+        const p = (x: number, y: number, z: number, s: number): [number, number, number] => [x + ox * s, y, z + oz * s];
+        quad(fPos, fNor, fIdx, [p(ax, ay + y0, az, -h), p(bx, by + y0, bz, -h), p(bx, by + y1, bz, -h), p(ax, ay + y1, az, -h)], inN);
+        quad(fPos, fNor, fIdx, [p(ax, ay + y0, az, h), p(ax, ay + y1, az, h), p(bx, by + y1, bz, h), p(bx, by + y0, bz, h)], outN);
+        quad(fPos, fNor, fIdx, [p(ax, ay + y1, az, -h), p(bx, by + y1, bz, -h), p(bx, by + y1, bz, h), p(ax, ay + y1, az, h)], [0, 1, 0]);
+        if (under) quad(fPos, fNor, fIdx, [p(ax, ay + y0, az, -h), p(ax, ay + y0, az, h), p(bx, by + y0, bz, h), p(bx, by + y0, bz, -h)], [0, -1, 0]);
+      };
+      band(0, RAIL.shoe, RAIL.shoe, false);
+      band(RAIL.glassTop, RAIL.glassTop + RAIL.rail, RAIL.rail, true);
+      // 기둥: 2m마다(이 구간 안에서 2m 눈금을 지날 때).
+      if (Math.floor(b.s / RAIL.postSpacing) > Math.floor(a.s / RAIL.postSpacing)) {
+        const h = RAIL.post / 2;
+        const fx = (b.cx - a.cx) / track.spacing;
+        const fz = (b.cz - a.cz) / track.spacing;
+        const c = (dx: number, y: number, dz: number): [number, number, number] => [bx + fx * dx + ox * dz, y, bz + fz * dx + oz * dz];
+        const y0 = by + RAIL.shoe;
+        const y1 = by + RAIL.glassTop;
+        quad(fPos, fNor, fIdx, [c(-h, y0, -h), c(h, y0, -h), c(h, y1, -h), c(-h, y1, -h)], inN);
+        quad(fPos, fNor, fIdx, [c(h, y0, h), c(-h, y0, h), c(-h, y1, h), c(h, y1, h)], outN);
+        quad(fPos, fNor, fIdx, [c(h, y0, -h), c(h, y0, h), c(h, y1, h), c(h, y1, -h)], [fx, 0, fz]);
+        quad(fPos, fNor, fIdx, [c(-h, y0, h), c(-h, y0, -h), c(-h, y1, -h), c(-h, y1, h)], [-fx, 0, -fz]);
+      }
+    }
+  }
+  if (gPos.length === 0) return undefined;
+  const make = (pos: number[], nor: number[], idx: number[], uv?: number[]): BufferGeometry => {
+    const geo = new BufferGeometry();
+    geo.setAttribute('position', new Float32BufferAttribute(pos, 3));
+    geo.setAttribute('normal', new Float32BufferAttribute(nor, 3));
+    if (uv) geo.setAttribute('uv', new Float32BufferAttribute(uv, 2));
+    geo.setIndex(idx);
+    geo.computeBoundingSphere();
+    return geo;
+  };
+  return { glass: make(gPos, gNor, gIdx, gUv), frame: make(fPos, fNor, fIdx) };
+}
+
+/**
+ * 해안 도로 옹벽: 바다 쪽 구간(low > 0)에서 방호벽 바깥면이 받침 윗면부터 낮춘 산책로(seaside.promenadeY) 아래 0.4m까지
+ * 내려간다(노면과 산책로 높이 차를 막는 콘크리트 면, 바다 쪽을 본다). 벽 재질을 그대로 쓰고 광고판은 없다(aBoard 0).
+ * 그런 구간이 없으면 undefined.
+ */
+export function buildRetainingGeometry(track: Track, low: SeasideProfile, thickness = 0.35): BufferGeometry | undefined {
+  const pos: number[] = [];
+  const nor: number[] = [];
+  const uv: number[] = [];
+  const idx: number[] = [];
+  const a = {} as Ring;
+  const b = {} as Ring;
+  const n = track.count;
+  const corner = (g: Ring, side: number): { x: number; z: number; top: number; bottom: number } => {
+    const wall = side > 0 ? track.wallLeft[g.i]! : track.wallRight[g.i]!;
+    const lat = (wall + thickness) * side;
+    const road = surfaceY(g, wall * side);
+    const blend = lowAt(low, side, g.i);
+    return { x: g.cx + g.lhx * lat, z: g.cz + g.lhz * lat, top: road + wallHeightAt(0.95, blend), bottom: promenadeY(g.cy, blend) - 0.4 };
+  };
+  for (const side of [1, -1]) {
+    for (let r = 0; r < n; r++) {
+      if (lowAt(low, side, r) <= 0 || lowAt(low, side, (r + 1) % n) <= 0) continue;
+      ring(track, r, a);
+      ring(track, r + 1, b);
+      const p = corner(a, side);
+      const q = corner(b, side);
+      const v = pos.length / 3;
+      const nx = a.lhx * side;
+      const nz = a.lhz * side;
+      // 바깥(바다 쪽)을 보는 면: 위 → 아래 순서로 감는다.
+      pos.push(p.x, p.top, p.z, p.x, p.bottom, p.z, q.x, q.bottom, q.z, q.x, q.top, q.z);
+      for (let k = 0; k < 4; k++) nor.push(nx, 0, nz);
+      const ua = (a.s / BOARD) * side;
+      const ub = (b.s / BOARD) * side;
+      // v: 높이(m)를 벽 높이 단위로(받침 윗면 0 → 아래로 늘어난다). 광고판 범위 밖이라 맨 콘크리트.
+      uv.push(ua, 0, ua, (p.top - p.bottom) / 0.95, ub, (q.top - q.bottom) / 0.95, ub, 0);
+      if (side > 0) idx.push(v, v + 2, v + 1, v, v + 3, v + 2);
+      else idx.push(v, v + 1, v + 2, v, v + 2, v + 3);
+    }
+  }
+  if (pos.length === 0) return undefined;
+  const geo = new BufferGeometry();
+  geo.setAttribute('position', new Float32BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new Float32BufferAttribute(nor, 3));
+  geo.setAttribute('uv', new Float32BufferAttribute(uv, 2));
+  geo.setAttribute('aBoard', new Float32BufferAttribute(new Float32Array(pos.length / 3), 1));
+  geo.setIndex(idx);
   geo.computeBoundingSphere();
   return geo;
 }

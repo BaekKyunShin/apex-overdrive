@@ -372,6 +372,24 @@
     "license": "CC0"
   },
   {
+    "key": "prop-rock_07",
+    "title": "rock_07",
+    "authors": [
+      "Jenelle van Heerden"
+    ],
+    "source": "https://polyhaven.com/a/rock_07",
+    "license": "CC0"
+  },
+  {
+    "key": "prop-rock_09",
+    "title": "rock_09",
+    "authors": [
+      "Jenelle van Heerden"
+    ],
+    "source": "https://polyhaven.com/a/rock_09",
+    "license": "CC0"
+  },
+  {
     "key": "prop-street_lamp_01",
     "title": "street_lamp_01",
     "authors": [
@@ -499,6 +517,15 @@
       "Charlotte Baglioni"
     ],
     "source": "https://polyhaven.com/a/concrete_pavement",
+    "license": "CC0"
+  },
+  {
+    "key": "texture-concrete_pavement_02",
+    "title": "concrete_pavement_02",
+    "authors": [
+      "Charlotte Baglioni"
+    ],
+    "source": "https://polyhaven.com/a/concrete_pavement_02",
     "license": "CC0"
   },
   {

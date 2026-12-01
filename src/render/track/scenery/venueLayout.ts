@@ -253,6 +253,16 @@ export function deckLamps(d: DeckFrame, spacing: number): { x: number; side: 1 |
   return out;
 }
 
+/** 고가 상판 가로등 갓(발광면) 세계 위치(venue.ts가 그리는 것과 같은 자리): 수면 빛기둥 등에 쓴다. */
+export function deckLampHeads(o: Overpass): [number, number, number][] {
+  const d = deckFrame(o);
+  const y = o.deckY + DECK.parapetH + 7.7;
+  return deckLamps(d, 36).map((l) => {
+    const z = l.side * (d.width / 2 - 2.3);
+    return [d.ox + d.ux * l.x + d.vx * z, y, d.oz + d.uz * l.x + d.vz * z];
+  });
+}
+
 /** 출발 게이트 치수(m). */
 export const GANTRY = {
   /** 기둥 단면 한 변. */

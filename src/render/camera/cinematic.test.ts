@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import type { IntroAerial } from '../../data/tracks/types';
 import {
+  AERIAL,
   FINISH_CAM,
   INTRO,
   INTRO_DURATION,
+  introDuration,
   finishPose,
   introPose,
   introShot,
@@ -296,5 +299,51 @@ describe('결승 회전 카메라', () => {
       }
       prevAngle = angle;
     }
+  });
+});
+
+describe('트랙별 첫 컷: 항공 샷(해안 코스의 바다)', () => {
+  const AIR: IntroAerial = { from: [200, 9, -100], to: [160, 10, -104], lookFrom: [0, 1, -40], lookTo: [-30, 1, -30], fov: [44, 40] };
+  const air = (t: number): CamPose => introPose(t, LINE, CAR, chaseOf(CAR), newPose(), AIR);
+
+  it('항공 샷이 없으면 지금 시네마틱 그대로(도심 코스 불변)', () => {
+    expect(introDuration()).toBe(INTRO_DURATION);
+    for (const t of [0, 0.7, 2.3, 3, 4.4, INTRO_DURATION - 0.01]) {
+      expect(introPose(t, LINE, CAR, chaseOf(CAR), newPose(), undefined)).toEqual(pose(t));
+    }
+    expect(introShot(1)).toBe('drone');
+  });
+
+  it('항공 샷이 있으면 그만큼 길어지고, 맨 앞에 항공 샷 → 컷 → 드론·영웅·이어 붙이기는 그대로', () => {
+    expect(introDuration(AIR)).toBeCloseTo(INTRO_DURATION + AERIAL.duration, 6);
+    expect(introShot(0.5, AIR)).toBe('aerial');
+    expect(introShot(AERIAL.duration + 0.5, AIR)).toBe('drone');
+    for (const t of [0.2, 1.5, 3, INTRO_DURATION - 0.01]) {
+      const a = air(AERIAL.duration + t);
+      const b = pose(t);
+      for (const k of ['x', 'y', 'z'] as const) {
+        expect(a.position[k]).toBeCloseTo(b.position[k], 6);
+        expect(a.look[k]).toBeCloseTo(b.look[k], 6);
+      }
+      expect(a.fov).toBeCloseTo(b.fov, 6);
+    }
+  });
+
+  it('항공 샷: from → to로 천천히 움직이며 lookFrom → lookTo를 본다(처음·끝 자세가 정확하다)', () => {
+    const a = air(0);
+    expect([a.position.x, a.position.y, a.position.z]).toEqual(AIR.from);
+    expect([a.look.x, a.look.y, a.look.z]).toEqual(AIR.lookFrom);
+    expect(a.fov).toBe(AIR.fov[0]);
+    const b = air(AERIAL.duration - 1e-9);
+    expect(b.position.x).toBeCloseTo(AIR.to[0], 3);
+    expect(b.look.z).toBeCloseTo(AIR.lookTo[2], 3);
+    // 천천히: 60fps 한 프레임에 0.5m 이하.
+    let worst = 0;
+    for (let t = 0; t + 1 / 60 < AERIAL.duration; t += 1 / 60) {
+      const p = air(t).position;
+      const q = air(t + 1 / 60).position;
+      worst = Math.max(worst, Math.hypot(q.x - p.x, q.y - p.y, q.z - p.z));
+    }
+    expect(worst).toBeLessThan(0.5);
   });
 });

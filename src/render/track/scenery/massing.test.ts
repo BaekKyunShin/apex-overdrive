@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { CITY_CIRCUIT, CITY_OVERPASS } from '../../../data/tracks/city';
+import { CITY_CIRCUIT } from '../../../data/tracks/city';
 import { buildTrack } from '../../../sim/track/track';
 import { BUILDING_STYLE, planCity, type BuildingSpot } from './cityPlan';
 import { massBlocks, TOWER_MIN_H, type MassBlock } from './massing';
 
 const track = buildTrack(CITY_CIRCUIT.layout);
-const plan = planCity(track, CITY_CIRCUIT, CITY_OVERPASS, 7, 1);
+const plan = planCity(track, CITY_CIRCUIT, 7, 1);
 const near = massBlocks(plan.buildings);
 const far = massBlocks(plan.skyline);
 

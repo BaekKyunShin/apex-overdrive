@@ -77,6 +77,7 @@ export function createSetup(tracks: readonly TrackDef[]): ScreenRender {
         onChange: (id) => {
           track = tracks.find((t) => t.id === id) ?? track;
           save.update((d) => (d.last.trackId = id));
+          ctx.on.previewTrack(id);
           drawTrack();
           drawBest();
           drawDistance();
@@ -91,6 +92,9 @@ export function createSetup(tracks: readonly TrackDef[]): ScreenRender {
         svg('path', { d: trackMap(t, TILE_W, TILE_H, 6).d }, art);
       });
     }
+
+    // 배경을 이 화면이 보여 주는 트랙에 맞춘다(기록 화면에서 다른 트랙을 골라 들어왔을 때 등. 같은 트랙이면 게임이 무시한다).
+    if (track) ctx.on.previewTrack(track.id);
 
     const preview = (): void => ctx.on.previewConditions(last.timeOfDay, last.weather);
 

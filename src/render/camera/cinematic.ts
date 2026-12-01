@@ -1,4 +1,5 @@
 import { clamp, lerp, smoothstep } from '../../core/math';
+import type { IntroAerial } from '../../data/tracks/types';
 
 /**
  * 연출 카메라 경로(순수 계산). 렌더 쪽에서 position·look·fov·roll을 THREE 카메라에 적용한다.
@@ -42,9 +43,21 @@ export interface StartLine {
 export const INTRO = { drone: 2.4, hero: 1.3, swing: 1.8 } as const;
 export const INTRO_DURATION = INTRO.drone + INTRO.hero + INTRO.swing;
 
-export type IntroShot = 'drone' | 'hero' | 'swing';
+/** 트랙별 첫 항공 컷(TrackDef.introAerial) 길이(초): 컷 뒤에 드론 샷부터 그대로 이어진다. */
+export const AERIAL = { duration: 3.4 } as const;
 
-export function introShot(t: number): IntroShot {
+/** 시네마틱 전체 길이: 항공 컷이 있으면 그만큼 길다. */
+export function introDuration(aerial?: IntroAerial): number {
+  return INTRO_DURATION + (aerial ? AERIAL.duration : 0);
+}
+
+export type IntroShot = 'aerial' | 'drone' | 'hero' | 'swing';
+
+export function introShot(t: number, aerial?: IntroAerial): IntroShot {
+  if (aerial) {
+    if (t < AERIAL.duration) return 'aerial';
+    t -= AERIAL.duration;
+  }
   if (t < INTRO.drone) return 'drone';
   if (t < INTRO.drone + INTRO.hero) return 'hero';
   return 'swing';
@@ -156,11 +169,30 @@ function copyPose(out: CamPose, p: CamPose): CamPose {
 
 const heroEndLook: V3 = { x: 0, y: 0, z: 0 };
 
+function setV(out: V3, a: readonly [number, number, number], b: readonly [number, number, number], u: number): void {
+  out.x = lerp(a[0], b[0], u);
+  out.y = lerp(a[1], b[1], u);
+  out.z = lerp(a[2], b[2], u);
+}
+
 /**
  * 출발 전 시네마틱 t초의 카메라. chase = 지금 추적 카메라 자세(끝나는 순간 정확히 이 자세가 된다).
+ * aerial(트랙별 첫 항공 컷)이 있으면 맨 앞 AERIAL.duration초는 그 컷이고, 그 뒤는 같은 시네마틱이 그만큼 늦게 이어진다.
  * 결과는 out에 쓰고 돌려준다(매 프레임 할당 없음).
  */
-export function introPose(t: number, line: StartLine, car: CarPose, chase: CamPose, out: CamPose): CamPose {
+export function introPose(t: number, line: StartLine, car: CarPose, chase: CamPose, out: CamPose, aerial?: IntroAerial): CamPose {
+  if (aerial) {
+    if (t < AERIAL.duration) {
+      // 천천히 흘러가는 항공 컷: 처음엔 이미 움직이고 있다가(컷으로 들어옴) 끝에서 조금 늦춘다.
+      const u = 1 - (1 - t / AERIAL.duration) ** 1.6;
+      setV(out.position, aerial.from, aerial.to, u);
+      setV(out.look, aerial.lookFrom, aerial.lookTo, u);
+      out.fov = lerp(aerial.fov[0], aerial.fov[1], u);
+      out.roll = 0;
+      return out;
+    }
+    t -= AERIAL.duration;
+  }
   if (t >= INTRO_DURATION) return copyPose(out, chase);
   if (t < INTRO.drone) {
     const u = easeOutQuad(clamp(t / INTRO.drone, 0, 1));

@@ -1,0 +1,22 @@
+{
+  "rock_a": {
+    "file": "rock_a.glb",
+    "source": "rock_07",
+    "tris": 518,
+    "size": [
+      0.527,
+      0.449,
+      1
+    ]
+  },
+  "rock_b": {
+    "file": "rock_b.glb",
+    "source": "rock_09",
+    "tris": 518,
+    "size": [
+      0.512,
+      0.227,
+      1
+    ]
+  }
+}

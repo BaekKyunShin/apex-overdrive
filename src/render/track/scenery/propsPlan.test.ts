@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CITY_CIRCUIT, CITY_OVERPASS } from '../../../data/tracks/city';
+import { COAST_CIRCUIT } from '../../../data/tracks/coast';
 import { buildTrack } from '../../../sim/track/track';
 import { planCity } from './cityPlan';
 import { Footprints, TrackField } from './placement';
@@ -7,8 +8,8 @@ import { PROP_KINDS, footprintOf, planStreetProps, type PropKind, type PropSpot 
 
 const track = buildTrack(CITY_CIRCUIT.layout);
 const field = new TrackField(track);
-const city = planCity(track, CITY_CIRCUIT, CITY_OVERPASS, 7, 1);
-const props = planStreetProps(track, CITY_CIRCUIT, city, CITY_OVERPASS, 7, 1);
+const city = planCity(track, CITY_CIRCUIT, 7, 1);
+const props = planStreetProps(track, CITY_CIRCUIT, city, 7, 1);
 
 const label = (p: PropSpot) => `${p.kind}#${p.variant} at ${p.x.toFixed(1)},${p.z.toFixed(1)} (i ${p.index}, side ${p.side})`;
 const count = (list: readonly PropSpot[], kind: PropKind) => list.filter((p) => p.kind === kind).length;
@@ -158,15 +159,25 @@ describe('planStreetProps', () => {
     }
   });
 
+  it('고가도로가 없는 트랙에서도 예외 없이 배치하고, 고가 자리 아래에도 키 큰 소품이 설 수 있다', () => {
+    const def = { ...CITY_CIRCUIT, scenery: { zoning: 'city' as const } };
+    const bare = planStreetProps(track, def, planCity(track, def, 7, 1), 7, 1);
+    const o = CITY_OVERPASS;
+    const tallUnder = (p: PropSpot) => (p.kind === 'trafficLight' || p.kind === 'lamp' || p.kind === 'sign') && Math.abs(p.x - o.x0) < o.width / 2 + 2.5 && p.z > o.z0 && p.z < o.z1;
+    expect(bare.length).toBeGreaterThan(props.length * 0.9);
+    expect(bare.some(tallUnder)).toBe(true);
+    expect(props.some(tallUnder)).toBe(false);
+  });
+
   it('같은 시드면 같은 배치, 다른 시드면 다른 배치', () => {
-    const again = planStreetProps(track, CITY_CIRCUIT, city, CITY_OVERPASS, 7, 1);
+    const again = planStreetProps(track, CITY_CIRCUIT, city, 7, 1);
     expect(again).toEqual(props);
-    const other = planStreetProps(track, CITY_CIRCUIT, city, CITY_OVERPASS, 8, 1);
+    const other = planStreetProps(track, CITY_CIRCUIT, city, 8, 1);
     expect(other.map((p) => [p.kind, p.x.toFixed(2)])).not.toEqual(props.map((p) => [p.kind, p.x.toFixed(2)]));
   });
 
   it('장식 밀도가 낮으면 소품이 줄지만 길 따라 이어지는 가로등·신호등은 남는다', () => {
-    const low = planStreetProps(track, CITY_CIRCUIT, city, CITY_OVERPASS, 7, 0.55);
+    const low = planStreetProps(track, CITY_CIRCUIT, city, 7, 0.55);
     expect(low.length).toBeLessThan(props.length * 0.85);
     expect(count(low, 'lamp')).toBeGreaterThanOrEqual(60);
     expect(count(low, 'trafficLight')).toBeGreaterThanOrEqual(8);
@@ -181,5 +192,21 @@ describe('footprintOf', () => {
       expect(f.d).toBeGreaterThan(0.1);
     }
     expect(footprintOf('bench', 0).w).toBeGreaterThan(2);
+  });
+
+  it('해안 코스: 바다 쪽 낮은 방호벽 구간에는 키 큰 소품(신호등·가로등·표지판)을 세우지 않는다(바다를 가리지 않게)', () => {
+    const ct = buildTrack(COAST_CIRCUIT.layout);
+    const cp = planCity(ct, COAST_CIRCUIT, 7, 1);
+    const coastProps = planStreetProps(ct, COAST_CIRCUIT, cp, 7, 1);
+    let tallSea = 0;
+    let tallLand = 0;
+    for (const p of coastProps) {
+      if (p.kind !== 'trafficLight' && p.kind !== 'lamp' && p.kind !== 'sign') continue;
+      const blend = (p.side > 0 ? cp.seaside.left : cp.seaside.right)[p.index]!;
+      if (blend > 0) tallSea++;
+      else tallLand++;
+    }
+    expect(tallSea).toBe(0);
+    expect(tallLand).toBeGreaterThan(40);
   });
 });

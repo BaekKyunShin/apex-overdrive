@@ -4,8 +4,6 @@ import {
   CircleGeometry,
   Color,
   CylinderGeometry,
-  DoubleSide,
-  Float32BufferAttribute,
   Group,
   InstancedMesh,
   Matrix4,
@@ -17,14 +15,17 @@ import {
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Conditions } from '../../../data/conditions';
-import { CITY_OVERPASS } from '../../../data/tracks/city';
 import type { TrackDef } from '../../../data/tracks/types';
 import type { Track } from '../../../sim/track/track';
 import type { QualitySettings } from '../../core/quality';
-import { buildTerrainGeometry, buildWater, createPavementMaterial } from '../terrain';
+import { buildOcean } from '../../water/ocean';
+import { buildSeawall, planRocks } from '../../water/seawall';
+import { buildTerrainGeometry, createPavementMaterial } from '../terrain';
 import { buildCityBuildings } from './cityBuildings';
+import { buildFarShore, farShoreFrame } from './farShore';
 import { planCity, type CityPlan, type LampSpot } from './cityPlan';
 import { buildVenue } from './venue';
+import { deckLampHeads } from './venueLayout';
 import { planStreetProps } from './propsPlan';
 import { buildStreetProps } from './streetProps';
 import { buildStreetTrees } from './trees';
@@ -44,6 +45,8 @@ const q = new Quaternion();
 const v = new Vector3();
 const sc = new Vector3();
 const UP = new Vector3(0, 1, 0);
+/** 잔잔한 바다 수면 높이(m). */
+const SEA_LEVEL = -1.2;
 
 function placed(geo: BufferGeometry, x: number, y: number, z: number, yaw: number): BufferGeometry {
   q.setFromAxisAngle(UP, yaw);
@@ -64,7 +67,7 @@ function merge(parts: BufferGeometry[]): BufferGeometry {
 }
 
 export function buildCityScenery(track: Track, def: TrackDef, quality: QualitySettings, seed: number): Scenery {
-  const plan = planCity(track, def, CITY_OVERPASS, seed, quality.sceneryDensity);
+  const plan = planCity(track, def, seed, quality.sceneryDensity);
   const group = new Group();
   group.name = 'city';
   const materials: Material[] = [];
@@ -78,13 +81,16 @@ export function buildCityScenery(track: Track, def: TrackDef, quality: QualitySe
   };
 
   // 보도 소품: 신호등·보도 가로등·벤치·화분·소화전·볼라드·휴지통·표지판(배치 메시 2개 + 밤 불빛 웅덩이).
-  const streetProps = buildStreetProps(planStreetProps(track, def, plan, CITY_OVERPASS, seed, quality.sceneryDensity));
+  const streetProps = buildStreetProps(planStreetProps(track, def, plan, seed, quality.sceneryDensity));
   group.add(streetProps.group);
 
   // 지면: 도로 높이를 따르는 격자. 도로·런오프 아래는 0.45m 더 낮춰 겹침을 피한다.
   const { minX, maxX, minZ, maxZ } = plan.bounds;
   const near = plan.near;
   const heightAt = (x: number, z: number): number => {
+    // 바다 쪽 꼭짓점은 아주 깊게: 격자(12m)가 해안선을 비스듬히 가로질러 안벽 앞 물 위로 비탈(보도 무늬)이 튀어나오지 않게
+    // (육지 꼭짓점에서 내려가는 비탈이 수면을 만나는 곳이 안벽에서 25cm 안으로 들어온다). 물속이라 보이지 않는다.
+    if (plan.isSea(x, z)) return -200;
     const h = plan.groundAt(x, z);
     const cx = Math.floor((x - near.x0) / near.cell);
     const cz = Math.floor((z - near.z0) / near.cell);
@@ -99,35 +105,53 @@ export function buildCityScenery(track: Track, def: TrackDef, quality: QualitySe
   materials.push(pavement);
   add(new Mesh(buildTerrainGeometry(minX - 1100, minZ - 1100, maxX + 1100, maxZ + 1100, 12, heightAt), pavement), false, true);
 
-  // 바다 + 안벽
-  let seaMaxZ = -Infinity;
-  for (const [, z] of plan.seaEdge) seaMaxZ = Math.max(seaMaxZ, z);
-  const water = buildWater(minX - 4000, minZ - 6000, maxX + 4000, seaMaxZ + 40, -1.2);
-  materials.push(water.material as Material);
-  add(water, false, true);
-  {
-    const pos: number[] = [];
-    const idx: number[] = [];
-    plan.seaEdge.forEach(([x, z], k) => {
-      const top = Math.max(0.2, plan.groundAt(x, z + 6) + 0.05);
-      pos.push(x, top, z, x, -4, z);
-      if (k > 0) {
-        const a = (k - 1) * 2;
-        idx.push(a, a + 1, a + 2, a + 2, a + 1, a + 3);
-      }
-    });
-    const g = new BufferGeometry();
-    g.setAttribute('position', new Float32BufferAttribute(pos, 3));
-    g.setIndex(idx);
-    g.computeVertexNormals();
-    const quay = new Mesh(g, new MeshStandardMaterial({ color: 0x7c7f84, roughness: 0.92, side: DoubleSide }));
-    materials.push(quay.material as Material);
-    add(quay, false, true);
+  // 바다(카메라를 따라다니는 일렁이는 수면) + 실사 안벽·방파석(관중석·피트 앞은 비운다)
+  const avoid: [number, number, number][] = [];
+  for (const st of plan.grandstands) {
+    for (let i = st.index0; i <= st.index1; i += 8) {
+      const k = ((i % track.count) + track.count) % track.count;
+      const off = st.side * (track.halfWidth[k]! + 12);
+      avoid.push([track.px[k]! + track.lx[k]! * off, track.pz[k]! + track.lz[k]! * off, 70]);
+    }
   }
+  if (plan.pit) avoid.push([plan.pit.x, plan.pit.z, 80]);
+  const rocks = planRocks(plan.seaEdge, SEA_LEVEL, {
+    seed,
+    coverage: quality.level === 'low' ? 0.15 : 0.3,
+    excluded: (x, z) => avoid.some(([ax, az, r]) => (x - ax) ** 2 + (z - az) ** 2 < r * r),
+  });
+  // 밤 수면 빛기둥: 해안 도로 가로등 + 바다 위 고가 가로등(있으면).
+  const overpass = def.scenery?.overpass;
+  const seaLamps: [number, number, number][] = [
+    ...plan.lamps.map((l): [number, number, number] => [l.headX, l.headY - 0.3, l.headZ]),
+    ...(overpass ? deckLampHeads(overpass) : []),
+  ];
+  const far = farShoreFrame(plan);
+  const ocean = buildOcean({
+    seaEdge: plan.seaEdge,
+    level: SEA_LEVEL,
+    quality: quality.level,
+    rocks,
+    lamps: seaLamps,
+    farLights: { cx: far.cx, cz: far.cz, r: far.rIn, a0: far.a0, a1: far.a1 },
+  });
+  group.add(ocean.mesh);
+  const seawall = buildSeawall({
+    seaEdge: plan.seaEdge,
+    level: SEA_LEVEL,
+    topAt: (x, z) => Math.max(0.2, plan.groundAt(x, z + 6) + 0.05),
+    apronMaterial: pavement,
+    rocks,
+  });
+  group.add(seawall.group);
 
   // 건물(가까운 것 + 먼 스카이라인) + 옥상 설비·상가 차양
   const buildings = buildCityBuildings(plan, track);
   for (const b of buildings.meshes) add(b.mesh, b.cast, b.receive);
+  group.add(buildings.aviation);
+  // 만 건너편 낮은 땅(건너편 빌딩이 물에서 바로 솟지 않게).
+  const farShore = buildFarShore(plan, SEA_LEVEL, seed);
+  group.add(farShore.mesh);
 
   // 가로등: 기둥+팔(금속) / 머리(발광)
   const metal = new MeshStandardMaterial({ color: 0x4a4f57, roughness: 0.45, metalness: 0.7 });
@@ -162,7 +186,7 @@ export function buildCityScenery(track: Track, def: TrackDef, quality: QualitySe
   }
 
   // 고가도로·관중석·출발 게이트·피트 건물: 실사 재질 구조물(venue.ts). 재질 하나로 그리기 3회 + 관중 인스턴싱 1회.
-  const venue = buildVenue(track, def, plan, CITY_OVERPASS, seed);
+  const venue = buildVenue(track, def, plan, seed);
   for (const m of venue.meshes) add(m, m.castShadow, m.receiveShadow);
   materials.push(...venue.materials);
 
@@ -180,9 +204,10 @@ export function buildCityScenery(track: Track, def: TrackDef, quality: QualitySe
       const w = 18 + ((k * 29) % 5) * 7;
       boxes.push(placed(new BoxGeometry(w, h, w).translate(0, h / 2, 0), Math.sin(a) * r, -1, Math.cos(a) * r, a));
     }
-    bakeProps.add(new Mesh(merge(boxes), bakeWin));
-    const ground = new Mesh(new CircleGeometry(800, 32).rotateX(-Math.PI / 2), bakeGround);
-    bakeProps.add(ground);
+    const ring = merge(boxes);
+    const disc = new CircleGeometry(800, 32).rotateX(-Math.PI / 2);
+    geometries.push(ring, disc);
+    bakeProps.add(new Mesh(ring, bakeWin), new Mesh(disc, bakeGround));
   }
 
   return {
@@ -192,12 +217,17 @@ export function buildCityScenery(track: Track, def: TrackDef, quality: QualitySe
     plan,
     applyConditions(c: Conditions) {
       streetProps.applyConditions(c);
+      ocean.applyConditions(c);
+      seawall.applyConditions(c);
       lampHead.emissiveIntensity = c.streetLights * 9;
       bakeWin.emissiveIntensity = c.windowLights * 0.16;
       bakeWin.color.set(c.time === 'night' ? 0x15181d : 0x4a5160);
     },
     dispose() {
       streetProps.dispose();
+      ocean.dispose();
+      seawall.dispose();
+      farShore.dispose();
       for (const g of geometries) g.dispose();
       for (const m of materials) m.dispose();
       venue.dispose();

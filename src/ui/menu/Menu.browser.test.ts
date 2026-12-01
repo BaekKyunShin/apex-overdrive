@@ -44,6 +44,7 @@ function make(opts: { canPause?: () => boolean } = {}): { menu: Menu; save: Save
     pause: () => calls.pause++,
     stage: (s) => calls.stage.push(s),
     previewConditions: (t, w) => calls.conditions.push([t, w]),
+    previewTrack: () => {},
   };
   const save = new SaveStore(null);
   // 기본 차(처음 온 사람의 차)와 무관하게 911에서 시작한다: 띠 순서·이웃 차·등급을 이 차 기준으로 적었다.
@@ -218,7 +219,7 @@ describe('메인 — 방향키 포커스', () => {
     const { menu } = make();
     menu.show('main');
     const text = root().querySelector('.mn-next')!.textContent!;
-    for (const part of ['네오 시티 서킷', '노을', '맑음', '7대', '911 GT3 RS', '아직 없음']) expect(text).toContain(part);
+    for (const part of ['크레센트 베이 서킷', '노을', '맑음', '7대', '911 GT3 RS', '아직 없음']) expect(text).toContain(part);
   });
 });
 
@@ -481,12 +482,13 @@ describe('Tab — 흰 판과 실제 포커스가 갈라지지 않는다', () => 
     menu.show('setup');
     const before = JSON.stringify(save.data.last);
     const seen: string[] = [];
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 7; i++) {
       await tab();
-      seen.push(focusedText());
+      // 트랙 칸은 작은 지도라 글자 대신 이름표(aria-label)로 읽는다.
+      seen.push(focused()?.getAttribute('aria-label') ?? focusedText());
       together();
     }
-    expect(seen).toEqual(['차 바꾸기', '노을', '맑음', '3랩', '7대', '출발']);
+    expect(seen).toEqual(['차 바꾸기', '크레센트 베이 서킷', '노을', '맑음', '3랩', '7대', '출발']);
     expect(JSON.stringify(save.data.last)).toBe(before);
     await shiftTab();
     expect(focusedText()).toBe('7대');
@@ -753,7 +755,8 @@ describe('기록 · 설정', () => {
     const { menu, save } = make();
     menu.show('records');
     expect(root().querySelector('.mn-record__v')?.textContent).toBe('--:--.---');
-    save.recordLap('city', 83184, { carId: 'porsche-911-gt3-rs', timeOfDay: 'day', weather: 'clear' });
+    // 기록 화면 첫 칸 = 기본(1번) 트랙인 해안 코스.
+    save.recordLap('coast', 83184, { carId: 'porsche-911-gt3-rs', timeOfDay: 'day', weather: 'clear' });
     menu.show('records');
     expect(root().querySelector('.mn-record__v')?.textContent).toBe('1:23.184');
   });

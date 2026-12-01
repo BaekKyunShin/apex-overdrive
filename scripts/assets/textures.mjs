@@ -1,5 +1,5 @@
 // 노면·벽 실사 텍스처(Poly Haven, CC0) → public/assets/textures/<key>_{color,normal,orm}.jpg
-// 실행: node scripts/assets/textures.mjs
+// 실행: node scripts/assets/textures.mjs [키...]   (키를 주면 그것만 다시 만든다, 예: node scripts/assets/textures.mjs paving)
 import { join } from 'node:path';
 import sharp from 'sharp';
 import { CACHE, OUT, addCredit, download, ensureDir, polyHavenAuthors } from './lib.mjs';
@@ -9,10 +9,13 @@ const TEXTURES = [
   { key: 'asphalt', id: 'asphalt_02', size: 2048 },
   { key: 'concrete', id: 'concrete_wall_008', size: 1024 },
   { key: 'curb', id: 'concrete_pavement', size: 1024 },
+  // 도시 보도·해안 산책로 포장(45cm 안팎 화강암풍 판석, 한 장 1.8m).
+  { key: 'paving', id: 'concrete_pavement_02', size: 1024 },
 ];
+const only = process.argv.slice(2);
 
 const dir = ensureDir(join(OUT, 'textures'));
-for (const t of TEXTURES) {
+for (const t of TEXTURES.filter((t) => only.length === 0 || only.includes(t.key))) {
   const files = await (await fetch(`https://api.polyhaven.com/files/${t.id}`)).json();
   const get = async (map) => {
     const info = files[map]?.['2k']?.jpg;
