@@ -19,6 +19,9 @@ export default defineConfig({
         test: {
           name: 'browser',
           include: ['src/**/*.browser.test.ts'],
+          // 파일을 동시에 돌리면 GPU(WebGL) 시험들이 한 GPU를 나눠 써서 매번 다른 시험이 15초 시간 초과가 난다
+          // (main에서도 3개, 바다·해안 시험이 늘자 7개). 순서대로 돌리면 전부 통과하고 시간 차이도 크지 않다.
+          fileParallelism: false,
           browser: {
             enabled: true,
             provider: playwright(),
