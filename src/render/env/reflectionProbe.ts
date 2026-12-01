@@ -310,12 +310,16 @@ export class ReflectionProbe {
     o.layers.enable(PROBE_LAYER);
   }
 
-  /** root 아래에서 크거나 빛나는 메시만 골라 프로브에 비친다. 고른 수를 돌려준다. */
+  /**
+   * root 아래에서 크거나 빛나는 메시만 골라 프로브에 비친다. 고른 수를 돌려준다.
+   * `userData.probeWorthy`(참·거짓)가 있으면 그대로 따른다 — 구역으로 나눈 장식(scenery/tiles.ts)은 원본 기준 선택을 물려받는다.
+   */
   addScenery(root: Object3D): number {
     let n = 0;
     root.traverse((o) => {
       const t = meshTraits(o);
-      if (t && probeWorthy(t)) {
+      const forced = o.userData['probeWorthy'];
+      if (t && (typeof forced === 'boolean' ? forced : probeWorthy(t))) {
         o.layers.enable(PROBE_LAYER);
         n++;
       }

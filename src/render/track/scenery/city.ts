@@ -28,6 +28,13 @@ import { buildVenue } from './venue';
 import { deckLampHeads } from './venueLayout';
 import { planStreetProps } from './propsPlan';
 import { buildStreetProps } from './streetProps';
+import { splitScenery, type SceneryTiling } from './tiles';
+
+/**
+ * 구역 나누기(tiles.ts): 도시 전체를 덮는 장식 중 삼각형이 많은 것(지면·옥상 설비 등)만 자기 범위를 3×3 칸 이하로 나눠
+ * 화면·그림자맵·반사 프로브 밖 칸은 통째로 건너뛴다. 작은 것까지 잘게 나누면 그리기 횟수(CPU)가 덜 그리는 정점보다 비싸다.
+ */
+export const SCENERY_TILING: SceneryTiling = { minTriangles: 50_000, divisions: 3, minSize: 500 };
 import { buildStreetTrees } from './trees';
 
 export interface Scenery {
@@ -79,6 +86,10 @@ export function buildCityScenery(track: Track, def: TrackDef, quality: QualitySe
     geometries.push(m.geometry);
     return m;
   };
+  /** 삼각형이 많으면 구역으로 나눠 넣는다(SCENERY_TILING). 화면은 같다. */
+  const addTiled = (m: Mesh | InstancedMesh, cast: boolean, receive: boolean): void => {
+    for (const part of splitScenery(m, SCENERY_TILING)) add(part, cast, receive);
+  };
 
   // 보도 소품: 신호등·보도 가로등·벤치·화분·소화전·볼라드·휴지통·표지판(배치 메시 2개 + 밤 불빛 웅덩이).
   const streetProps = buildStreetProps(planStreetProps(track, def, plan, seed, quality.sceneryDensity));
@@ -103,7 +114,7 @@ export function buildCityScenery(track: Track, def: TrackDef, quality: QualitySe
   };
   const pavement = createPavementMaterial();
   materials.push(pavement);
-  add(new Mesh(buildTerrainGeometry(minX - 1100, minZ - 1100, maxX + 1100, maxZ + 1100, 12, heightAt), pavement), false, true);
+  addTiled(new Mesh(buildTerrainGeometry(minX - 1100, minZ - 1100, maxX + 1100, maxZ + 1100, 12, heightAt), pavement), false, true);
 
   // 바다(카메라를 따라다니는 일렁이는 수면) + 실사 안벽·방파석(관중석·피트 앞은 비운다)
   const avoid: [number, number, number][] = [];
@@ -147,7 +158,7 @@ export function buildCityScenery(track: Track, def: TrackDef, quality: QualitySe
 
   // 건물(가까운 것 + 먼 스카이라인) + 옥상 설비·상가 차양
   const buildings = buildCityBuildings(plan, track);
-  for (const b of buildings.meshes) add(b.mesh, b.cast, b.receive);
+  for (const b of buildings.meshes) addTiled(b.mesh, b.cast, b.receive);
   group.add(buildings.aviation);
   // 만 건너편 낮은 땅(건너편 빌딩이 물에서 바로 솟지 않게).
   const farShore = buildFarShore(plan, SEA_LEVEL, seed);
@@ -174,20 +185,20 @@ export function buildCityScenery(track: Track, def: TrackDef, quality: QualitySe
     });
     poles.computeBoundingSphere();
     heads.computeBoundingSphere();
-    add(poles, true, false);
-    add(heads, false, false);
+    addTiled(poles, true, false);
+    addTiled(heads, false, false);
   }
 
   // 가로수: 실사 나무(Poly Haven)를 시점별로 구운 사진 판(임포스터). 인스턴싱 한 번 + 그림자 한 번.
   if (plan.trees.length) {
     const trees = buildStreetTrees(plan.trees);
     materials.push(...trees.materials);
-    add(trees.mesh, true, true);
+    addTiled(trees.mesh, true, true);
   }
 
   // 고가도로·관중석·출발 게이트·피트 건물: 실사 재질 구조물(venue.ts). 재질 하나로 그리기 3회 + 관중 인스턴싱 1회.
   const venue = buildVenue(track, def, plan, seed);
-  for (const m of venue.meshes) add(m, m.castShadow, m.receiveShadow);
+  for (const m of venue.meshes) addTiled(m, m.castShadow, m.receiveShadow);
   materials.push(...venue.materials);
 
   // 반사맵용 주변 실루엣(원점 둘레의 건물 고리 + 바닥)
