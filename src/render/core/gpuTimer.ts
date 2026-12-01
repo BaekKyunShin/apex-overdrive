@@ -3,6 +3,7 @@
  * TIME_ELAPSED 쿼리는 겹칠 수 없으므로 구간은 이어 붙인다(segment가 앞 구간을 닫고 새 구간을 연다).
  * 결과는 몇 프레임 뒤에 나오므로 poll로 끝난 프레임만 받는다. 그사이 GPU가 끊겼으면(disjoint) 기다리던 프레임은 버린다.
  * 확장이 없으면(사파리) create가 null.
+ * WebGL 컨텍스트당 하나만 쓴다: TIME_ELAPSED 쿼리는 겹칠 수 없어 같은 컨텍스트에 타이머가 둘이면 서로 깨뜨린다.
  * 쓰는 곳: 저사양 품질 안내 측정(Game.perfTick), 개발용 패스별 시간(RenderPipeline.attachProfiler).
  */
 
@@ -102,9 +103,8 @@ export class GpuTimer {
     }
     while (this.flight.length > 0) {
       const f = this.flight[0]!;
-      // 쿼리는 낸 순서대로 끝난다: 마지막 구간이 나왔으면 그 프레임 전체가 나왔다.
-      const last = f.parts[f.parts.length - 1]!;
-      if (!this.gl.getQueryParameter(last.query, this.gl.QUERY_RESULT_AVAILABLE)) break;
+      // 구간 결과가 모두 나온 프레임만(드라이버가 낸 순서대로 끝낸다고 기대하지 않는다).
+      if (!f.parts.every((p) => this.gl.getQueryParameter(p.query, this.gl.QUERY_RESULT_AVAILABLE))) break;
       this.flight.shift();
       const parts = new Map<string, number>();
       let total = 0;
@@ -121,6 +121,7 @@ export class GpuTimer {
 
   dispose(): void {
     this.close();
+    if (this.current) this.recycle(this.current);
     this.current = null;
     for (const f of this.flight.splice(0)) this.recycle(f);
     for (const q of this.pool.splice(0)) this.gl.deleteQuery(q);

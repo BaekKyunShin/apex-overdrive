@@ -4,13 +4,14 @@ import { GpuTimer, MAX_IN_FLIGHT, type TimerGl } from './gpuTimer';
 const TIME_ELAPSED = 0x88bf;
 const DISJOINT = 0x8fbb;
 
-/** 가짜 GL: 쿼리는 겹치면 던지고, resolve로 먼저 시작한 쿼리부터 결과(ms)를 채운다. */
+/** 가짜 GL: 쿼리는 겹치면 던지고, resolve로 먼저 시작한 쿼리부터 결과(ms)를 채운다(resolveOnly는 i번째 쿼리만). */
 function fakeGl(ext = true) {
   const begun: object[] = [];
   const result = new Map<object, number>();
   let active: object | null = null;
   let disjoint = false;
   let created = 0;
+  let deleted = 0;
   const gl: TimerGl = {
     QUERY_RESULT: 0x8866,
     QUERY_RESULT_AVAILABLE: 0x8867,
@@ -19,7 +20,9 @@ function fakeGl(ext = true) {
       created++;
       return {} as WebGLQuery;
     },
-    deleteQuery: () => {},
+    deleteQuery: () => {
+      deleted++;
+    },
     beginQuery: (_t, q) => {
       if (active) throw new Error('겹친 쿼리');
       active = q;
@@ -40,8 +43,12 @@ function fakeGl(ext = true) {
   return {
     gl,
     created: () => created,
+    deleted: () => deleted,
     resolve(ms: number[]) {
       for (const q of begun) if (!result.has(q) && ms.length > 0) result.set(q, ms.shift()!);
+    },
+    resolveOnly(i: number, ms: number) {
+      result.set(begun[i]!, ms);
     },
     disjoint: () => (disjoint = true),
   };
@@ -93,6 +100,19 @@ describe('GpuTimer', () => {
     expect(t.poll().map((x) => x.total)).toEqual([4]);
   });
 
+  it('구간 하나라도 결과가 안 나왔으면 그 프레임은 기다린다(마지막 구간만 보지 않는다)', () => {
+    const f = fakeGl();
+    const t = GpuTimer.create(f.gl)!;
+    t.beginFrame();
+    t.segment('shadow');
+    t.segment('scene');
+    t.endFrame();
+    f.resolveOnly(1, 5);
+    expect(t.poll()).toEqual([]);
+    f.resolve([2]);
+    expect(t.poll()[0]!.total).toBeCloseTo(7);
+  });
+
   it('GPU가 끊기면(disjoint) 기다리던 프레임을 모두 버리고 쿼리는 다시 쓴다', () => {
     const f = fakeGl();
     const t = GpuTimer.create(f.gl)!;
@@ -117,5 +137,15 @@ describe('GpuTimer', () => {
     expect(t.beginFrame()).toBe(false);
     t.segment('frame'); // 재지 않는 프레임의 구간은 무시된다
     t.endFrame();
+  });
+
+  it('프레임 도중에 버려도 그 프레임의 쿼리까지 지운다', () => {
+    const f = fakeGl();
+    const t = GpuTimer.create(f.gl)!;
+    t.beginFrame();
+    t.segment('shadow');
+    t.segment('scene');
+    t.dispose();
+    expect(f.deleted()).toBe(2);
   });
 });
