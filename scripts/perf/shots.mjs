@@ -17,11 +17,18 @@ const arg = (name, fallback) => {
   return i >= 0 ? argv[i + 1] : fallback;
 };
 
+/**
+ * 장면. 출발 신호까지 기다리는 시간은 Math.random(장면을 지을 때 뽑는다)이라, 장면에 물체 수가 바뀌는 최적화(three가 객체마다
+ * UUID로 난수를 쓴다)는 출발 뒤 화면이 시각째 어긋난다 — 그런 비교는 출발 전 시네마틱(…cine: 항공 컷·차 둘레 컷)을 여러 프레임 찍는다.
+ */
 const SCENES = {
-  coast: 'track=coast&tod=sunset&weather=clear',
-  city: 'track=city&tod=night&weather=rain',
-  coastday: 'track=coast&tod=day&weather=clear',
-  cityday: 'track=city&tod=day&weather=clear',
+  coast: 'track=coast&tod=sunset&weather=clear&cine=0',
+  city: 'track=city&tod=night&weather=rain&cine=0',
+  coastday: 'track=coast&tod=day&weather=clear&cine=0',
+  cityday: 'track=city&tod=day&weather=clear&cine=0',
+  coastcine: 'track=coast&tod=sunset&weather=clear&cine=1',
+  citycine: 'track=city&tod=night&weather=rain&cine=1',
+  coastdaycine: 'track=coast&tod=day&weather=clear&cine=1',
 };
 
 /** 페이지 안에서 시간을 쥐는 스크립트(페이지 스크립트보다 먼저 돈다). */
@@ -116,7 +123,7 @@ async function capture() {
       };
       page.on('requestfinished', settle);
       page.on('requestfailed', settle);
-      await page.goto(`${url}/?${SCENES[scene]}&quality=${quality}&drs=0&autopilot=1&cine=0&ai=7&laps=3&seed=7&perfcheck=0${extra ? `&${extra}` : ''}`);
+      await page.goto(`${url}/?${SCENES[scene]}&quality=${quality}&drs=0&autopilot=1&ai=7&laps=3&seed=7&perfcheck=0${extra ? `&${extra}` : ''}`);
       await page.waitForFunction(() => document.documentElement.dataset.ready === '1', undefined, { timeout: 60_000 });
       // 에셋(차 원본·하늘·텍스처)을 다 받고 셰이더 준비(실제 시간 타이머)가 끝날 때까지 프레임 없이 기다린다.
       const t0 = Date.now();
