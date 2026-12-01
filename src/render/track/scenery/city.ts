@@ -22,6 +22,7 @@ import { buildOcean } from '../../water/ocean';
 import { buildSeawall, planRocks } from '../../water/seawall';
 import { buildTerrainGeometry, createPavementMaterial } from '../terrain';
 import { buildCityBuildings } from './cityBuildings';
+import { buildFarShore, farShoreFrame } from './farShore';
 import { planCity, type CityPlan, type LampSpot } from './cityPlan';
 import { buildVenue } from './venue';
 import { deckLampHeads } from './venueLayout';
@@ -125,7 +126,15 @@ export function buildCityScenery(track: Track, def: TrackDef, quality: QualitySe
     ...plan.lamps.map((l): [number, number, number] => [l.headX, l.headY - 0.3, l.headZ]),
     ...(overpass ? deckLampHeads(overpass) : []),
   ];
-  const ocean = buildOcean({ seaEdge: plan.seaEdge, level: SEA_LEVEL, quality: quality.level, rocks, lamps: seaLamps });
+  const far = farShoreFrame(plan);
+  const ocean = buildOcean({
+    seaEdge: plan.seaEdge,
+    level: SEA_LEVEL,
+    quality: quality.level,
+    rocks,
+    lamps: seaLamps,
+    farLights: { cx: far.cx, cz: far.cz, r: far.rIn, a0: far.a0, a1: far.a1 },
+  });
   group.add(ocean.mesh);
   const seawall = buildSeawall({
     seaEdge: plan.seaEdge,
@@ -140,6 +149,9 @@ export function buildCityScenery(track: Track, def: TrackDef, quality: QualitySe
   const buildings = buildCityBuildings(plan, track);
   for (const b of buildings.meshes) add(b.mesh, b.cast, b.receive);
   group.add(buildings.aviation);
+  // 만 건너편 낮은 땅(건너편 빌딩이 물에서 바로 솟지 않게).
+  const farShore = buildFarShore(plan, SEA_LEVEL, seed);
+  group.add(farShore.mesh);
 
   // 가로등: 기둥+팔(금속) / 머리(발광)
   const metal = new MeshStandardMaterial({ color: 0x4a4f57, roughness: 0.45, metalness: 0.7 });
@@ -215,6 +227,7 @@ export function buildCityScenery(track: Track, def: TrackDef, quality: QualitySe
       streetProps.dispose();
       ocean.dispose();
       seawall.dispose();
+      farShore.dispose();
       for (const g of geometries) g.dispose();
       for (const m of materials) m.dispose();
       venue.dispose();
