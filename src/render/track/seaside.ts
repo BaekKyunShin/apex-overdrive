@@ -10,7 +10,7 @@ export const SEASIDE = { probe: 40, close: 20, ramp: 25 } as const;
  * 바다 쪽 방호벽 높이(m): 광고판 없는 연석 수준 콘크리트 받침. 그 위는 약 1m 유리 판이라 투명하고, 수평선 아래 보이는 범위는
  * 이 윗선이 정한다(추적 카메라 눈 1.7m, 벽까지 약 10.8m면 8°가 넘는다).
  */
-export const SEASIDE_KERB = 0.13;
+export const SEASIDE_KERB = 0.12;
 
 /**
  * 바다 쪽 산책로 높이(m): 노면(해안 스위퍼 2.8m)보다 낮춘 물가 보도. 안벽 갓돌도 이 높이를 따라 내려와(수면 위 약 2.2m)

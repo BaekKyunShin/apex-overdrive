@@ -18,6 +18,11 @@ export interface CitySceneryDef {
   overpass?: Overpass;
   /** 해안 도로: 바다 쪽 방호벽을 낮추고(광고판 없음) 그 위에 유리 난간, 산책로 나무는 성기게(바다가 보이게). */
   seaside?: boolean;
+  /**
+   * 해안선 규칙. 없으면(도심) 각 x열에서 가장 남쪽 트랙 점의 "가장 먼 벽 + 16m" 더 남쪽부터 바다.
+   * 있으면 트랙 점마다 실제로 남쪽에 놓인 벽(진행 방향 고려)에서 margin(m) 더 남쪽부터: 해안 도로 바로 옆까지 바다가 온다.
+   */
+  shore?: { margin: number };
 }
 
 /**

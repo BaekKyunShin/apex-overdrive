@@ -129,8 +129,8 @@ const DOWNTOWN_DEPTH = 450;
 /** 방호벽 두께(m, roadMesh.buildWallGeometry와 같다): 해안 도로 바다 쪽은 이 바깥부터 낮춘 산책로. */
 const SEASIDE_BARRIER_T = 0.35;
 
-/** 해안 도로 바다 쪽 산책로 나무: 15m 칸 every개마다 하나, 방호벽에서 behind(m) 뒤. */
-const SEA_TREE = { every: 5, behind: 9.5 } as const;
+/** 해안 도로 바다 쪽 산책로 나무: 15m 칸 every개마다 하나, 방호벽에서 behind(m) 뒤(좁은 산책로 가운데쯤), 수관 반지름 crown(m)이 물 위로 나가지 않게. */
+const SEA_TREE = { every: 5, behind: 5.5, crown: 2.5 } as const;
 
 export const LAMP_SPACING = 36;
 export const LAMP_OFFSET = 14;
@@ -162,9 +162,13 @@ export function planCity(track: Track, def: TrackDef, seed: number, density: num
   const seaX0 = minX - 900;
   const seaCols = Math.ceil((maxX - minX + 1800) / seaStep) + 1;
   const seaZ = new Float64Array(seaCols).fill(Infinity);
+  const shore = def.scenery?.shore;
   for (let i = 0; i < n; i++) {
     const c = Math.round((track.px[i]! - seaX0) / seaStep);
-    const edge = track.pz[i]! - Math.max(track.wallLeft[i]!, track.wallRight[i]!) - 16;
+    // 해안선 규칙(트랙별): 기본은 방향과 상관없이 가장 먼 벽 + 16m, shore가 있으면 남쪽에 놓인 벽 + margin.
+    const edge = shore
+      ? Math.min(track.pz[i]! + track.lz[i]! * track.wallLeft[i]!, track.pz[i]! - track.lz[i]! * track.wallRight[i]!) - shore.margin
+      : track.pz[i]! - Math.max(track.wallLeft[i]!, track.wallRight[i]!) - 16;
     for (let k = c - 2; k <= c + 2; k++) if (k >= 0 && k < seaCols) seaZ[k] = Math.min(seaZ[k]!, edge);
   }
   let first = -1;
@@ -189,7 +193,10 @@ export function planCity(track: Track, def: TrackDef, seed: number, density: num
   const seasideOn = def.scenery?.seaside === true;
   const seaside: SeasideProfile = seasideOn ? seasideProfile(track, isSea) : { left: new Float32Array(n), right: new Float32Array(n) };
   const seaEdge: [number, number][] = [];
-  for (let x = seaX0; x <= seaX0 + (seaCols - 1) * seaStep; x += 10) seaEdge.push([x, seaLimit(x)]);
+  // 해안선 점(수면·안벽·방파석이 따른다). 해안선 규칙이 있는 트랙은 열 간격(5m) 그대로 찍어 땅(isSea)과 정확히 맞춘다
+  // (해안 도로 바로 옆까지 당긴 해안선은 꺾이는 곳이 많아 10m 간격이면 수면과 땅이 몇 m씩 어긋난다). 도심은 10m 그대로.
+  const edgeStep = shore ? seaStep : 10;
+  for (let x = seaX0; x <= seaX0 + (seaCols - 1) * seaStep; x += edgeStep) seaEdge.push([x, seaLimit(x)]);
 
   // 지형 높이: 가장 가까운 트랙 샘플 높이(격자로 미리 계산).
   const cell = 10;
@@ -424,6 +431,8 @@ export function planCity(track: Track, def: TrackDef, seed: number, density: num
       const promenade = isSea(track.px[i]! + track.lx[i]! * side * (wall + 24), track.pz[i]! + track.lz[i]! * side * (wall + 24));
       if (!promenade && !rowBlocks[Math.floor(s / TREE_BLOCK) * 2 + (side > 0 ? 0 : 1)]) continue;
       if (isSea(x, z) || !field.clear(x, z, 2.5) || taken.overlaps(x, z, 0, 5, 5)) continue;
+      const c = SEA_TREE.crown;
+      if (isSea(x + c, z) || isSea(x - c, z) || isSea(x, z + c) || isSea(x, z - c)) continue;
       if (lamps.some((l) => Math.hypot(l.x - x, l.z - z) < 5.5) || trees.some((t) => Math.hypot(t.x - x, t.z - z) < 8)) continue;
       taken.tryAdd(x, z, 0, 2, 2);
       trees.push({ x, z, y: groundAt(x, z), scale: rng.range(0.85, 1.15) });
