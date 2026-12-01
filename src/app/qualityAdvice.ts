@@ -3,26 +3,36 @@ import type { PerfCheck } from './launchParams';
 import type { PerfReading } from './perfProbe';
 
 /**
- * 출발 전 품질 안내(순수 로직): 플레이어가 보는 것을 잰다 — 조용한 메뉴 프레임의 rAF 간격이 목표 주기를 놓친 비율
- * (src/app/perfProbe.ts). 기준은 이렇게 정했다.
+ * 출발 전 품질 안내(순수 로직): 플레이어가 보는 것을 잰다 — 조용한 메뉴 프레임의 rAF 간격 평균(src/app/perfProbe.ts)을
+ * 목표 주기 T = max(화면 주기, 16.7ms)에 견준다. 기준은 이렇게 정했다.
  * - GPU 타이머(EXT_disjoint_timer_query)는 쓰지 않는다: ANGLE-Metal 측정에서 타이머 12ms인데 실제 프레임 간격은 4.5ms였다
  *   — 겹쳐 도는 프레임 때문에 경과 시간이 비용이 아니다(윈도우는 확인할 수 없다).
  * - 화면 주기에 견준다(src/app/framePeriod.ts): 절전 모드의 30fps 상한·50Hz 화면·4K 30Hz 모니터처럼 상한에 묶인 빠른 PC는
- *   간격이 길어도 놓친 프레임이 없어 묻지 않는다.
- * - 해상도 자동 조절이 먼저 나선다(느리면 MSAA·해상도를 내린다). 단계가 자리 잡은 뒤에만 재므로, 그래도 놓치면 이미 맨 아래 단계다.
- * - 25%: 60Hz에서 네 프레임 중 하나 이상 놓침 = 메뉴 약 48fps 미만 → 레이스(메뉴보다 약 15% 무겁다) 약 42fps 미만.
- *   이만큼 느리면 중간으로는 레이스 60fps에 못 미치므로 늘 낮음을 권한다.
+ *   간격이 길어도 T가 그만큼 길어 묻지 않는다. 60Hz보다 빠른 화면(75·85·120Hz)은 T = 16.7(60fps면 충분하다).
+ * - 평균 ≥ 1.25 × T면 느리다: 60Hz 이상 화면에서는 평균 20.8ms = 메뉴 약 48fps 미만, 주사율과 상관없이 같다.
+ *   60Hz에서는 옛 규칙(16.7 · 33.3만 나오므로 놓친 프레임 25% = 평균 0.75 × 16.7 + 0.25 × 33.3 = 20.8)과 같고,
+ *   75·85Hz에서 60fps로 도는 PC(13.3 · 26.7 섞여 평균 16.7)를 '놓친 프레임'으로 세어 잘못 묻던 것이 없어진다.
+ *   이만큼 느리면 레이스(메뉴보다 약 15% 무겁다)는 약 42fps 미만이라 중간으로는 60fps에 못 미치므로 늘 낮음을 권한다.
+ * - 해상도 자동 조절이 먼저 나선다(느리면 MSAA·해상도를 내린다). 단계가 자리 잡은 뒤에만 재므로, 그래도 느리면 이미 맨 아래 단계다.
  * - 경계 PC(메뉴 약 48~60fps)는 일부러 묻지 않는다: 빠른 PC에 잘못 묻는 것이 가장 피할 일이다.
  */
 export const ADVICE = {
-  /** 놓친 프레임 비율이 이 이상이면 느린 PC(60Hz에서 메뉴 약 48fps 미만). */
-  missShare: 0.25,
+  /** 평균 간격이 목표 주기의 이만큼 배 이상이면 느린 PC(60Hz 이상 화면에서 메뉴 약 48fps 미만). */
+  slowFactor: 1.25,
 } as const;
+
+/** 목표 주기의 하한(ms): 120Hz 화면이라도 60fps면 느린 것이 아니다. */
+const MIN_TARGET_MS = 1000 / 60;
+
+/** 목표 주기 T(ms) = max(화면 주기, 16.7). 화면 주기를 모르면 Infinity(느리다고 하지 않는다). */
+export function targetMs(periodMs: number): number {
+  return Number.isFinite(periodMs) && periodMs > 0 ? Math.max(periodMs, MIN_TARGET_MS) : Infinity;
+}
 
 /** 낮출 단계(필요 없으면 undefined): 느리면 낮음. 이미 낮음이면 묻지 않는다. */
 export function recommendQuality(current: QualityLevel, r: PerfReading): QualityLevel | undefined {
   if (current === 'low') return undefined;
-  return r.missRatio >= ADVICE.missShare ? 'low' : undefined;
+  return r.meanMs >= ADVICE.slowFactor * targetMs(r.periodMs) ? 'low' : undefined;
 }
 
 export interface AdviceGate {

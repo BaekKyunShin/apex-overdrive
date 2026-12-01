@@ -1,11 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import type { QualityLevel } from '../render/core/quality';
-import { PerfProbe, type PerfReading } from './perfProbe';
-import { ADVICE, adviseQuality, mayAsk, recommendQuality, type AdviceGate } from './qualityAdvice';
+import { PerfProbe, median, type PerfReading } from './perfProbe';
+import { ADVICE, adviseQuality, mayAsk, recommendQuality, targetMs, type AdviceGate } from './qualityAdvice';
 
 const HZ60 = 1000 / 60;
 
-/** 화면 주기(ms)에서 이 간격 무늬를 되풀이해 메뉴 표본을 다 모은 값. */
+/** 화면 주기(ms)에서 이 간격 무늬로 돈 메뉴 표본(무늬 그대로의 평균·중앙값 — 표본기의 4초 끊는 자리와 무관하게). */
+function reading(periodMs: number, pattern: readonly number[]): PerfReading {
+  return { meanMs: pattern.reduce((a, b) => a + b, 0) / pattern.length, medianMs: median(pattern), periodMs, seconds: 4 };
+}
+
+const judge = (period: number, pattern: readonly number[], current: QualityLevel = 'high') => recommendQuality(current, reading(period, pattern));
+
+/** 표본기(PerfProbe)에 이 무늬를 되풀이해 넣고 다 모은 값. */
 function measure(period: number, pattern: readonly number[]): PerfReading {
   const p = new PerfProbe(period);
   let now = 10_000;
@@ -17,53 +24,79 @@ function measure(period: number, pattern: readonly number[]): PerfReading {
   return p.reading()!;
 }
 
-const judge = (period: number, pattern: readonly number[], current: QualityLevel = 'high') => recommendQuality(current, measure(period, pattern));
-
 const repeat = (value: number, n: number): number[] => Array.from({ length: n }, () => value);
 
-describe('recommendQuality — 화면 주기 기준 놓친 프레임 비율', () => {
-  it('놓친 비율 25% 이상이면 낮음', () => {
-    expect(ADVICE.missShare).toBe(0.25);
-    expect(recommendQuality('high', { missRatio: 0.25, medianMs: 16.7, seconds: 4 })).toBe('low');
-    expect(recommendQuality('high', { missRatio: 0.24, medianMs: 16.7, seconds: 4 })).toBeUndefined();
+describe('targetMs — 목표 주기 T = max(화면 주기, 60fps 한 프레임)', () => {
+  it('120Hz·75Hz 화면이라도 16.7, 50Hz는 20, 30fps 상한은 33.3', () => {
+    expect(targetMs(8.33)).toBeCloseTo(HZ60, 5);
+    expect(targetMs(13.3)).toBeCloseTo(HZ60, 5);
+    expect(targetMs(20)).toBe(20);
+    expect(targetMs(33.3)).toBe(33.3);
+  });
+  it('화면 주기를 모르면(Infinity·NaN·0) Infinity', () => {
+    for (const p of [Infinity, NaN, 0, -1]) expect(targetMs(p)).toBe(Infinity);
+  });
+});
+
+describe('recommendQuality — 평균 간격이 목표 주기의 1.25배 이상이면 낮음', () => {
+  it('경계: 평균 ≥ 1.25 × T', () => {
+    expect(ADVICE.slowFactor).toBe(1.25);
+    expect(recommendQuality('high', { meanMs: 20.9, medianMs: 16.7, periodMs: HZ60, seconds: 4 })).toBe('low');
+    expect(recommendQuality('high', { meanMs: 20.7, medianMs: 16.7, periodMs: HZ60, seconds: 4 })).toBeUndefined();
   });
 
-  it('빠른 PC: 60Hz에 붙어 돈다 → 묻지 않는다', () => {
+  it('60Hz: 늘 16.7 → 묻지 않는다', () => {
     expect(judge(HZ60, [16.7])).toBeUndefined();
   });
-  it('빠른 PC: 30fps로 묶인 화면(절전 모드·4K 30Hz)에서 33.3에 붙어 돈다 → 묻지 않는다', () => {
-    expect(judge(33.3, [33.3])).toBeUndefined();
+  it('60Hz: 25%가 33.3(옛 규칙의 경계, 평균 20.8 ≈ 48fps) → 낮음', () => {
+    expect(judge(HZ60, [33.3, 16.7, 16.7, 16.7])).toBe('low');
   });
-  it('빠른 PC: 50Hz 화면에서 20에 붙어 돈다 → 묻지 않는다', () => {
-    expect(judge(20, [20])).toBeUndefined();
-  });
-  it('120Hz 화면에서 약 100fps(8.3·16.7 섞임) → 묻지 않는다', () => {
-    expect(judge(8.33, [8.33, 8.33, 8.33, 16.7])).toBeUndefined();
-  });
-  it('60Hz에서 늘 30fps인 느린 PC → 낮음', () => {
-    expect(judge(HZ60, [33.3])).toBe('low');
-  });
-  it('60Hz에서 60% 16.7 · 40% 33.3 → 낮음', () => {
-    expect(judge(HZ60, [16.7, 33.3, 16.7, 33.3, 16.7])).toBe('low');
-  });
-  it('60Hz에서 10%만 놓친다(경계 PC) → 묻지 않는다', () => {
+  it('60Hz: 10%만 놓친다(경계 PC) → 묻지 않는다', () => {
     expect(judge(HZ60, [...repeat(16.7, 9), 33.3])).toBeUndefined();
   });
-  it('30fps로 묶인 화면에서 40%가 66.7(15fps)인 느린 PC → 낮음', () => {
+  it('60Hz: 늘 30fps · 40%가 33.3 → 낮음', () => {
+    expect(judge(HZ60, [33.3])).toBe('low');
+    expect(judge(HZ60, [16.7, 33.3, 16.7, 33.3, 16.7])).toBe('low');
+  });
+  it('30fps로 묶인 화면(절전 모드·4K 30Hz): 늘 33.3인 빠른 PC → 묻지 않는다', () => {
+    expect(judge(33.3, [33.3])).toBeUndefined();
+  });
+  it('30fps로 묶인 화면: 40%가 66.7(15fps)인 느린 PC → 낮음', () => {
     expect(judge(33.3, [33.3, 66.7, 33.3, 66.7, 33.3])).toBe('low');
   });
-  it('지금 중간이어도 낮음을 권한다', () => {
-    expect(judge(HZ60, [33.3], 'medium')).toBe('low');
+  it('50Hz 화면: 늘 20인 빠른 PC → 묻지 않는다', () => {
+    expect(judge(20, [20])).toBeUndefined();
   });
-  it('이미 낮음이면 묻지 않는다', () => {
+  it('75Hz 화면(13.3): 60fps(13.3·26.7 섞여 평균 16.7) → 묻지 않는다', () => {
+    expect(judge(13.3, [26.7, 13.3, 13.3, 13.3])).toBeUndefined();
+  });
+  it('75Hz 화면: 약 45fps(평균 22.2) → 낮음', () => {
+    expect(judge(13.3, [26.7, 26.7, 13.3])).toBe('low');
+  });
+  it('85Hz 화면(11.8): 60fps(11.8·23.5 섞임) → 묻지 않는다', () => {
+    expect(judge(11.76, [23.5, 11.76, 23.5, 11.76, 11.76])).toBeUndefined();
+  });
+  it('120Hz 화면: 약 100fps(8.3·16.7 섞임) → 묻지 않는다', () => {
+    expect(judge(8.33, [8.33, 8.33, 8.33, 16.7])).toBeUndefined();
+  });
+  it('화면 주기를 모르면 느려도 묻지 않는다', () => {
+    expect(judge(Infinity, [80])).toBeUndefined();
+  });
+  it('지금 중간이어도 낮음을 권하고, 이미 낮음이면 묻지 않는다', () => {
+    expect(judge(HZ60, [33.3], 'medium')).toBe('low');
     expect(judge(HZ60, [33.3], 'low')).toBeUndefined();
+  });
+  it('표본기로 잰 값으로도 같다', () => {
+    expect(recommendQuality('high', measure(HZ60, [16.7]))).toBeUndefined();
+    expect(recommendQuality('high', measure(HZ60, [33.3]))).toBe('low');
+    expect(recommendQuality('high', measure(33.3, [33.3]))).toBeUndefined();
   });
 });
 
 describe('mayAsk / adviseQuality', () => {
   const gate: AdviceGate = { menu: true, perfCheck: 'auto', urlQuality: false, answered: false, current: 'high' };
-  const slow: PerfReading = { missRatio: 0.6, medianMs: 33.3, seconds: 4 };
-  const fast: PerfReading = { missRatio: 0, medianMs: 16.7, seconds: 4 };
+  const slow = reading(HZ60, [33.3]);
+  const fast = reading(HZ60, [16.7]);
   it('메뉴로 시작했고, 끄지 않았고, 주소로 품질을 정하지 않았고, 답한 적 없고, 낮음이 아닐 때만', () => {
     expect(mayAsk(gate)).toBe(true);
     expect(mayAsk({ ...gate, menu: false })).toBe(false);

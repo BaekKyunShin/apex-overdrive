@@ -72,7 +72,8 @@ describe('PerfProbe — 모으기', () => {
   it('늘 느린 PC(간격 150ms, 7fps)도 멈춤으로 보지 않고 잰다', () => {
     const c = clocked();
     expect(c.run(40, true, 150)).toBeGreaterThan(0);
-    expect(c.p.reading()).toMatchObject({ missRatio: 1, medianMs: 150 });
+    expect(c.p.reading()).toMatchObject({ medianMs: 150 });
+    expect(c.p.reading()!.meanMs).toBeCloseTo(150, 5);
   });
 
   it('멈춤은 이 PC의 평소 간격에 견준다(평소의 3배 또는 100ms 중 큰 값보다 길면)', () => {
@@ -104,35 +105,35 @@ describe('PerfProbe — 모으기', () => {
     const c = clocked();
     c.run(30, true, 33.3); // warmup(1초)을 느린 간격으로 채운다
     c.run(240);
-    expect(c.p.reading()).toMatchObject({ missRatio: 0, medianMs: 16.7 });
+    expect(c.p.reading()).toMatchObject({ medianMs: 16.7 });
+    expect(c.p.reading()!.meanMs).toBeCloseTo(16.7, 5);
   });
 });
 
-describe('PerfProbe — 놓친 프레임 비율(화면 주기 기준)', () => {
-  it('목표 주기 = max(화면 주기, 60fps 한 프레임): 그 missFactor배보다 긴 간격이 놓친 프레임', () => {
-    expect(PROBE.missFactor).toBe(1.4);
-    const c = clocked(HZ60);
+describe('PerfProbe — 평균 간격·화면 주기', () => {
+  it('표본 간격의 평균(멈춤은 빼고)과 중앙값', () => {
+    const c = clocked();
+    c.run(60);
     for (let i = 0; i < 300; i++) c.tick(i % 4 === 0 ? 33.3 : 16.7);
-    expect(c.p.reading()!.missRatio).toBeCloseTo(0.25, 1);
+    const r = c.p.reading()!;
+    expect(r.meanMs).toBeCloseTo((33.3 + 3 * 16.7) / 4, 1);
+    expect(r.medianMs).toBe(16.7);
   });
 
-  it('120Hz 화면(8.3ms)이라도 60fps(16.7ms)는 놓친 것이 아니다', () => {
-    const c = clocked(8.33);
-    c.run(300, true, 16.7);
-    expect(c.p.reading()!.missRatio).toBe(0);
+  it('멈춘 간격(평소의 3배 또는 100ms 중 큰 값 초과)은 평균에 넣지 않는다', () => {
+    const c = clocked();
+    c.run(60 + 60);
+    c.tick(400);
+    c.run(60 + 120);
+    expect(c.p.reading()!.meanMs).toBeCloseTo(16.7, 5);
   });
 
-  it('30fps 상한 화면(33.3ms)에서 33.3ms 간격은 놓친 것이 아니다', () => {
-    const c = clocked(33.3);
-    c.run(150, true, 33.3);
-    expect(c.p.reading()!.missRatio).toBe(0);
-  });
-
-  it('화면 주기를 모르면(Infinity·NaN) 놓친 프레임이 없다고 본다', () => {
-    for (const period of [Infinity, NaN, 0]) {
+  it('화면 주기를 그대로 적는다(모르면 Infinity)', () => {
+    expect(PROBE).not.toHaveProperty('missFactor');
+    for (const period of [HZ60, 33.3, Infinity]) {
       const c = clocked(period);
-      c.run(60, true, 80);
-      expect(c.p.reading()!.missRatio).toBe(0);
+      c.run(60 + 240);
+      expect(c.p.reading()!.periodMs).toBe(period);
     }
   });
 
@@ -162,7 +163,7 @@ describe('PerfProbe — 해상도 자동 조절·끊김', () => {
     c.p.levelChanged(c.now);
     c.run(30, true, 33.3); // 자리 잡는 동안
     c.run(300);
-    expect(c.p.reading()).toMatchObject({ missRatio: 0 });
+    expect(c.p.reading()!.meanMs).toBeCloseTo(16.7, 5);
   });
 
   it('다 모은 뒤의 단계 변경은 무시한다', () => {

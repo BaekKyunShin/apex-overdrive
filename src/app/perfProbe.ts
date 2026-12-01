@@ -1,10 +1,10 @@
 /**
  * 메뉴 배경 성능 표본(순수 로직): 재도 되는 프레임(부르는 쪽이 판단: 첫 화면 열기·화면 전환·미리보기·차 바꾸기·
- * 하늘 사진 올리기·상대 차 원본 받기 중이 아닌)의 rAF 간격 — 플레이어가 보는 프레임 간격 그대로 — 을 모아,
- * 목표 주기(화면 주기와 60fps 한 프레임 중 긴 것)를 놓친 간격의 비율을 낸다. 화면·브라우저 상한(30Hz 절전 모드·50Hz)에
- * 묶여 길어진 간격은 놓친 것으로 세지 않는다. 화면 주기는 첫 화면 가림막 아래 빈 프레임으로 잰다(src/app/framePeriod.ts PeriodSampler).
+ * 하늘 사진 올리기·상대 차 원본 받기 중이 아닌)의 rAF 간격 — 플레이어가 보는 프레임 간격 그대로 — 을 모아 평균·중앙값을 낸다.
+ * 화면 주기(첫 화면 가림막 아래 빈 프레임으로 잰 것, src/app/framePeriod.ts PeriodSampler)를 같이 적어 두고,
+ * 판정(src/app/qualityAdvice.ts)이 평균을 그 주기에 견준다(상한에 묶여 길어진 간격은 느린 것이 아니다).
  * 해상도 자동 조절 단계가 바뀌면 덜 모은 표본을 버리고 자리 잡은 뒤 다시 모은다(조절이 먼저 나선다).
- * 시간도 rAF 간격으로 센다(게임 dt는 0.1초로 잘려 10fps 미만 PC에서 덜 센다). 판정은 src/app/qualityAdvice.ts.
+ * 시간도 rAF 간격으로 센다(게임 dt는 0.1초로 잘려 10fps 미만 PC에서 덜 센다).
  */
 export const PROBE = {
   /** 조용해진 뒤 이만큼(초) 지나야 모은다(방금 끝난 전환·로딩의 꼬리를 빼려고). */
@@ -21,21 +21,18 @@ export const PROBE = {
   typicalRate: 0.1,
   /** 해상도 자동 조절 단계가 바뀐 뒤 이만큼(ms) 지나야 다시 모은다(바뀐 단계가 자리 잡게). */
   settleMs: 1000,
-  /** 목표 주기의 이만큼 배보다 긴 간격 = 놓친 프레임(rAF 간격은 화면 주기 단위로 끊기므로 한 주기 이상 늦은 것). */
-  missFactor: 1.4,
 } as const;
-
-/** 목표 주기의 하한(ms): 120Hz 화면이라도 60fps면 놓친 것이 아니다. */
-const MIN_TARGET_MS = 1000 / 60;
 
 /** 경계 비교 여유(초): 간격 합이 경계에 딱 맞을 때 반올림 오차로 한 프레임 밀리지 않게. */
 const EPS = 1e-9;
 
 export interface PerfReading {
-  /** 표본 간격 중 놓친 프레임(목표 주기의 missFactor배보다 긴 간격)의 비율(0~1). */
-  missRatio: number;
+  /** 표본 간격 평균(ms, 멈춤은 뺀다) — 판정에 쓴다. */
+  meanMs: number;
   /** 표본 간격 중앙값(ms, 측정 스크립트·참고용). */
   medianMs: number;
+  /** 화면 주기(ms, 모르면 Infinity) — 판정의 기준. */
+  periodMs: number;
   /** 모은 시간(초). */
   seconds: number;
 }
@@ -47,8 +44,8 @@ export function median(values: readonly number[]): number {
 }
 
 export class PerfProbe {
-  /** 목표 주기(ms). 화면 주기를 모르면 Infinity(놓친 프레임이 없다고 본다 — 느리다고 하지 않는다). */
-  private readonly target: number;
+  /** 화면 주기(ms, 모르면 Infinity). */
+  private readonly periodMs: number;
   private quietFor = 0;
   private collected = 0;
   /** 평소 간격(ms, 조용한 프레임의 이동 평균). 0 = 아직 없음. */
@@ -60,7 +57,7 @@ export class PerfProbe {
 
   /** periodMs = 화면 주기(framePeriod.ts framePeriod, 모르면 Infinity). */
   constructor(periodMs: number) {
-    this.target = Number.isFinite(periodMs) && periodMs > 0 ? Math.max(periodMs, MIN_TARGET_MS) : Infinity;
+    this.periodMs = periodMs;
   }
 
   get complete(): boolean {
@@ -113,10 +110,9 @@ export class PerfProbe {
   reading(): PerfReading | undefined {
     if (this.done) return this.done;
     if (this.collected < PROBE.minWindow - EPS) return undefined;
-    const limit = PROBE.missFactor * this.target;
-    let missed = 0;
-    for (const ms of this.interval) if (ms > limit) missed++;
-    const r: PerfReading = { missRatio: missed / this.interval.length, medianMs: median(this.interval), seconds: this.collected };
+    let sum = 0;
+    for (const ms of this.interval) sum += ms;
+    const r: PerfReading = { meanMs: sum / this.interval.length, medianMs: median(this.interval), periodMs: this.periodMs, seconds: this.collected };
     if (this.complete) this.done = r;
     return r;
   }

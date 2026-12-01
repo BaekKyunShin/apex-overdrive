@@ -1156,7 +1156,7 @@ export class Game {
     return draw;
   }
 
-  /** 지금까지 잰 값: 메뉴 프레임이 화면 주기를 놓친 비율(덜 쟀으면 없음). */
+  /** 지금까지 잰 값: 메뉴 프레임 간격 평균·화면 주기(덜 쟀으면 없음). */
   perfReading(): PerfReading | undefined {
     return this.perf?.probe.reading();
   }
