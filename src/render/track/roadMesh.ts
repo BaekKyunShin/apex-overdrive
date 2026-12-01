@@ -450,8 +450,8 @@ export function buildRetainingGeometry(track: Track, low: SeasideProfile, thickn
       const ub = (b.s / BOARD) * side;
       // v: 높이(m)를 벽 높이 단위로(받침 윗면 0 → 아래로 늘어난다). 광고판 범위 밖이라 맨 콘크리트.
       uv.push(ua, 0, ua, (p.top - p.bottom) / 0.95, ub, (q.top - q.bottom) / 0.95, ub, 0);
-      if (side > 0) idx.push(v, v + 1, v + 2, v, v + 2, v + 3);
-      else idx.push(v, v + 2, v + 1, v, v + 3, v + 2);
+      if (side > 0) idx.push(v, v + 2, v + 1, v, v + 3, v + 2);
+      else idx.push(v, v + 1, v + 2, v, v + 2, v + 3);
     }
   }
   if (pos.length === 0) return undefined;

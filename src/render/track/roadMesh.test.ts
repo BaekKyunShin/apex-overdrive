@@ -184,6 +184,12 @@ describe('해안 도로: 바다 쪽 낮은 방호벽 + 유리 난간', () => {
     expect(lowest).toBeLessThan(0);
     // 끝(구간 경계) 몇 점 말고는 모두 바다 쪽 구간 안.
     expect(inside / total).toBeGreaterThan(0.98);
+    // 바다 쪽(산책로)에서 보이는 앞면: 삼각형 감김이 바깥(바다 쪽) 법선과 같은 쪽.
+    expect(windingAgreement(geo)).toBeGreaterThan(0.99);
+    const n = geo.getAttribute('normal');
+    const q2 = createTrackQuery();
+    coast.query(p.getX(0), p.getY(0), p.getZ(0), q2);
+    expect(n.getX(0) * coast.lx[q2.index]! * seaSide + n.getZ(0) * coast.lz[q2.index]! * seaSide).toBeGreaterThan(0.9);
     expect(finite(geo)).toBe(true);
     expect(geo.getAttribute('aBoard').getX(0)).toBe(0);
   });
