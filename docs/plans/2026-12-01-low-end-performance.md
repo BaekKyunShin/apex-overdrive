@@ -14,6 +14,8 @@
 > - Task 13의 기대치(`source: 'gpu'`, 7~9ms)는 이 규칙에 맞게 읽는다(`__apex.perf`는 `{ meanMs, medianMs, periodMs, seconds }`).
 > - **B(Task 15~17)**: 패스별 GPU 타이머도 이 맥에서 믿을 수 없다 → B는 패스를 켜고 끄며 수직 동기를 끈(상한 없는) 프레임 간격을 비교해 잰다. Task 15의 `attachProfiler`·Task 16 `profile.mjs`의 `__apex.gpu` 평균은 그 방식으로 바꿔 계획한다.
 
+> - **B 진행(2026-12-01)**: Task 15는 GPU 타이머 대신 성능 실험실(`src/app/perfLab`, 측정 빌드 `vite build --mode perf --outDir dist-perf`에서 주소에 `lab`·`off=`가 있을 때만 붙음)로 바꿨다 — 스위치를 켜고 끄며 직렬 일(프레임마다 GPU 기다림)·상한 없는 간격을 비교한다. Task 16 `scripts/perf/profile.mjs`(돌림 측정)·`shots.mjs`(rAF를 쥐고 에셋을 다 받은 뒤 1/60초씩 N프레임 → 캔버스 읽기, 잡음 바닥 0). 결과는 설계 3-4절. Task 17(사용자 결정)에서 멈춤.
+
 > **For Claude:** REQUIRED SUB-SKILL: Use superpowers:executing-plans (또는 subagent-driven-development) to implement this plan task-by-task.
 
 **Goal:** 메뉴에서 성능을 재 느린 PC면 첫 출발 전에 낮은 품질을 팝업으로 권하고(A), 모든 PC에서 화면이 같은 최적화를 찾아 넣는다(B).
