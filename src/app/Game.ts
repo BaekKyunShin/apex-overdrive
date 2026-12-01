@@ -880,8 +880,13 @@ export class Game {
     this.drs.setLevels(this.autoResolution ? this.pipeline.ladder.length : 1);
     this.pipeline.setRenderLevel(this.drs.level);
     this.drs.reset();
-    // 덜 모은 메뉴 성능 표본은 다시 모은다.
-    this.perf?.probe.levelChanged();
+    // 덜 잰 메뉴 성능 재기는 이번 실행에서 그만둔다(다 잰 값은 그대로 쓴다): 창 크기가 바뀌면(다른 모니터로 옮김·전체 화면)
+    // 화면 주기·상한도 바뀌었을 수 있는데, 주기는 첫 화면 가림막 아래 빈 프레임으로만 잴 수 있어 다시 잴 수 없다.
+    // 옛 주기에 견주면 빠른 PC를 느리다고 볼 수 있으니 이번엔 묻지 않는 쪽(안전한 쪽)으로 간다.
+    if (this.period || (this.perf && !this.perf.probe.complete)) {
+      this.period = undefined;
+      this.perf = undefined;
+    }
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     // 창 크기가 바뀌면 화면비(투영)가 바뀌어 지난 프레임 기록으로는 움직임을 잘못 잰다: 다음 한 프레임은 번지지 않게.
