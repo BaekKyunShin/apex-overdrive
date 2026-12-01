@@ -3,18 +3,13 @@ import { PROBE, PerfProbe, median } from './perfProbe';
 
 const HZ60 = 1000 / 60;
 
-/** 시계를 함께 돌리는 표본기(시각은 넣은 간격을 더해 센다). */
+/** 표본기와 프레임 돌리기 도우미. */
 function clocked(period = HZ60) {
   const p = new PerfProbe(period);
-  let now = 10_000;
   return {
     p,
-    get now() {
-      return now;
-    },
     tick(interval: number, quiet = true): boolean {
-      now += interval;
-      return p.tick(interval, now, quiet);
+      return p.tick(interval, quiet);
     },
     /** 같은 간격 n프레임. 표본으로 쓴 프레임 수를 돌려준다. */
     run(n: number, quiet = true, interval = 16.7): number {
@@ -146,21 +141,21 @@ describe('PerfProbe — 평균 간격·화면 주기', () => {
 });
 
 describe('PerfProbe — 해상도 자동 조절·끊김', () => {
-  it('해상도 단계가 바뀌면 덜 모은 표본을 버리고, settleMs가 지나야 다시 모은다', () => {
-    expect(PROBE.settleMs).toBe(1000);
+  it('해상도 단계가 바뀌면 덜 모은 표본을 버리고, warmup(1초)이 지나야 다시 모은다(따로 기다리는 시간은 없다)', () => {
+    expect(PROBE).not.toHaveProperty('settleMs');
     const c = clocked();
     c.run(60 + 130);
     expect(c.p.reading()).toBeDefined();
-    c.p.levelChanged(c.now);
+    c.p.levelChanged();
     expect(c.p.reading()).toBeUndefined();
     expect(c.run(59)).toBe(0);
-    expect(c.run(30)).toBeGreaterThan(0);
+    expect(c.run(30)).toBe(29);
   });
 
   it('바뀐 직후 느린 간격은 표본에 남지 않는다(바뀌기 전 단계의 느린 간격도 버린다)', () => {
     const c = clocked();
     c.run(30 + 60, true, 33.3); // 느린 단계에서 2초
-    c.p.levelChanged(c.now);
+    c.p.levelChanged();
     c.run(30, true, 33.3); // 자리 잡는 동안
     c.run(300);
     expect(c.p.reading()!.meanMs).toBeCloseTo(16.7, 5);
@@ -170,7 +165,7 @@ describe('PerfProbe — 해상도 자동 조절·끊김', () => {
     const c = clocked();
     c.run(60 + 240);
     const done = c.p.reading();
-    c.p.levelChanged(c.now);
+    c.p.levelChanged();
     expect(c.p.reading()).toBe(done);
   });
 

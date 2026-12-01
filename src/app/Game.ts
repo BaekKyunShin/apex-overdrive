@@ -880,8 +880,8 @@ export class Game {
     this.drs.setLevels(this.autoResolution ? this.pipeline.ladder.length : 1);
     this.pipeline.setRenderLevel(this.drs.level);
     this.drs.reset();
-    // 덜 모은 메뉴 성능 표본은 다시 모은다(rAF 시각과 같은 시계: performance 시간 원점).
-    this.perf?.probe.levelChanged(performance.now());
+    // 덜 모은 메뉴 성능 표본은 다시 모은다.
+    this.perf?.probe.levelChanged();
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     // 창 크기가 바뀌면 화면비(투영)가 바뀌어 지난 프레임 기록으로는 움직임을 잘못 잰다: 다음 한 프레임은 번지지 않게.
@@ -900,7 +900,7 @@ export class Game {
     if (interval > 0 && this.drs.sample(interval)) {
       this.pipeline.setRenderLevel(this.drs.level);
       // 덜 모은 메뉴 성능 표본은 바뀐 단계가 자리 잡은 뒤 다시 모은다(조절이 먼저 나선다).
-      this.perf?.probe.levelChanged(time);
+      this.perf?.probe.levelChanged();
     }
     const rung = this.pipeline.renderRung;
     const canvas = this.renderer.domElement;
@@ -1344,10 +1344,10 @@ export class Game {
    * 성능 재기 한 프레임: 직전 rAF 간격(플레이어가 보는 프레임 간격)을 표본에 넣을지 정한다(dt는 0.1초로 잘려 쓰지 않는다).
    * 측정 스크립트용으로 __apex.perf에 적는다.
    */
-  private perfTick(interval: number, time: number): void {
+  private perfTick(interval: number): void {
     const p = this.perf;
     if (!p) return;
-    p.probe.tick(interval, time, this.perfQuiet());
+    p.probe.tick(interval, this.perfQuiet());
     const g = window as unknown as { __apex?: { calls: number; triangles: number; frames: number; perf?: PerfReading } };
     g.__apex ??= { calls: 0, triangles: 0, frames: 0 };
     g.__apex.perf = this.perfReading();
@@ -1355,7 +1355,7 @@ export class Game {
 
   /**
    * 재도 되는 메뉴 프레임: 첫 화면 열기·차 바꾸기·화면 전환·조건·트랙·그리드 미리보기·하늘 사진 미리 받기·상대 차 원본 받기 중이
-   * 아니고, 하늘이 자리 잡았고, 해상도 자동 조절이 올려 보는 중이 아니고, 탭이 보인다(단계를 바꾼 직후는 표본기가 거른다).
+   * 아니고, 하늘이 자리 잡았고, 해상도 자동 조절이 올려 보는 중이 아니고, 탭이 보인다(단계를 바꾼 직후는 표본기가 warmup으로 거른다).
    */
   private perfQuiet(): boolean {
     return (
@@ -1472,7 +1472,7 @@ export class Game {
     if (this.mode === 'menu') {
       this.keyboard.endFrame();
       const draw = this.samplePeriod(time);
-      this.perfTick(interval, time);
+      this.perfTick(interval);
       this.menuFrame(real, draw);
       return;
     }

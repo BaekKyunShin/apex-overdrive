@@ -15,12 +15,7 @@ const judge = (period: number, pattern: readonly number[], current: QualityLevel
 /** 표본기(PerfProbe)에 이 무늬를 되풀이해 넣고 다 모은 값. */
 function measure(period: number, pattern: readonly number[]): PerfReading {
   const p = new PerfProbe(period);
-  let now = 10_000;
-  for (let i = 0; !p.complete && i < 10_000; i++) {
-    const interval = pattern[i % pattern.length]!;
-    now += interval;
-    p.tick(interval, now, true);
-  }
+  for (let i = 0; !p.complete && i < 10_000; i++) p.tick(pattern[i % pattern.length]!, true);
   return p.reading()!;
 }
 

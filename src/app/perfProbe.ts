@@ -19,8 +19,6 @@ export const PROBE = {
   stallFactor: 3,
   /** 평소 간격(조용한 프레임 간격의 이동 평균)이 이번 간격을 따라가는 비율(프레임당). */
   typicalRate: 0.1,
-  /** 해상도 자동 조절 단계가 바뀐 뒤 이만큼(ms) 지나야 다시 모은다(바뀐 단계가 자리 잡게). */
-  settleMs: 1000,
 } as const;
 
 /** 경계 비교 여유(초): 간격 합이 경계에 딱 맞을 때 반올림 오차로 한 프레임 밀리지 않게. */
@@ -50,8 +48,6 @@ export class PerfProbe {
   private collected = 0;
   /** 평소 간격(ms, 조용한 프레임의 이동 평균). 0 = 아직 없음. */
   private typical = 0;
-  /** 해상도 단계가 마지막으로 바뀐 시각(ms). */
-  private lastChange = -Infinity;
   private readonly interval: number[] = [];
   private done?: PerfReading;
 
@@ -64,8 +60,8 @@ export class PerfProbe {
     return this.collected >= PROBE.window - EPS;
   }
 
-  /** 한 프레임(직전 rAF 간격 ms — 시간도 이것으로 센다, 이 프레임의 rAF 시각 ms). 이 간격을 표본으로 썼으면 true. */
-  tick(intervalMs: number, timeMs: number, quiet: boolean): boolean {
+  /** 한 프레임(직전 rAF 간격 ms — 시간도 이것으로 센다). 이 간격을 표본으로 썼으면 true. */
+  tick(intervalMs: number, quiet: boolean): boolean {
     if (this.complete) return false;
     if (!quiet) {
       this.quietFor = 0;
@@ -85,17 +81,17 @@ export class PerfProbe {
     const quietBefore = this.quietFor;
     this.quietFor += seconds;
     if (quietBefore < PROBE.warmup - EPS) return false;
-    // 해상도 단계를 바꾼 직후는 조용해도 쓰지 않는다(바뀐 단계가 자리 잡는 중).
-    if (timeMs - this.lastChange < PROBE.settleMs) return false;
     this.collected += seconds;
     this.interval.push(intervalMs);
     return true;
   }
 
-  /** 해상도 자동 조절 단계가 바뀌었다(창 크기 포함): 덜 모은 표본을 버리고 settleMs 뒤에 처음부터 다시 모은다. 다 모았으면 그대로. */
-  levelChanged(timeMs: number): void {
+  /**
+   * 해상도 자동 조절 단계가 바뀌었다: 덜 모은 표본을 버리고 warmup(바뀐 단계가 자리 잡는 시간도 된다)부터 처음부터 다시 모은다.
+   * 다 모았으면 그대로.
+   */
+  levelChanged(): void {
     if (this.complete) return;
-    this.lastChange = timeMs;
     this.quietFor = 0;
     this.collected = 0;
     this.interval.length = 0;
