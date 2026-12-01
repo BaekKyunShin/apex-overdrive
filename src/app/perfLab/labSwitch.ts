@@ -29,8 +29,11 @@ export const PASS_SWITCHES = [
   'rivals',
   /** 그림자맵에서 트랙 장면(정적 물체)만 빼고 그린다(차만 그림자를 드리운다) — 정적 그림자 캐시가 아낄 수 있는 최대치. */
   'staticshadow',
-  /** 불투명 물체를 재질 순서 대신 앞→뒤(깊이) 순서로 그린다(끈 쪽 = 깊이 순서). 가려진 픽셀 셰이딩이 얼마나 되는지 본다. */
-  'matsort',
+  /**
+   * 불투명 물체를 three 기본(재질 번호 먼저) 대신 앞→뒤(깊이, drawOrder.ts) 순으로 그린다(끈 쪽 = 앞→뒤, 감소가 양수면 앞→뒤가 싸다).
+   * 이 맥에서는 상한 없는 간격이 줄지 않아 게임에는 넣지 않았다(설계 3-4절 ⑤) — 다른 GPU에서 다시 잴 때 쓴다.
+   */
+  'depthsort',
 ] as const;
 export type PassSwitch = (typeof PASS_SWITCHES)[number];
 

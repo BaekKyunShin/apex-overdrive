@@ -1,5 +1,6 @@
 import type { Mesh, Scene, WebGLRenderer } from 'three';
 import type { RenderPipeline } from '../../render/core/pipeline';
+import { frontToBack } from '../../render/core/drawOrder';
 import { PROBE_LAYER } from '../../render/env/reflectionProbe';
 import type { Game } from '../Game';
 import { compareAb, markerLift, spikeReport, summarize, type AbResult } from './frameStats';
@@ -140,8 +141,6 @@ export function attachPerfLab(game: Game): void {
       for (const m of staticCasters) m.castShadow = true;
     }
   };
-  const frontToBack = (a: { groupOrder: number; renderOrder: number; z: number; id: number }, b: typeof a): number =>
-    a.groupOrder - b.groupOrder || a.renderOrder - b.renderOrder || a.z - b.z || a.id - b.id;
 
   const applyPass = (name: string, off: boolean): void => {
     if (off) offPasses.add(name);
@@ -159,8 +158,8 @@ export function attachPerfLab(game: Game): void {
       case 'ae':
         if (pipeline.autoExposure) pipeline.autoExposure.enabled = !off && pipeline.finish.autoExposure;
         break;
-      case 'matsort':
-        renderer.setOpaqueSort(off ? (frontToBack as never) : null);
+      case 'depthsort':
+        renderer.setOpaqueSort(off ? frontToBack : null);
         break;
       case 'rivals':
         for (const r of g.rivals.list) r.view.model.root.visible = !off;

@@ -3,7 +3,7 @@
 // 측정 빌드(배포 빌드 + 성능 실험실 src/app/perfLab)를 먼저 띄운다:
 //   npx vite build --mode perf --outDir dist-perf && npx vite preview --outDir dist-perf --port 4174 --strictPort
 // 실행: node scripts/perf/profile.mjs [--url http://localhost:4174] [--scenes coast,city] [--quality high,medium,low]
-//        [--viewport 1920x1080] [--switches shadow,probe,...] [--slice 250] [--serial-ab 3000] [--free] [--ab 4000] [--record 8000] [--warm 7000] [--out 결과.json] [--headed]
+//        [--viewport 1920x1080] [--dpr 1] [--switches shadow,probe,...] [--slice 250] [--serial-ab 3000] [--free] [--ab 4000] [--record 8000] [--warm 7000] [--out 결과.json] [--headed]
 // --free: 상한 없는 간격 A/B도 잰다(흐름 제어로 5프레임마다 막혀 잡음이 크다 — 후보 검증 때 --slice 1000 --ab 20000처럼 길게).
 // 맥이 잠들면 GPU가 멈춰 측정이 걸린다: caffeinate -i node scripts/perf/profile.mjs …
 // 결과: 표(마크다운)를 출력하고 --out이 있으면 JSON으로도 쓴다.
@@ -28,7 +28,7 @@ const DEFAULT_SWITCHES = [
   ['noop', 'hide:^이런경로없음$'],
   ['shadow', 'shadow'],
   ['staticshadow', 'staticshadow'],
-  ['matsort', 'matsort'],
+  ['depthsort', 'depthsort'],
   ['probe', 'probe'],
   ['probefaces', 'probefaces'],
   ['probefilter', 'probefilter'],
@@ -58,6 +58,8 @@ const ROUNDS = Number(arg('rounds', '1'));
 const WARM_MS = Number(arg('warm', '7000'));
 /** 화면 크기(가로x세로). 작게 하면 픽셀 비용이 거의 빠져 정점·그리기 몫이 보인다. */
 const [VW, VH] = arg('viewport', '1920x1080').split('x').map(Number);
+/** 화면 배율(높음은 1.5까지 그대로 그린다 — 레티나 맥). */
+const DPR = Number(arg('dpr', '1'));
 
 const GPU_ARGS = ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', '--disable-gpu-vsync', '--disable-frame-rate-limit', '--enable-precise-memory-info'];
 
@@ -78,7 +80,7 @@ async function measure(sceneKey, quality) {
   const scene = SCENES[sceneKey];
   const browser = await chromium.launch({ args: GPU_ARGS, headless: !flag('headed') });
   try {
-    const page = await browser.newPage({ viewport: { width: VW, height: VH }, deviceScaleFactor: 1 });
+    const page = await browser.newPage({ viewport: { width: VW, height: VH }, deviceScaleFactor: DPR });
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
     const url = `${URL_BASE}/?lab=1&${scene.query}&quality=${quality}&drs=0&autopilot=1&cine=0&ai=7&laps=9&perfcheck=0`;
