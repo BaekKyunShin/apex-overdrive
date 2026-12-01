@@ -373,16 +373,21 @@ float sMask = rNoise(sp * 0.11 + 3.3) * 0.6 + rNoise(sp * 0.29 + 7.1) * 0.4;
 float sPatch = rNoise(sp * 0.45 + 1.7);
 vec2 sPh = seaFoamPhase(sp, uTime);
 float sDen = max(seaShoreFoamDensity(sShore, seaFoamAge(sPh.x), uSeaFoam), 0.8 * seaShoreFoamDensity(sShore, seaFoamAge(sPh.y), uSeaFoam));
-// 방파석 사이·둘레: 바위 사이는 성긴 거품, 바위 바깥 끝 너머로 부서진 거품이 퍼지며 옅어진다.
+float sD = sDen * (0.65 + 0.7 * sMask);
+float sThr = 0.62 - 0.8 * sD;
+float sFoam = smoothstep(sThr, sThr + 0.4, sFoamT) * smoothstep(0.02, 0.45, sD);
+// 방파석 사이·둘레: 바위에 부서진 거품은 그물 무늬 대신 부드러운 덩어리(흐린 밉맵 거품 + 저주파 잡음)로.
+// 바위 사이는 성기고, 바위 바깥 끝 너머로 퍼지며 옅어진다.
 float sRock = seaRockReach(sp.x);
 if (sRock > 0.05) {
   float sIn = 1.0 - smoothstep(sRock - 1.5, sRock, sShore);
   float sEdge = seaShoreFoamDensity(max(sShore - sRock, 0.0) + 0.3, seaFoamAge(sPh.x + 1.3), uSeaFoam) * smoothstep(0.05, 1.5, sRock);
-  sDen = max(sDen, max(sEdge * 0.8, 0.4 * sIn));
+  float sRd = max(sEdge * 0.8, 0.45 * sIn) * (0.6 + 0.8 * sMask);
+  float sSoft = texture2D(uSeaFoamTex, sFw / 3.5 + vec2(0.13, uTime * 0.015), 3.5).r * 0.55 + rNoise(sp * 0.9 + uTime * 0.05) * 0.45;
+  float sRt = 0.75 - 0.7 * sRd;
+  sFoam = max(sFoam, smoothstep(sRt, sRt + 0.3, sSoft) * smoothstep(0.02, 0.35, sRd) * 0.85);
+  sD = max(sD, sRd);
 }
-float sD = sDen * (0.65 + 0.7 * sMask);
-float sThr = 0.62 - 0.8 * sD;
-float sFoam = smoothstep(sThr, sThr + 0.4, sFoamT) * smoothstep(0.02, 0.45, sD);
 // 벽 바로 앞 진한 곳은 그물 사이도 잔거품으로 차 부드러운 흰 띠가 된다.
 sFoam = max(sFoam, smoothstep(0.65, 1.05, sD) * (0.45 + 0.4 * sF2));
 // 벽에서 밀려난 거품이 해안선을 따라 길게 늘어져 흩어지는 옅은 줄기(해안 거리를 무늬 좌표로 써서 해안선과 나란하다).
