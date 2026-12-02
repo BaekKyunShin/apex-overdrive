@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
+import sharp from 'sharp';
 
 test('배포 빌드에는 개발 확인용 모델이 없고 에셋 출처 목록은 있다', async ({ request }) => {
   // public/dev-assets(라이선스 확인 안 된 모델)는 빌드 결과물에 실리면 안 된다(vite.config.ts의 drop-dev-assets).
@@ -17,4 +18,23 @@ test('배포 빌드에는 성능 실험실(src/app/perfLab)이 없다', () => {
   expect(js.length).toBeGreaterThan(0);
   expect(js.some((f) => f.startsWith('perfLab'))).toBe(false);
   for (const f of js) expect(readFileSync(`dist/assets/${f}`, 'utf8')).not.toContain('__apexLab');
+});
+
+test('링크 미리보기(OG): 제목·설명·이미지 태그가 있고, 이미지는 공개 주소의 절대 경로 + 1200×630 파일', async () => {
+  // 카카오톡·슬랙 등은 페이지를 실행하지 않고 HTML의 meta만 읽는다. 이미지 주소는 반드시 https로 시작하는 전체 주소.
+  const html = readFileSync('dist/index.html', 'utf8');
+  const meta = (attr: string, key: string): string | undefined => new RegExp(`<meta ${attr}="${key}" content="([^"]+)"`).exec(html)?.[1];
+  expect(meta('property', 'og:title')).toBe('APEX OVERDRIVE');
+  expect(meta('property', 'og:description')).toContain('PC 브라우저');
+  expect(meta('name', 'description')).toBe(meta('property', 'og:description'));
+  expect(meta('property', 'og:type')).toBe('website');
+  expect(meta('property', 'og:url')).toBe('https://apex-overdrive-five.vercel.app/');
+  expect(meta('name', 'twitter:card')).toBe('summary_large_image');
+  const image = meta('property', 'og:image');
+  expect(image).toMatch(/^https:\/\/apex-overdrive-five\.vercel\.app\/.+\.jpg$/);
+  const file = `dist${new URL(image!).pathname}`;
+  expect(existsSync(file)).toBe(true);
+  const { width, height } = await sharp(file).metadata();
+  expect([width, height]).toEqual([1200, 630]);
+  expect([meta('property', 'og:image:width'), meta('property', 'og:image:height')]).toEqual(['1200', '630']);
 });
