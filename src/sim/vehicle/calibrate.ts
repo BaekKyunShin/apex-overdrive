@@ -87,27 +87,33 @@ export function steadyStateLateralG(p: VehicleParams, radius = SKIDPAD_RADIUS): 
   return ay / GRAVITY;
 }
 
-/** 상용 아케이드 레이싱처럼 코너 접지력은 실차보다 높게, 제동거리는 짧게(차종 간 차이·순서는 그대로). */
-export const GAME_GRIP = 2.1;
 /**
- * 톡 친 조향의 순간 회전과 드리프트 마찰을 맞추는 기준 접지력 배수(1.75 → 2.1로 올리기 전 값).
- * 접지력을 이보다 올리면 요 관성도 같이 키워(TAP_INERTIA_POWER) 꾹 누를 때(정상 선회)만 더 돌고 톡 반응은 그대로 둔다.
+ * 옆 마찰을 맞추는 정상 선회 횡G 배수(실차 대비). 상용 아케이드 레이싱처럼 실차보다 높게(차종 간 차이·순서는 그대로).
+ * 톡 친 조향의 순간 회전과 드리프트 마찰은 이 배수로 맞춘 차를 기준으로 둔다.
  */
 export const BASE_GRIP = 1.75;
-/** 드리프트 중 옆미끄럼 마찰: 기준 접지력(BASE_GRIP) 때 마찰 × DRIFT_GRIP / BASE_GRIP(드리프트는 이 배수일 때처럼 미끄러진다). */
+/**
+ * 꾹 누름 접지 배수: BASE_GRIP으로 맞춘 옆 마찰과 안정성 보조 한계를 전 차종 같은 비율로 올린다
+ * (시속 60~160km 1.5초 꾹 누름 회전 +15~19%). 요 관성도 같이 키워(TAP_INERTIA_POWER) 톡 반응은 그대로다.
+ * 정상 선회 계산으로 목표 횡G를 다시 맞추면 차마다 마찰이 다르게 올라(+10~23%) 꾹 누름 증가가 +11~25%로 흩어진다.
+ */
+export const CORNER_GRIP = 1.17;
+/** 게임 목표 횡G 배수(= 안정성 보조 한계 muLat × latEfficiency). */
+export const GAME_GRIP = BASE_GRIP * CORNER_GRIP;
+/** 드리프트 중 옆미끄럼 마찰: 기준 차(BASE_GRIP) 마찰 × DRIFT_GRIP / BASE_GRIP(드리프트는 이 배수일 때처럼 미끄러진다). */
 export const DRIFT_GRIP = 1.45;
 /**
- * 요 관성 = 원래 관성 × (muLat / 기준 접지력의 muLat)^이 값.
+ * 요 관성 = 원래 관성 × (꾹 누름 접지 배수)^이 값.
  * 짧은 입력의 순간 회전은 앞바퀴 힘 ÷ 요 관성이, 꾹 누른 정상 선회는 접지력이 정한다 → 관성을 키우면 둘을 떼어 낼 수 있다.
- * 1.5면 12종 모두 시속 40~200km 0.1초 톡 반응이 기준의 ±3% 안(1이면 커지고 2면 고속 톡이 7%까지 준다).
+ * 1.5면 12종 모두 시속 40~200km 0.1초 톡 반응이 기준의 −2~+4%(2면 고속 톡이 5%까지 준다).
  */
 const TAP_INERTIA_POWER = 1.5;
 export const GAME_BRAKE = 0.8;
 
 /** 시뮬레이션이 맞추는 게임 목표 성능(실차 기반 스펙 × 게임 배수). */
-export function gameTargets(spec: CarSpec, grip = GAME_GRIP): CarSpec['targets'] {
+export function gameTargets(spec: CarSpec): CarSpec['targets'] {
   const t = spec.targets;
-  return { ...t, lateralG: t.lateralG * grip, brake100m: t.brake100m * GAME_BRAKE };
+  return { ...t, lateralG: t.lateralG * GAME_GRIP, brake100m: t.brake100m * GAME_BRAKE };
 }
 
 function bisect(lo: number, hi: number, iterations: number, tooHigh: (x: number) => boolean): number {
@@ -137,21 +143,21 @@ const cache = new Map<string, VehicleParams>();
 
 /**
  * 스펙의 목표 성능(0→100, 최고속도, 제동거리, 횡G)에 맞게 물리 상수를 보정한다.
- * grip: 코너 접지력 배수(시험에서 BASE_GRIP을 주면 접지력을 올리기 전 차). 같은 스펙·배수는 한 번만 계산한다.
+ * cornerGrip: 꾹 누름 접지 배수(시험에서 1을 주면 올리기 전 차). 같은 스펙·배수는 한 번만 계산한다.
  */
-export function calibrate(spec: CarSpec, grip = GAME_GRIP): VehicleParams {
-  const key = `${spec.id}@${grip}`;
+export function calibrate(spec: CarSpec, cornerGrip = CORNER_GRIP): VehicleParams {
+  const key = `${spec.id}@${cornerGrip}`;
   const hit = cache.get(key);
   if (hit) return structuredClone(hit);
   const p = deriveParams(spec);
-  const t = gameTargets(spec, grip);
+  const t = gameTargets(spec);
 
-  const muFor = (lateralG: number): number => bisect(0.5, 3.2, 30, (mu) => steadyStateLateralG({ ...p, muLat: mu }) > lateralG);
-  p.muLat = muFor(t.lateralG);
+  const baseLateralG = spec.targets.lateralG * BASE_GRIP;
+  p.muLat = bisect(0.5, 3.2, 30, (mu) => steadyStateLateralG({ ...p, muLat: mu }) > baseLateralG);
   p.latEfficiency = steadyStateLateralG(p) / p.muLat;
-  const baseMu = muFor(spec.targets.lateralG * BASE_GRIP);
-  p.driftGrip = (baseMu * DRIFT_GRIP) / BASE_GRIP / p.muLat;
-  p.inertiaYaw *= (p.muLat / baseMu) ** TAP_INERTIA_POWER;
+  p.muLat *= cornerGrip;
+  p.driftGrip = DRIFT_GRIP / BASE_GRIP / cornerGrip;
+  p.inertiaYaw *= cornerGrip ** TAP_INERTIA_POWER;
 
   const baseTorque = p.peakTorque;
   const accelAt = (scale: number): number => {
