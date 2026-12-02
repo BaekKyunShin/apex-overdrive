@@ -1,4 +1,5 @@
 import { remap } from '../../core/math';
+import { SHOWN_G_RANGE, shownHandlingG } from '../../data/handling';
 import { SURFACES } from '../track/surfaces';
 import type { Track } from '../track/track';
 import { GRAVITY, deriveParams } from './params';
@@ -183,13 +184,16 @@ export interface StatBars {
   braking: number;
 }
 
-/** 쇼룸 스탯 바(0~1). 전 차종 공통 눈금. */
+/**
+ * 쇼룸 스탯 바(0~1). 전 차종 공통 눈금.
+ * 핸들링은 게임 안 선회 한계를 실차 수준으로 환산한 g(`src/data/handling.ts`): 가장 낮은 차 0.1·가장 높은 차 0.95 근처.
+ */
 export function statBars(spec: CarSpec): StatBars {
   const t = spec.targets;
   return {
     topSpeed: remap(t.topSpeedKmh, 240, 420, 0, 1),
     acceleration: remap(t.zeroTo100, 5.4, 2.3, 0, 1),
-    handling: remap(t.lateralG, 0.92, 1.46, 0, 1),
+    handling: remap(shownHandlingG(spec), SHOWN_G_RANGE.min - 0.06, SHOWN_G_RANGE.max + 0.04, 0, 1),
     braking: remap(t.brake100m, 42, 28, 0, 1),
   };
 }

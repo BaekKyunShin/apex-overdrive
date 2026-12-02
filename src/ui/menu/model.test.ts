@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CARS } from '../../data/cars';
+import { HANDLING_META, shownHandlingG } from '../../data/handling';
 import { defaultSave } from '../../save/store';
 import { TRACKS } from '../../data/tracks';
 import { PAINTS, careerCells, carGroups, carSpecCells, formatKm, formatRecordDate, nextRace, opponentsLabel, outlinePath, paintCss, recordRows, statRows, trackLengthKm, trackOutline, unitGap, withUnit } from './model';
@@ -58,12 +59,25 @@ describe('statRows — 스탯 막대 줄', () => {
   it('네 줄(최고속도·가속·핸들링·제동)을 막대 길이 0~1과 실제 수치로 준다', () => {
     const rows = statRows(car('porsche-911-gt3-rs'));
     expect(rows.map((r) => r.label)).toEqual(['최고속도', '가속', '핸들링', '제동']);
-    expect(rows.map((r) => `${r.text} ${r.unit}`)).toEqual(['300 km/h', '3.6 초', '1.42 g', '29 m']);
+    // 핸들링은 게임 속 선회 한계(실차 수준 환산, handlingMeta.json): 911 1.36 g(실차 제원 1.42).
+    expect(rows.map((r) => `${r.text} ${r.unit}`)).toEqual(['300 km/h', '3.6 초', '1.36 g', '29 m']);
     for (const r of rows) {
       expect(r.value).toBeGreaterThanOrEqual(0);
       expect(r.value).toBeLessThanOrEqual(1);
       expect(r.delta).toBeUndefined();
     }
+  });
+
+  // 사용자 결정(2026-12-02): 핸들링은 게임 안 실제 선회 한계(실차 수준으로 환산한 g) — 차고의 순서가 게임과 같다.
+  it('핸들링 줄은 게임 속 선회 한계를 보여 주고, 막대 순서도 게임 선회 한계 순서다', () => {
+    const rows = CARS.map((c) => ({ c, row: statRows(c)[2]! }));
+    for (const { c, row } of rows) {
+      expect(row.key).toBe('handling');
+      expect(row.note).toBe('게임 속 선회 한계');
+      expect(row.text).toBe(shownHandlingG(c).toFixed(2));
+    }
+    const byGame = [...rows].sort((a, b) => HANDLING_META.cars[b.c.id]!.gameG - HANDLING_META.cars[a.c.id]!.gameG);
+    for (let i = 1; i < byGame.length; i++) expect(byGame[i]!.row.value).toBeLessThan(byGame[i - 1]!.row.value);
   });
 
   it('기준 차가 있으면 차이를 붙인다: 클수록 좋은 수치는 늘면 better', () => {

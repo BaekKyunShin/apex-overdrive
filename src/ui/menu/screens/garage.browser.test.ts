@@ -313,14 +313,14 @@ describe('차고 — 둘러보기와 결정', () => {
     expect(deltas().every((d) => d === '')).toBe(true);
     expect(q('.mn-garage__compare').textContent).toBe('');
     await press('{ArrowRight}');
-    // GT Black Series(330 km/h · 3.2초 · 1.32 g · 31 m) 대 911 GT3 RS(300 · 3.6 · 1.42 · 29).
-    expect(deltas()).toEqual(['+30', '−0.4', '−0.10', '+2']);
+    // GT Black Series(330 km/h · 3.2초 · 1.39 g · 31 m) 대 911 GT3 RS(300 · 3.6 · 1.36 · 29). 핸들링은 게임 속 선회 한계(handlingMeta.json).
+    expect(deltas()).toEqual(['+30', '−0.4', '+0.03', '+2']);
     // 단위는 줄마다 수치 칸에 한 번만 찍힌다("+30 km/h  330 km/h"처럼 되풀이하지 않는다).
     expect(all('.k-stat__u').map((u) => u.textContent)).toEqual(['km/h', '초', 'g', 'm']);
-    expect(all('.k-stat__v').map((v) => v.textContent)).toEqual(['330km/h+30', '3.2초−0.4', '1.32g−0.10', '31m+2']);
+    expect(all('.k-stat__v').map((v) => v.textContent)).toEqual(['330km/h+30', '3.2초−0.4', '1.39g+0.03', '31m+2']);
     // 좋음·나쁨은 색과 굵기로: 빨라진 가속(−0.4)은 좋음, 길어진 제동(+2)은 나쁨.
     const marks = all('.k-stat__d').map((d) => (d.classList.contains('is-better') ? 'better' : d.classList.contains('is-worse') ? 'worse' : ''));
-    expect(marks).toEqual(['better', 'better', 'worse', 'worse']);
+    expect(marks).toEqual(['better', 'better', 'better', 'worse']);
     const weight = (i: number): number => Number(getComputedStyle(all('.k-stat__d')[i]!).fontWeight);
     expect(weight(1)).toBeGreaterThan(weight(3));
     expect(q('.mn-garage__compare').textContent).toBe('지금 타는 911 GT3 RS 대비');

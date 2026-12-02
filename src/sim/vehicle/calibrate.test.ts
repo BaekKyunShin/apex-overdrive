@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CARS } from '../../data/cars';
+import { HANDLING_META } from '../../data/handling';
 import { deriveParams } from './params';
 import { BASE_GRIP, CORNER_GRIP, DRIFT_GRIP, GAME_BRAKE, GAME_GRIP, calibrate, gameTargets, measureBrakeDistance, measureTopSpeed, measureZeroTo100, steadyStateLateralG, statBars } from './calibrate';
 
@@ -84,6 +85,15 @@ describe('게임 접지력(상용 레이싱 게임처럼)', () => {
 });
 
 describe('statBars', () => {
+  it('핸들링 막대: 게임 선회 한계가 가장 낮은 차는 0 근처, 가장 높은 차는 1 근처, 순서는 그대로', () => {
+    const rows = CARS.map((c) => ({ g: HANDLING_META.cars[c.id]!.gameG, bar: statBars(c).handling })).sort((a, b) => a.g - b.g);
+    expect(rows[0]!.bar).toBeGreaterThanOrEqual(0);
+    expect(rows[0]!.bar).toBeLessThan(0.15);
+    expect(rows.at(-1)!.bar).toBeGreaterThan(0.85);
+    expect(rows.at(-1)!.bar).toBeLessThanOrEqual(1);
+    for (let i = 1; i < rows.length; i++) expect(rows[i]!.bar).toBeGreaterThan(rows[i - 1]!.bar);
+  });
+
   it('maps each stat into 0..1 and keeps the spec ordering', () => {
     const bars = CARS.map((c) => ({ c, b: statBars(c) }));
     for (const { b } of bars) {
@@ -96,7 +106,9 @@ describe('statBars', () => {
     expect(fastest.b.topSpeed).toBe(Math.max(...bars.map((x) => x.b.topSpeed)));
     const quickest = bars.reduce((a, x) => (x.c.targets.zeroTo100 < a.c.targets.zeroTo100 ? x : a));
     expect(quickest.b.acceleration).toBe(Math.max(...bars.map((x) => x.b.acceleration)));
-    const grippiest = bars.reduce((a, x) => (x.c.targets.lateralG > a.c.targets.lateralG ? x : a));
+    // 핸들링은 실차 제원이 아니라 게임 안 선회 한계 순서(사용자 결정 2026-12-02).
+    const gameG = (x: (typeof bars)[number]): number => HANDLING_META.cars[x.c.id]!.gameG;
+    const grippiest = bars.reduce((a, x) => (gameG(x) > gameG(a) ? x : a));
     expect(grippiest.b.handling).toBe(Math.max(...bars.map((x) => x.b.handling)));
     const bestBrakes = bars.reduce((a, x) => (x.c.targets.brake100m < a.c.targets.brake100m ? x : a));
     expect(bestBrakes.b.braking).toBe(Math.max(...bars.map((x) => x.b.braking)));
