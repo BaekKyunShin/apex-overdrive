@@ -7,16 +7,21 @@ export interface KeyHint {
   label: string;
 }
 
-/** 주행 중 아래 가운데 한 줄 안내(핵심만). */
+/** 주행 안내 위 줄: 운전에 쓰는 키(크게). 설명은 처음 하는 사람도 아는 말로. */
 export const DRIVE_HINTS: readonly KeyHint[] = [
-  { keys: ['↑', '↓'], label: '가속·브레이크' },
-  { keys: ['←', '→'], label: '조향' },
-  { keys: ['Space'], label: '핸드브레이크' },
+  { keys: ['↑'], label: '가속' },
+  { keys: ['↓'], label: '브레이크·후진' },
+  { keys: ['←', '→'], label: '핸들' },
+  { keys: ['Space'], label: '드리프트' },
   { keys: ['Shift'], label: '부스트' },
-  { keys: ['C'], label: '카메라' },
-  { keys: ['R'], label: '복귀' },
+];
+
+/** 주행 안내 아래 줄: 나머지 키(작게). */
+export const OTHER_HINTS: readonly KeyHint[] = [
+  { keys: ['C'], label: '시점 바꾸기' },
+  { keys: ['R'], label: '도로로 복귀' },
   { keys: ['Esc'], label: '일시정지' },
-  { keys: ['H'], label: '안내 끄기' },
+  { keys: ['H'], label: '안내 숨기기' },
 ];
 
 /** 일시정지 화면에만 더 보여 주는 키. */
@@ -29,7 +34,7 @@ export const EXTRA_HINTS: readonly KeyHint[] = [
 ];
 
 /** 일시정지 화면 전체 목록(주행 안내의 H 대신 EXTRA_HINTS의 H). */
-export const PAUSE_HINTS: readonly KeyHint[] = [...DRIVE_HINTS.filter((k) => k.keys[0] !== 'H'), ...EXTRA_HINTS];
+export const PAUSE_HINTS: readonly KeyHint[] = [...DRIVE_HINTS, ...OTHER_HINTS.filter((k) => k.keys[0] !== 'H'), ...EXTRA_HINTS];
 
 /** 키캡(메뉴 조작 안내 줄의 .k-key와 같은 모양) + 짧은 설명 묶음을 parent에 붙인다. */
 export function keycaps(parent: HTMLElement, hints: readonly KeyHint[], cls = ''): HTMLElement {
@@ -42,7 +47,7 @@ export function keycaps(parent: HTMLElement, hints: readonly KeyHint[], cls = ''
   return row;
 }
 
-/** 주행 조작 안내: 아래 가운데 흑연 판 위 키캡 한 줄(좁은 화면에서는 두 줄). 보일지는 Game이 정한다(매 레이스 출발 무렵·H). */
+/** 주행 조작 안내: 아래 가운데 흑연 판 위 키캡 두 줄(운전 키는 크게, 나머지는 작게). 보일지는 Game이 정한다(매 레이스 출발 무렵·H). */
 export class ControlsHint {
   private readonly root: HTMLElement;
   private shown = false;
@@ -50,7 +55,8 @@ export class ControlsHint {
   constructor(parent: HTMLElement) {
     this.root = h('div', 'ctl-hint', parent);
     this.root.setAttribute('aria-label', '조작 안내');
-    keycaps(this.root, DRIVE_HINTS);
+    keycaps(this.root, DRIVE_HINTS, 'keys--main');
+    keycaps(this.root, OTHER_HINTS, 'keys--sub');
   }
 
   get visible(): boolean {

@@ -237,8 +237,8 @@ describe('일시정지 — 조작 안내', () => {
 
   it('주행 키만 기본으로 보여 준다(키캡 + 설명)', () => {
     m.menu.show('pause');
-    expect(m.texts('.mn-pause__what:not(.is-dev)')).toEqual(['가속·브레이크', '조향', '핸드브레이크', '부스트', '카메라', '복귀', '일시정지', '주행 중 조작 안내']);
-    expect(m.$$('.mn-pause__caps:not(.is-dev)')[0]!.querySelectorAll('kbd')).toHaveLength(2);
+    expect(m.texts('.mn-pause__what:not(.is-dev)')).toEqual(['가속', '브레이크·후진', '핸들', '드리프트', '부스트', '시점 바꾸기', '도로로 복귀', '일시정지', '주행 중 조작 안내']);
+    expect(m.$$('.mn-pause__caps:not(.is-dev)')[0]!.querySelectorAll('kbd')).toHaveLength(1);
   });
 
   it('H(주행 중 조작 안내)는 플레이어 키라 주행 묶음에 있다 — 배포 빌드에서도 사라지지 않는다', () => {
@@ -250,8 +250,9 @@ describe('일시정지 — 조작 안내', () => {
   // 사용자 결정(2026-12-02): 한 가지 일에 키 하나 — 운전은 방향키, 부스트는 Shift.
   it('운전은 방향키, 부스트는 Shift 하나로만 적는다', () => {
     m.menu.show('pause');
-    expect(capsOf('가속·브레이크')).toEqual(['↑', '↓']);
-    expect(capsOf('조향')).toEqual(['←', '→']);
+    expect(capsOf('가속')).toEqual(['↑']);
+    expect(capsOf('브레이크·후진')).toEqual(['↓']);
+    expect(capsOf('핸들')).toEqual(['←', '→']);
     expect(capsOf('부스트')).toEqual(['Shift']);
     const caps = m.texts('.mn-pause__keys kbd');
     for (const k of ['W', 'A', 'S', 'D', 'N', 'P', 'B']) expect(caps).not.toContain(k);
