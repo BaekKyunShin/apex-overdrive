@@ -201,8 +201,8 @@
 
 | 검사 | 결과 |
 |---|---|
-| `npm test` | 1683 통과 |
-| `npm run test:browser` | 504 통과(파일 순서대로) |
+| `npm test` | 1684 통과 |
+| `npm run test:browser` | 512 통과(파일 순서대로) |
 | `npm run test:slow` | 73 통과(해안·도심 AI 완주 + 트랙 바꾸기) |
 | `npm run test:e2e` | 30 통과(크로미움 26 + WebKit 4) |
 | `npm run typecheck` / `npm run build` | 통과 |
