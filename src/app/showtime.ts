@@ -1,6 +1,7 @@
 import { clamp, lerp, smoothstep } from '../core/math';
 import { INTRO_DURATION } from '../render/camera/cinematic';
 import type { RacePhase } from '../sim/race/session';
+import type { HintLayout } from '../ui/hud/ControlsHint';
 
 /**
  * 레이스 연출 단계: 출발 전 시네마틱(intro) → 신호등 카운트다운(grid) → 경주(race) → 결승 슬로모션(finish) → 결과표(results).
@@ -41,7 +42,7 @@ export const SHOW = {
   /** 결승 연출 레터박스 두께(시네마틱 = 1). */
   finishBars: 0.55,
   /** GO 뒤 조작 안내가 남는 시간. */
-  hintAfterGo: 4,
+  hintAfterGo: 10,
 } as const;
 
 export interface Punch {
@@ -92,8 +93,6 @@ export function cooldownPedals(speed: number): { throttle: number; brake: number
 }
 
 export interface HintState {
-  /** 이번 게임(페이지)의 첫 레이스인지. */
-  first: boolean;
   phase: ShowPhase;
   /** GO 뒤 흐른 시간(초). */
   sinceGo: number;
@@ -101,11 +100,14 @@ export interface HintState {
   manual: boolean | null;
 }
 
-/** 조작 안내: 첫 레이스의 카운트다운과 출발 뒤 몇 초만. H로 직접 켜고 끈 값이 우선. */
-export function hintVisible(s: HintState): boolean {
-  if (s.manual !== null) return s.manual;
-  if (!s.first) return false;
-  return s.phase === 'grid' || (s.phase === 'race' && s.sinceGo < SHOW.hintAfterGo);
+/**
+ * 조작 안내: 매 레이스의 카운트다운 동안은 가운데에 크게, 출발하면 아래로 내려가 몇 초 더(SHOW.hintAfterGo).
+ * H로 직접 켜고 끈 값이 우선(켜 두면 카운트다운에는 크게, 달리는 중에는 아래).
+ */
+export function hintLayout(s: HintState): HintLayout {
+  const on = s.manual ?? (s.phase === 'grid' || (s.phase === 'race' && s.sinceGo < SHOW.hintAfterGo));
+  if (!on) return 'off';
+  return s.phase === 'grid' ? 'big' : 'normal';
 }
 
 export class Showtime {

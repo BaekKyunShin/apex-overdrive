@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { AERIAL, INTRO, INTRO_DURATION } from '../render/camera/cinematic';
 import type { RacePhase } from '../sim/race/session';
-import { SHOW, Showtime, cooldownPedals, goPunch, hintVisible, showOptionsFor, slowMotion, type ShowEvent } from './showtime';
+import { SHOW, Showtime, cooldownPedals, goPunch, hintLayout, showOptionsFor, slowMotion, type ShowEvent } from './showtime';
 
 const FULL = { intro: true, finish: true };
 const FAST = { intro: false, finish: false };
@@ -254,23 +254,30 @@ describe('연출을 켤지', () => {
 });
 
 describe('조작 안내', () => {
-  const base = { first: true, phase: 'grid' as const, sinceGo: 0, manual: null };
+  const base = { phase: 'grid' as const, sinceGo: 0, manual: null };
 
-  it('첫 레이스 카운트다운과 출발 뒤 몇 초 동안만 보인다', () => {
-    expect(hintVisible(base)).toBe(true);
-    expect(hintVisible({ ...base, phase: 'race', sinceGo: 1 })).toBe(true);
-    expect(hintVisible({ ...base, phase: 'race', sinceGo: SHOW.hintAfterGo + 0.1 })).toBe(false);
-    expect(hintVisible({ ...base, phase: 'intro' })).toBe(false);
-    expect(hintVisible({ ...base, phase: 'finish' })).toBe(false);
+  // 사용자 피드백(2026-12-02): 조작키가 게임 시작 때 나와야 한다 → 첫 레이스만이 아니라 매 레이스.
+  // 출발 전에만 보이므로 카운트다운 동안은 가운데에 크게, 출발하면 아래로 내려가 10초 더.
+  it('매 레이스 카운트다운 동안은 화면 가운데에 크게', () => {
+    expect(hintLayout(base)).toBe('big');
   });
 
-  it('두 번째 레이스부터는 숨긴다', () => {
-    expect(hintVisible({ ...base, first: false })).toBe(false);
+  it('출발하면 아래로 내려가 10초 동안 보이고 사라진다', () => {
+    expect(SHOW.hintAfterGo).toBe(10);
+    expect(hintLayout({ ...base, phase: 'race', sinceGo: 1 })).toBe('normal');
+    expect(hintLayout({ ...base, phase: 'race', sinceGo: 9.9 })).toBe('normal');
+    expect(hintLayout({ ...base, phase: 'race', sinceGo: 10.05 })).toBe('off');
+  });
+
+  it('시네마틱·결승 연출 중에는 없다', () => {
+    expect(hintLayout({ ...base, phase: 'intro' })).toBe('off');
+    expect(hintLayout({ ...base, phase: 'finish' })).toBe('off');
   });
 
   it('H로 직접 켜고 끈 값이 우선', () => {
-    expect(hintVisible({ ...base, manual: false })).toBe(false);
-    expect(hintVisible({ ...base, first: false, phase: 'race', sinceGo: 30, manual: true })).toBe(true);
+    expect(hintLayout({ ...base, manual: false })).toBe('off');
+    expect(hintLayout({ ...base, phase: 'race', sinceGo: 30, manual: true })).toBe('normal');
+    expect(hintLayout({ ...base, manual: true })).toBe('big');
   });
 });
 

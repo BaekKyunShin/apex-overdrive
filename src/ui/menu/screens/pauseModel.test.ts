@@ -4,14 +4,14 @@ import { controlGroups, pressAction, raceCells } from './pauseModel';
 
 /** 일시정지 화면이 받는 목록과 같은 모양(주행 키 + 개발 키가 섞여 있다). */
 const HINTS: readonly KeyHint[] = [
-  { keys: ['W', 'S'], label: '가속·브레이크' },
-  { keys: ['A', 'D'], label: '조향' },
-  { keys: ['Space'], label: '핸드브레이크' },
-  { keys: ['Shift'], label: '니트로' },
-  { keys: ['C'], label: '카메라' },
-  { keys: ['R'], label: '복귀' },
+  { keys: ['↑'], label: '가속' },
+  { keys: ['↓'], label: '브레이크·후진' },
+  { keys: ['←', '→'], label: '핸들' },
+  { keys: ['Space'], label: '드리프트' },
+  { keys: ['Shift'], label: '부스트' },
+  { keys: ['C'], label: '시점 바꾸기' },
+  { keys: ['R'], label: '도로로 복귀' },
   { keys: ['Esc'], label: '일시정지' },
-  { keys: ['↑', '↓', '←', '→'], label: '방향키로도 운전' },
   { keys: ['1', '2', '3'], label: '낮·노을·밤' },
   { keys: ['4', '5', '6', '7'], label: '맑음·비·안개·눈' },
   { keys: ['[', ']'], label: '차 바꾸기' },
@@ -24,7 +24,7 @@ describe('controlGroups — 조작 안내를 주행 키와 개발 키로 나눈�
     const groups = controlGroups(HINTS, false);
     expect(groups.map((g) => g.id)).toEqual(['drive']);
     expect(groups[0]!.label).toBe('주행 조작');
-    expect(groups[0]!.hints.map((h) => h.label)).toEqual(['가속·브레이크', '조향', '핸드브레이크', '니트로', '카메라', '복귀', '일시정지', '방향키로도 운전', '주행 중 조작 안내']);
+    expect(groups[0]!.hints.map((h) => h.label)).toEqual(['가속', '브레이크·후진', '핸들', '드리프트', '부스트', '시점 바꾸기', '도로로 복귀', '일시정지', '주행 중 조작 안내']);
   });
 
   it('H(주행 중 조작 안내 켜고 끄기)는 플레이어 키다: 배포 빌드에서도 주행 묶음에 남는다', () => {
@@ -42,13 +42,9 @@ describe('controlGroups — 조작 안내를 주행 키와 개발 키로 나눈�
     expect(groups[1]!.hints.map((h) => h.keys.join(''))).toEqual(['123', '4567', '[]', 'T']);
   });
 
-  it('니트로 칸에 대체 키 N을 함께 적는다(받은 목록은 고치지 않는다)', () => {
-    const nitro = controlGroups(HINTS, false)[0]!.hints.find((h) => h.label === '니트로')!;
-    expect(nitro.keys).toEqual(['Shift', 'N']);
-    expect(HINTS.find((h) => h.label === '니트로')!.keys).toEqual(['Shift']);
-    // 이미 적혀 있으면 두 번 넣지 않는다.
-    const again = controlGroups([{ keys: ['Shift', 'N'], label: '니트로' }], false)[0]!.hints[0]!;
-    expect(again.keys).toEqual(['Shift', 'N']);
+  it('부스트 칸은 Shift 하나뿐이다(대체 키를 붙이지 않는다)', () => {
+    const boost = controlGroups(HINTS, false)[0]!.hints.find((h) => h.label === '부스트')!;
+    expect(boost.keys).toEqual(['Shift']);
   });
 
   it('빠뜨리거나 두 번 넣는 안내가 없다', () => {

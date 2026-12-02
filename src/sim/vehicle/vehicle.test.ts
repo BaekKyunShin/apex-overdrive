@@ -30,6 +30,23 @@ function run(v: Vehicle, track: Track, seconds: number, input: Partial<DriverInp
 describe('Vehicle on flat ground', () => {
   const track = flatTrack();
 
+  // 사용자 결정(2026-12-02): R 복귀는 남기되 부스트 게이지를 채워 주는 허점은 막는다.
+  it('트랙 복귀(R): 지금 자리의 도로 가운데에 앞을 보고 멈춰 서고, 부스트 게이지는 그대로다', () => {
+    const v = makeCar(track);
+    run(v, track, 2, { throttle: 1 });
+    v.yaw += 2;
+    v.nitro = 0.2;
+    const s = v.q.s;
+    v.recover(track);
+    expect(v.speed).toBe(0);
+    expect(Math.abs(v.q.lateral)).toBeLessThan(0.05);
+    expect(Math.abs(v.q.s - s)).toBeLessThan(track.spacing);
+    expect(v.nitro).toBe(0.2);
+    const ref = makeCar(track);
+    ref.placeAt(track, v.q.s);
+    expect(v.yaw).toBeCloseTo(ref.yaw, 6);
+  });
+
   it('stays still with no input', () => {
     const v = makeCar(track);
     const x0 = v.x;
@@ -273,8 +290,19 @@ describe('브레이크 탭 드리프트(NFS식)', () => {
   it('살짝만 꺾었거나 느리면(시속 60km 미만) 톡 쳐도 드리프트가 아니다', () => {
     const light = carAt('mazda-rx7', 100);
     expect(Math.max(peakSlip(light, 0.15, { steer: LEFT * 0.3, brake: 1 }), peakSlip(light, 1.0, { steer: LEFT * 0.3, throttle: 1 }))).toBeLessThan(8 * DEG);
+    // 느릴 때 끝까지 꺾으면 회전 반경이 작아 차체가 드리프트와 반대쪽으로 비스듬해진다(뒷바퀴가 안쪽을 따라온다).
+    // 그래서 드리프트 쪽(꺾은 방향으로 뒤가 밀려나는 쪽) 미끄럼각과 드리프트 보조가 걸렸는지만 본다.
     const slow = carAt('mazda-rx7', 45);
-    expect(Math.max(peakSlip(slow, 0.15, { steer: LEFT, brake: 1 }), peakSlip(slow, 1.0, { steer: LEFT, throttle: 0.6 }))).toBeLessThan(8 * DEG);
+    let slide = 0;
+    let assisted = false;
+    const watch = (): void => {
+      slide = Math.max(slide, Math.sign(LEFT) * slow.bodySlipAngle);
+      assisted ||= slow.driftMode || slow.driftKick > 0;
+    };
+    run(slow, track, 0.15, { steer: LEFT, brake: 1 }, FULL_ASSISTS, watch);
+    run(slow, track, 1.0, { steer: LEFT, throttle: 0.6 }, FULL_ASSISTS, watch);
+    expect(assisted).toBe(false);
+    expect(slide).toBeLessThan(8 * DEG);
   });
 
   it('가속 페달을 밟은 채 브레이크를 톡 쳐도(왼발 브레이크) 드리프트로 들어간다', () => {

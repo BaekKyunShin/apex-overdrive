@@ -13,15 +13,6 @@ import type { RaceInfo } from '../types';
  */
 const DEV_KEYS: ReadonlySet<string> = new Set(['1', '2', '3', '4', '5', '6', '7', '[', ']', 'T']);
 
-/** 같은 일을 하는 다른 키: 그 키의 칸에 함께 적는다(니트로는 Shift 또는 N). */
-const ALT_KEYS: Readonly<Record<string, readonly string[]>> = { Shift: ['N'] };
-
-/** 대체 키를 붙인 안내(받은 것은 고치지 않는다). */
-function withAltKeys(hint: KeyHint): KeyHint {
-  const extra = hint.keys.flatMap((k) => ALT_KEYS[k] ?? []).filter((k) => !hint.keys.includes(k));
-  return extra.length === 0 ? hint : { ...hint, keys: [...hint.keys, ...extra] };
-}
-
 export interface ControlGroup {
   id: 'drive' | 'dev';
   label: string;
@@ -30,12 +21,12 @@ export interface ControlGroup {
 
 /**
  * 조작 안내 묶음: 주행 키는 늘, 개발 키는 dev(개발 서버)일 때만 따로 한 묶음으로.
- * 목록 자체(`PAUSE_HINTS`)는 건드리지 않고 화면 쪽에서 나누고 대체 키를 붙인다.
+ * 목록 자체(`PAUSE_HINTS`)는 건드리지 않고 화면 쪽에서 나눈다.
  * 수동 변속(Q/E)은 목록에 없다 — 지금은 모든 주행 보조 단계가 자동 변속이라 쓰이지 않는다.
  */
 export function controlGroups(hints: readonly KeyHint[], dev: boolean): ControlGroup[] {
   const isDev = (h: KeyHint): boolean => h.keys.every((k) => DEV_KEYS.has(k));
-  const groups: ControlGroup[] = [{ id: 'drive', label: '주행 조작', hints: hints.filter((h) => !isDev(h)).map(withAltKeys) }];
+  const groups: ControlGroup[] = [{ id: 'drive', label: '주행 조작', hints: hints.filter((h) => !isDev(h)) }];
   const devHints = hints.filter(isDev);
   if (dev && devHints.length > 0) groups.push({ id: 'dev', label: '개발', hints: devHints });
   return groups;

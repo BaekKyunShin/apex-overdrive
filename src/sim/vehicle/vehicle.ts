@@ -196,6 +196,11 @@ export class Vehicle {
     this.rpm = params.engine.idleRpm;
   }
 
+  /** 트랙 복귀(R): 지금 진행거리의 도로 가운데에 앞을 보고 멈춰 세운다. 부스트 게이지는 건드리지 않는다. */
+  recover(track: Track): void {
+    this.placeAt(track, this.q.s, 0);
+  }
+
   /** 트랙 진행거리 s, 횡오프셋 lateral 위치에 정지 상태로 놓는다. */
   placeAt(track: Track, s: number, lateral = 0): void {
     const i = Math.round(s / track.spacing) % track.count;
@@ -490,7 +495,7 @@ export class Vehicle {
       wheel.surface = surfaceAt(track, q.index, lat);
       const sens = clamp(1 - p.loadSensitivity * (wheel.load / nominal - 1), 0.75, 1.15);
       const grip = SURFACES[wheel.surface].grip * env.gripScale * sens;
-      const fyMax = p.muLat * (isFront ? 1 : p.rearGrip * rearKick) * grip * wheel.load;
+      const fyMax = p.muLat * (isFront ? 1 : p.rearGrip * rearKick) * (this.driftMode ? p.driftGrip : 1) * grip * wheel.load;
       const fxMaxBrake = p.muLong * grip * wheel.load;
       const fyRaw = fyMax * lateralCurve(slip, p.tire);
       sc.cs[i] = cs;

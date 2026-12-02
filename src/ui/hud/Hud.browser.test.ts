@@ -128,6 +128,48 @@ describe('Hud readouts', () => {
   });
 });
 
+// 사용자 피드백(2026-12-02): 게이지가 잘 안 보인다 → 시안 6개 중 ③-b(계기 왼쪽을 따라 휜 세로 호 + 이름표).
+describe('부스트 게이지', () => {
+  it('이름표: 남은 양(%), 「부스트」, 쓰는 키 Shift', () => {
+    hud.update(state({ nitro: 0.734 }), [], DT);
+    expect(text('.hud-boost__pct')).toBe('73%');
+    expect(text('.hud-boost__label')).toBe('부스트');
+    expect(text('.hud-boost kbd')).toBe('Shift');
+    hud.update(state({ nitro: 1 }), [], DT);
+    expect(text('.hud-boost__pct')).toBe('100%');
+    hud.update(state({ nitro: 0 }), [], DT);
+    expect(text('.hud-boost__pct')).toBe('0%');
+    expect(has('.hud-boost', 'is-empty')).toBe(true);
+  });
+
+  it('호는 계기 아래 틈이 아니라 계기 왼쪽 바깥에 세로로 서 있다', () => {
+    hud.update(state({ nitro: 0.5 }), [], DT);
+    const dial = q('.hud-tach').getBoundingClientRect();
+    const arc = q('.hud-nitro').getBoundingClientRect();
+    expect(arc.left).toBeLessThan(dial.left);
+    expect(arc.right).toBeLessThan(dial.left + dial.width * 0.3);
+    expect(arc.height).toBeGreaterThan(dial.height * 0.6);
+  });
+
+  // 이름표를 계기 밖(왼쪽 아래)에 두면 1280 화면에서 조작 안내와 맞닿는다 → 비어 있는 계기 아래 틈(기어 칸 밑)에.
+  it('이름표는 계기 안 아래 틈 — 기어 칸 밑, 가운데', () => {
+    hud.update(state({ nitro: 0.5 }), [], DT);
+    const dial = q('.hud-tach').getBoundingClientRect();
+    const gear = q('.hud-gear').getBoundingClientRect();
+    const tag = q('.hud-boost').getBoundingClientRect();
+    expect(tag.top).toBeGreaterThanOrEqual(gear.bottom);
+    expect(tag.bottom).toBeLessThanOrEqual(dial.bottom);
+    expect(Math.abs((tag.left + tag.right) / 2 - (dial.left + dial.right) / 2)).toBeLessThan(2);
+  });
+
+  it('드리프트 딱지·슬립스트림 표시는 부스트 호 바깥으로 비켜 선다', () => {
+    hud.update(state({ drifting: true, driftAngleDeg: 30, slipstream: 0.7 }), [], DT);
+    const arc = q('.hud-nitro').getBoundingClientRect();
+    expect(q('.hud-drift').getBoundingClientRect().right).toBeLessThanOrEqual(arc.left);
+    expect(q('.hud-ss').getBoundingClientRect().right).toBeLessThanOrEqual(arc.left);
+  });
+});
+
 describe('Hud 글자 규칙(정보 라벨은 한글, 관례 기호는 영어)', () => {
   it('랩·최고·직전 라벨은 한글이고 자간이 없다', () => {
     hud.update(state(), [], DT);

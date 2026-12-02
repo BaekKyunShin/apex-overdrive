@@ -1,3 +1,6 @@
+// 조작 안내 폭 시험이 게임과 같은 글꼴·상자 규칙으로 재도록 싣는다.
+import '../styles/fonts';
+import '../styles/global.css';
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { page } from 'vitest/browser';
 import { SaveStore } from '../../save/store';
@@ -83,14 +86,92 @@ describe('연출 층(레터박스·타이틀·검은 화면)', () => {
 });
 
 describe('조작 안내 키캡', () => {
-  it('키캡 한 줄을 만들고 켜고 끈다', () => {
+  /** 줄(.keys)마다 [키캡들, 설명] 목록. */
+  const rows = (): [string[], string][][] =>
+    [...host.querySelectorAll('.ctl-hint .keys')].map((row) =>
+      [...row.querySelectorAll('.keys__item')].map((it) => [
+        [...it.querySelectorAll('kbd')].map((k) => k.textContent ?? ''),
+        it.querySelector('.keys__label')!.textContent ?? '',
+      ]),
+    );
+  const px = (el: Element): number => parseFloat(getComputedStyle(el).fontSize);
+
+  it('키캡을 만들고 켜고 끈다', () => {
     const hint = new ControlsHint(host);
-    expect(host.querySelectorAll('.ctl-hint .keys__cap').length).toBeGreaterThan(6);
     expect(hint.visible).toBe(false);
     hint.setVisible(true);
     expect(q('.ctl-hint').classList.contains('is-on')).toBe(true);
     hint.setVisible(false);
     expect(q('.ctl-hint').classList.contains('is-on')).toBe(false);
+  });
+
+  it('1280×720에서도 운전 키 줄이 한 줄에 들어간다(계기·미니맵과 겹치지 않는 폭 안에서)', async () => {
+    const before = { width: window.innerWidth, height: window.innerHeight };
+    await page.viewport(1280, 720);
+    try {
+      const wide = document.createElement('div');
+      wide.style.cssText = 'position:fixed;inset:0';
+      document.body.appendChild(wide);
+      const hint = new ControlsHint(wide);
+      hint.setLayout('normal');
+      await document.fonts.ready;
+      const tops = [...wide.querySelectorAll('.keys--main .keys__item')].map((el) => Math.round(el.getBoundingClientRect().top));
+      expect(new Set(tops).size).toBe(1);
+      wide.remove();
+    } finally {
+      await page.viewport(before.width, before.height);
+    }
+  });
+
+  it('카운트다운용 큰 배치(big)는 가운데에 더 크게, 보통 배치는 아래에', () => {
+    const hint = new ControlsHint(host);
+    const el = q('.ctl-hint');
+    el.style.transition = 'none';
+    hint.setLayout('normal');
+    expect(hint.visible).toBe(true);
+    const normal = el.getBoundingClientRect();
+    hint.setLayout('big');
+    expect(hint.visible).toBe(true);
+    expect(el.classList.contains('is-big')).toBe(true);
+    const big = el.getBoundingClientRect();
+    const box = host.getBoundingClientRect();
+    expect(big.width).toBeGreaterThan(normal.width * 1.25);
+    expect(Math.abs((big.top + big.bottom) / 2 - (box.top + box.bottom) / 2)).toBeLessThan(box.height * 0.08);
+    expect(normal.bottom).toBeGreaterThan(box.bottom - box.height * 0.15);
+    hint.setLayout('off');
+    expect(hint.visible).toBe(false);
+    expect(el.classList.contains('is-big')).toBe(false);
+  });
+
+  // 사용자 피드백(2026-12-02): 안내가 작고, 「핸드브레이크」「복귀」 같은 말이 어색하다 → 쉬운 말, 주행 키는 크게.
+  it('위 줄은 운전 키, 아래 줄은 나머지 — 쉬운 말로', () => {
+    new ControlsHint(host);
+    expect(rows()).toEqual([
+      [
+        [['↑'], '가속'],
+        [['↓'], '브레이크·후진'],
+        [['←', '→'], '핸들'],
+        [['Space'], '드리프트'],
+        [['Shift'], '부스트'],
+      ],
+      [
+        [['C'], '시점 바꾸기'],
+        [['R'], '도로로 복귀'],
+        [['Esc'], '일시정지'],
+        [['H'], '안내 숨기기'],
+      ],
+    ]);
+  });
+
+  it('운전 키 줄은 예전 한 줄(설명 14·키캡 12 단위)보다 크고, 아래 줄보다 크다', () => {
+    new ControlsHint(host);
+    const [main, extra] = [...host.querySelectorAll('.ctl-hint .keys')];
+    const mainLabel = px(main!.querySelector('.keys__label')!);
+    const extraLabel = px(extra!.querySelector('.keys__label')!);
+    expect(mainLabel).toBeGreaterThanOrEqual(16);
+    expect(mainLabel).toBeGreaterThan(extraLabel * 1.15);
+    const capH = (row: Element): number => row.querySelector('.keys__cap')!.getBoundingClientRect().height;
+    expect(capH(main!)).toBeGreaterThan(capH(extra!) * 1.25);
   });
 });
 

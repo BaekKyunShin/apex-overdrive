@@ -67,6 +67,10 @@ describe('키보드 조향 응답', () => {
     it(`${car.id}: 시속 160km에서 조향 키를 1.5초 꾹 누르면 30° 넘게 돈다`, () => {
       expect(turnDeg(car.id, 160)).toBeGreaterThan(30);
     });
+    // 사용자 피드백(2026-12-02): 방향키로 꺾어도 덜 돈다. 앞바퀴는 이미 접지 한계 각도라 조향각이 아니라 코너 접지력을 올린다.
+    it(`${car.id}: 시속 100km에서 조향 키를 1.5초 꾹 누르면 55° 넘게 돈다`, () => {
+      expect(turnDeg(car.id, 100)).toBeGreaterThan(55);
+    });
   }
 
   it('ferrari-812-competizione: 시속 160km에서 조향 키를 1.5초 꾹 누르면 38° 넘게 돈다', () => {

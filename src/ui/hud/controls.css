@@ -42,15 +42,20 @@
   color: var(--mute);
 }
 
-/* HUD: 미니맵과 계기 사이, 바닥에서 조금 위. 곧은 흑연 판 위에 한 줄(좁으면 두 줄). */
+/* HUD: 미니맵과 계기 사이, 바닥에서 조금 위. 곧은 흑연 판 위에 두 줄 — 운전 키(크게) · 나머지(작게). */
 .ctl-hint {
   position: absolute;
   left: 50%;
   bottom: calc(36 * var(--u));
   z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(14 * var(--u));
   width: max-content;
-  max-width: calc(100% - 848 * var(--u));
-  padding: calc(12 * var(--u)) calc(20 * var(--u));
+  /* 양옆은 미니맵·계기(+ 계기 왼쪽 부스트 호) 자리 */
+  max-width: calc(100% - 800 * var(--u));
+  padding: calc(18 * var(--u)) calc(28 * var(--u)) calc(16 * var(--u));
   border-radius: var(--r-panel);
   background: rgba(var(--ink-rgb), 0.78);
   box-shadow: inset 0 0 0 1px var(--hair);
@@ -59,12 +64,47 @@
   transform: translate(-50%, calc(10 * var(--u)));
   transition:
     opacity 0.6s,
-    transform 0.6s cubic-bezier(0.2, 0.9, 0.25, 1);
+    bottom 0.7s cubic-bezier(0.2, 0.9, 0.25, 1),
+    transform 0.7s cubic-bezier(0.2, 0.9, 0.25, 1);
+}
+
+/* 위 줄: 처음 하는 사람이 가장 먼저 봐야 할 운전 키 */
+.ctl-hint .keys--main {
+  gap: var(--s-12) calc(36 * var(--u));
+}
+
+.ctl-hint .keys--main .keys__cap {
+  min-width: max(30px, calc(40 * var(--u)));
+  height: max(30px, calc(40 * var(--u)));
+  padding: 0 max(8px, calc(12 * var(--u)));
+  font-size: var(--fs-16);
+}
+
+.ctl-hint .keys--main .keys__label {
+  font-size: var(--fs-20);
+  color: var(--paper);
+}
+
+/* 아래 줄: 위 줄과 헤어라인으로 나눈다 */
+.ctl-hint .keys--sub {
+  align-self: stretch;
+  padding-top: calc(14 * var(--u));
+  border-top: 1px solid var(--hair);
 }
 
 .ctl-hint.is-on {
   opacity: 1;
   transform: translate(-50%, 0);
+}
+
+/* 카운트다운: 차가 서 있는 동안만 화면 가운데에 크게(출발하면 아래로 미끄러지며 줄어든다). */
+.ctl-hint.is-big {
+  bottom: 50%;
+  transform: translate(-50%, 50%) scale(1.3);
+}
+
+.ctl-hint.is-on.is-big {
+  transform: translate(-50%, 50%) scale(1.4);
 }
 
 @media (prefers-reduced-motion: reduce) {

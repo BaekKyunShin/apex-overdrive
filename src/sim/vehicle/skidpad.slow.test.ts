@@ -52,9 +52,10 @@ describe('dynamic skidpad', () => {
       const g = (lo * lo) / SKIDPAD_RADIUS / 9.81;
       // 목표보다 약하면 안 된다(스탯 바보다 못 돌면 안 됨). 넘치는 쪽은 넉넉히: 여기서는 살짝 미끄러지며
       // 선을 지키는 것도 '버팀'으로 치므로, 뒤가 먼저 한계에 닿는 차(911 RR·고다운포스)는 정상 상태 계산보다 더 버틴다.
+      // 게임 접지력을 1.75배로 올린 뒤(2026-12-02) 그 차이가 조금 커졌다(911 1.14 → 1.20).
       const ratio = g / gameTargets(spec).lateralG;
       expect(ratio).toBeGreaterThan(0.92);
-      expect(ratio).toBeLessThan(1.18);
+      expect(ratio).toBeLessThan(1.22);
     });
   }
 });
