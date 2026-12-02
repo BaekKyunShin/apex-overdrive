@@ -18,6 +18,16 @@ export function backPrompt(ctx: MenuContext, label = '뒤로'): Prompt {
   return { keys: ['Esc'], label, action: () => ctx.back() };
 }
 
+/**
+ * 「F 전체 화면」(타이틀·메인·일시정지 조작 안내 줄의 끝 칸). F 키 자체는 App이 어디서나 듣는다.
+ * 지원하지 않는 브라우저(아이폰 사파리)면 빈 목록.
+ */
+export function fullscreenPrompt(ctx: MenuContext): Prompt[] {
+  const toggle = ctx.on.toggleFullscreen;
+  if (!toggle || !ctx.on.canFullscreen?.()) return [];
+  return [{ keys: ['F'], label: '전체 화면', action: () => toggle() }];
+}
+
 /** 선택 키(Enter·숫자판 Enter·Space). */
 export function isSelectKey(e: KeyboardEvent): boolean {
   return isSelectCode(e.code);

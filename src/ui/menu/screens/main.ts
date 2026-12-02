@@ -6,7 +6,7 @@ import { h } from '../../kit/dom';
 import { TRACK_MAP_H, cells, menuList, panel, trackHead } from '../../kit/parts';
 import { nextRace } from '../model';
 import type { ScreenRender } from '../types';
-import { MOVE_V, SELECT, backPrompt } from './common';
+import { MOVE_V, SELECT, backPrompt, fullscreenPrompt } from './common';
 import { trackHeadData } from './setupModel';
 
 /**
@@ -54,7 +54,7 @@ export const main: ScreenRender = (ctx, root) => {
   const toCredits = (): void => ctx.go('credits');
 
   return {
-    prompts: [MOVE_V, SELECT, backPrompt(ctx, '타이틀'), { keys: ['C'], label: '크레딧', action: toCredits }],
+    prompts: [MOVE_V, SELECT, backPrompt(ctx, '타이틀'), { keys: ['C'], label: '크레딧', action: toCredits }, ...fullscreenPrompt(ctx)],
     focus: list.items[0],
     onKey(e) {
       if (e.code !== 'KeyC') return false;

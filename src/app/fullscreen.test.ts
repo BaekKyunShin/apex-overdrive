@@ -1,0 +1,178 @@
+import { describe, expect, it } from 'vitest';
+import { ESC_SWALLOW_MS, FullscreenControl, isFullscreenKey, type FullscreenDoc, type KeyboardLock } from './fullscreen';
+
+/** 문서 흉내: 요청하면 바로 전체 화면이 되고 fullscreenchange를 쏜다. */
+function fakeDoc(enabled = true): FullscreenDoc & { requests: number; exits: number; refuse: boolean; browserExit(): void } {
+  const doc = Object.assign(new EventTarget(), {
+    fullscreenEnabled: enabled,
+    fullscreenElement: null as Element | null,
+    requests: 0,
+    exits: 0,
+    refuse: false,
+    documentElement: {
+      requestFullscreen: async (): Promise<void> => {
+        doc.requests++;
+        // 사용자 입력 없이 부르면 브라우저가 거절한다.
+        if (doc.refuse) throw new TypeError('Permissions check failed');
+        doc.fullscreenElement = {} as Element;
+        doc.dispatchEvent(new Event('fullscreenchange'));
+      },
+    },
+    exitFullscreen: async (): Promise<void> => {
+      doc.exits++;
+      doc.fullscreenElement = null;
+      doc.dispatchEvent(new Event('fullscreenchange'));
+    },
+    /** 브라우저가 스스로 끈다(사파리·파이어폭스의 Esc, 크롬의 Esc 길게 누르기). */
+    browserExit(): void {
+      doc.fullscreenElement = null;
+      doc.dispatchEvent(new Event('fullscreenchange'));
+    },
+  });
+  return doc;
+}
+
+function fakeKeyboard(): KeyboardLock & { locked: string[] | null } {
+  const kb = {
+    locked: null as string[] | null,
+    lock: async (keys?: string[]): Promise<void> => {
+      kb.locked = keys ?? [];
+    },
+    unlock: (): void => {
+      kb.locked = null;
+    },
+  };
+  return kb;
+}
+
+describe('전체 화면 켜고 끄기', () => {
+  it('지원하지 않는 브라우저(아이폰 사파리)에서는 켜지 않는다', async () => {
+    const doc = fakeDoc(false);
+    const fs = new FullscreenControl(doc);
+    expect(fs.supported).toBe(false);
+    await fs.toggle();
+    expect(doc.requests).toBe(0);
+  });
+
+  it('켜면 문서 전체를 전체 화면으로 하고, Esc를 게임이 받도록 키보드를 잠근다(크롬·엣지)', async () => {
+    const doc = fakeDoc();
+    const kb = fakeKeyboard();
+    const fs = new FullscreenControl(doc, kb);
+    await fs.toggle();
+    expect(doc.requests).toBe(1);
+    expect(fs.active).toBe(true);
+    expect(kb.locked).toEqual(['Escape']);
+  });
+
+  it('한 번 더 누르면 끄고 잠금을 푼다. 우리가 끈 것은 브라우저가 끈 것으로 치지 않는다', async () => {
+    const doc = fakeDoc();
+    const kb = fakeKeyboard();
+    const fs = new FullscreenControl(doc, kb);
+    let browserExits = 0;
+    fs.addEventListener('browserexit', () => browserExits++);
+    await fs.toggle();
+    await fs.toggle();
+    expect(doc.exits).toBe(1);
+    expect(fs.active).toBe(false);
+    expect(kb.locked).toBeNull();
+    expect(browserExits).toBe(0);
+  });
+
+  it('브라우저가 스스로 끄면 browserexit를 알리고 잠금을 푼다', async () => {
+    const doc = fakeDoc();
+    const kb = fakeKeyboard();
+    const fs = new FullscreenControl(doc, kb);
+    let browserExits = 0;
+    fs.addEventListener('browserexit', () => browserExits++);
+    await fs.toggle();
+    doc.browserExit();
+    expect(browserExits).toBe(1);
+    expect(kb.locked).toBeNull();
+    // 우리가 끈 뒤에 다시 켜고 브라우저가 끄는 경우도 브라우저 해제다(앞의 '우리가 끔' 표시가 남지 않는다).
+    await fs.toggle();
+    await fs.toggle();
+    await fs.toggle();
+    doc.browserExit();
+    expect(browserExits).toBe(2);
+  });
+
+  it('키보드 잠금이 없는 브라우저(사파리·파이어폭스)에서도 켜고 끈다', async () => {
+    const doc = fakeDoc();
+    const fs = new FullscreenControl(doc);
+    await fs.toggle();
+    expect(fs.active).toBe(true);
+    await fs.toggle();
+    expect(fs.active).toBe(false);
+  });
+
+  it('브라우저가 요청을 거절해도(사용자 입력 없음) 오류 없이 지나간다', async () => {
+    const doc = fakeDoc();
+    doc.refuse = true;
+    const kb = fakeKeyboard();
+    const fs = new FullscreenControl(doc, kb);
+    await expect(fs.toggle()).resolves.toBeUndefined();
+    expect(fs.active).toBe(false);
+    expect(kb.locked).toBeNull();
+  });
+});
+
+describe('브라우저가 끈 직후의 Esc', () => {
+  const esc = (timeStamp: number) => ({ code: 'Escape', timeStamp });
+
+  it('브라우저가 Esc로 전체 화면을 끈 직후 같은 Esc가 뒤따라 오면 삼킨다(일시정지가 곧바로 풀리지 않게)', async () => {
+    const doc = fakeDoc();
+    let now = 1000;
+    const fs = new FullscreenControl(doc, undefined, () => now);
+    await fs.toggle();
+    now = 5000;
+    doc.browserExit();
+    expect(fs.swallowsEsc(esc(5000 + 50))).toBe(true);
+    expect(fs.swallowsEsc(esc(5000 + ESC_SWALLOW_MS + 1))).toBe(false);
+  });
+
+  it('브라우저 해제가 없었거나 우리가 끈 경우, Esc가 아닌 키는 삼키지 않는다', async () => {
+    const doc = fakeDoc();
+    let now = 1000;
+    const fs = new FullscreenControl(doc, undefined, () => now);
+    expect(fs.swallowsEsc(esc(1000))).toBe(false);
+    await fs.toggle();
+    now = 2000;
+    await fs.toggle();
+    expect(fs.swallowsEsc(esc(2010))).toBe(false);
+    await fs.toggle();
+    now = 3000;
+    doc.browserExit();
+    expect(fs.swallowsEsc({ code: 'KeyF', timeStamp: 3010 })).toBe(false);
+  });
+});
+
+describe('F 키', () => {
+  const key = (over: Partial<Parameters<typeof isFullscreenKey>[0]> = {}) => ({
+    code: 'KeyF',
+    repeat: false,
+    ctrlKey: false,
+    metaKey: false,
+    altKey: false,
+    target: null,
+    ...over,
+  });
+
+  it('F 한 번(꾹 누른 반복은 아님)', () => {
+    expect(isFullscreenKey(key())).toBe(true);
+    expect(isFullscreenKey(key({ repeat: true }))).toBe(false);
+    expect(isFullscreenKey(key({ code: 'KeyG' }))).toBe(false);
+  });
+
+  it('조합키(⌘F·Ctrl+F 찾기 등)는 브라우저에 맡긴다', () => {
+    expect(isFullscreenKey(key({ metaKey: true }))).toBe(false);
+    expect(isFullscreenKey(key({ ctrlKey: true }))).toBe(false);
+    expect(isFullscreenKey(key({ altKey: true }))).toBe(false);
+  });
+
+  it('글자를 입력하는 칸에서는 F가 글자다', () => {
+    expect(isFullscreenKey(key({ target: { tagName: 'INPUT' } }))).toBe(false);
+    expect(isFullscreenKey(key({ target: { tagName: 'TEXTAREA' } }))).toBe(false);
+    expect(isFullscreenKey(key({ target: { tagName: 'DIV', isContentEditable: true } }))).toBe(false);
+    expect(isFullscreenKey(key({ target: { tagName: 'BUTTON' } }))).toBe(true);
+  });
+});

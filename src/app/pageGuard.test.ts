@@ -93,12 +93,27 @@ describe('탭·창 이벤트 연결', () => {
     expect(leave(win).asked).toBe(false);
   });
 
+  it('브라우저가 전체 화면을 끄면(사파리·파이어폭스의 Esc) 레이스 중일 때 멈춘다', () => {
+    const { doc, win } = page();
+    const fullscreen = new EventTarget();
+    let state: GuardState = RACING;
+    let pauses = 0;
+    watchPage(doc, win, { state: () => state, pause: () => pauses++ }, fullscreen);
+    fullscreen.dispatchEvent(new Event('browserexit'));
+    expect(pauses).toBe(1);
+    state = { ...RACING, racing: false, underway: false };
+    fullscreen.dispatchEvent(new Event('browserexit'));
+    expect(pauses).toBe(1);
+  });
+
   it('연결을 끊으면 더 듣지 않는다', () => {
     const { doc, win } = page();
+    const fullscreen = new EventTarget();
     let pauses = 0;
-    const off = watchPage(doc, win, { state: () => RACING, pause: () => pauses++ });
+    const off = watchPage(doc, win, { state: () => RACING, pause: () => pauses++ }, fullscreen);
     off();
     win.dispatchEvent(new Event('blur'));
+    fullscreen.dispatchEvent(new Event('browserexit'));
     expect(pauses).toBe(0);
     expect(leave(win).asked).toBe(false);
   });

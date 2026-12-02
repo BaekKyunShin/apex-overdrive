@@ -40,6 +40,10 @@ export interface MenuHandlers {
   qualityAdvice?(): QualityAdvice | undefined;
   /** 품질을 낮추고 다시 열어 바로 출발한다(App). */
   applyQuality?(level: QualityLevel): void;
+  /** 이 브라우저가 전체 화면을 지원하는가(아니면 조작 안내 줄의 F를 숨긴다). */
+  canFullscreen?(): boolean;
+  /** 전체 화면 켜고 끄기(F 키와 같은 일). */
+  toggleFullscreen?(): void;
 }
 
 /** 진행 중인 레이스 요약. */

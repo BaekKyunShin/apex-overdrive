@@ -2,7 +2,7 @@ import './title.css';
 import { LOGO_COLORS, LOGO_NAME, stackedSvg } from '../../../core/brand/logo';
 import { h } from '../../kit/dom';
 import type { ScreenRender } from '../types';
-import { isSelectKey } from './common';
+import { fullscreenPrompt, isSelectKey } from './common';
 
 /**
  * 타이틀: 세로 로고(직접 그린 APEX / OVERDRIVE + A 속 빨간 삼각형)가 왼쪽 아래에 선다(차를 가리지 않는다).
@@ -21,7 +21,7 @@ export const title: ScreenRender = (ctx, root) => {
   root.addEventListener('click', start);
 
   return {
-    prompts: [{ keys: ['Enter'], label: '시작', action: start }],
+    prompts: [{ keys: ['Enter'], label: '시작', action: start }, ...fullscreenPrompt(ctx)],
     onKey(e) {
       if (!isSelectKey(e)) return false;
       if (!e.repeat) start();
