@@ -41,7 +41,7 @@ export const SHOW = {
   /** 결승 연출 레터박스 두께(시네마틱 = 1). */
   finishBars: 0.55,
   /** GO 뒤 조작 안내가 남는 시간. */
-  hintAfterGo: 4,
+  hintAfterGo: 8,
 } as const;
 
 export interface Punch {
@@ -92,8 +92,6 @@ export function cooldownPedals(speed: number): { throttle: number; brake: number
 }
 
 export interface HintState {
-  /** 이번 게임(페이지)의 첫 레이스인지. */
-  first: boolean;
   phase: ShowPhase;
   /** GO 뒤 흐른 시간(초). */
   sinceGo: number;
@@ -101,10 +99,9 @@ export interface HintState {
   manual: boolean | null;
 }
 
-/** 조작 안내: 첫 레이스의 카운트다운과 출발 뒤 몇 초만. H로 직접 켜고 끈 값이 우선. */
+/** 조작 안내: 매 레이스의 카운트다운과 출발 뒤 몇 초만. H로 직접 켜고 끈 값이 우선. */
 export function hintVisible(s: HintState): boolean {
   if (s.manual !== null) return s.manual;
-  if (!s.first) return false;
   return s.phase === 'grid' || (s.phase === 'race' && s.sinceGo < SHOW.hintAfterGo);
 }
 

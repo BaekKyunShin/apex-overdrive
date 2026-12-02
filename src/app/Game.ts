@@ -220,9 +220,7 @@ export class Game {
   private readonly ndc = new Vector3();
   /** 시네마틱을 시작한 시각(그보다 먼저 눌린 키 = 출발 버튼은 건너뛰기로 치지 않는다). */
   private introStamp = 0;
-  /** 카운트다운까지 간 레이스 수(첫 레이스에만 조작 안내). */
-  private racesStarted = 0;
-  private hintFirst = true;
+  /** H로 직접 켜고 끈 조작 안내(없으면 null = 매 레이스 출발 무렵에만). 이번 게임(페이지) 동안 다음 레이스에도 이어진다. */
   private hintManual: boolean | null = null;
   /** 결승 뒤: 플레이어 대신 차를 천천히 세운다. */
   private cooldown = false;
@@ -735,8 +733,6 @@ export class Game {
     // 트랙에 항공 첫 컷(해안 코스의 바다)이 있으면 시네마틱이 그만큼 길다.
     const phase = this.show.begin(withIntro, introDuration(this.def.introAerial));
     this.introStamp = performance.now();
-    this.hintFirst = this.racesStarted === 0;
-    this.hintManual = null;
     this.cooldown = false;
     this.finishFlash = 0;
     this.cinema.clear();
@@ -762,7 +758,6 @@ export class Game {
         this.hud.setVisible(true);
         break;
       case 'go':
-        this.racesStarted++;
         // 엔진 굉음 강조(소리 접점: 소리는 첫 입력 뒤에 켜진다).
         if (this.audio) launchCue(this.audio);
         break;
@@ -862,7 +857,7 @@ export class Game {
   private updateShowScreen(): void {
     const s = this.show;
     this.cinema.update({ letterbox: s.letterbox, title: s.title, fade: s.fade, skippable: s.phase === 'intro' });
-    this.hint.setVisible(hintVisible({ first: this.hintFirst, phase: s.phase, sinceGo: s.phase === 'race' ? s.t : 0, manual: this.hintManual }));
+    this.hint.setVisible(hintVisible({ phase: s.phase, sinceGo: s.phase === 'race' ? s.t : 0, manual: this.hintManual }));
     if (s.phase !== this.shownPhase) {
       this.shownPhase = s.phase;
       document.documentElement.dataset.phase = s.phase;
@@ -955,9 +950,7 @@ export class Game {
     const kb = this.keyboard;
     // 트랙 복귀는 경주 중에만(결과표의 R 다시 하기는 메뉴가 받는다. 출발 전·결승 연출 중에는 무시).
     if (kb.wasPressed('reset') && this.show.phase === 'race') {
-      const v = this.vehicle;
-      v.placeAt(this.track, v.q.s, 0);
-      v.nitro = 1;
+      this.vehicle.recover(this.track);
       this.savePrev();
       this.chase.snap(this.cameraTarget());
       this.far.snap(this.cameraTarget());

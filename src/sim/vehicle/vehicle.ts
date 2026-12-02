@@ -196,6 +196,11 @@ export class Vehicle {
     this.rpm = params.engine.idleRpm;
   }
 
+  /** 트랙 복귀(R): 지금 진행거리의 도로 가운데에 앞을 보고 멈춰 세운다. 부스트 게이지는 건드리지 않는다. */
+  recover(track: Track): void {
+    this.placeAt(track, this.q.s, 0);
+  }
+
   /** 트랙 진행거리 s, 횡오프셋 lateral 위치에 정지 상태로 놓는다. */
   placeAt(track: Track, s: number, lateral = 0): void {
     const i = Math.round(s / track.spacing) % track.count;

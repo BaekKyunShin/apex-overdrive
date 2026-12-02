@@ -7,30 +7,27 @@ export type Action =
   | 'right'
   | 'handbrake'
   | 'nitro'
-  | 'shiftUp'
-  | 'shiftDown'
   | 'camera'
   | 'reset'
   | 'pause'
-  | 'lookBack'
   | 'devCarPrev'
   | 'devCarNext'
   | 'devAssist';
 
-/** KeyboardEvent.code 기준(자판 배열·한글 입력 상태와 무관). */
+/**
+ * KeyboardEvent.code 기준(자판 배열·한글 입력 상태와 무관).
+ * 한 가지 일에 키 하나(헷갈리지 않게): 운전은 방향키, 부스트(nitro)는 Shift, 일시정지는 Esc. 변속은 언제나 자동이다.
+ */
 export const DEFAULT_BINDINGS: Readonly<Record<Action, readonly string[]>> = {
-  throttle: ['KeyW', 'ArrowUp'],
-  brake: ['KeyS', 'ArrowDown'],
-  left: ['KeyA', 'ArrowLeft'],
-  right: ['KeyD', 'ArrowRight'],
+  throttle: ['ArrowUp'],
+  brake: ['ArrowDown'],
+  left: ['ArrowLeft'],
+  right: ['ArrowRight'],
   handbrake: ['Space'],
-  nitro: ['ShiftLeft', 'ShiftRight', 'KeyN'],
-  shiftUp: ['KeyE'],
-  shiftDown: ['KeyQ'],
+  nitro: ['ShiftLeft', 'ShiftRight'],
   camera: ['KeyC'],
   reset: ['KeyR'],
-  pause: ['Escape', 'KeyP'],
-  lookBack: ['KeyB'],
+  pause: ['Escape'],
   devCarPrev: ['BracketLeft'],
   devCarNext: ['BracketRight'],
   devAssist: ['KeyT'],
@@ -92,8 +89,8 @@ export class KeyboardInput {
     out.steer = (this.isDown('right') ? 1 : 0) - (this.isDown('left') ? 1 : 0);
     out.handbrake = this.isDown('handbrake');
     out.nitro = this.isDown('nitro');
-    out.shiftUp = this.wasPressed('shiftUp');
-    out.shiftDown = this.wasPressed('shiftDown');
+    out.shiftUp = false;
+    out.shiftDown = false;
     out.steerMode = 'keyboard';
     return out;
   }

@@ -237,7 +237,7 @@ describe('일시정지 — 조작 안내', () => {
 
   it('주행 키만 기본으로 보여 준다(키캡 + 설명)', () => {
     m.menu.show('pause');
-    expect(m.texts('.mn-pause__what:not(.is-dev)')).toEqual(['가속·브레이크', '조향', '핸드브레이크', '니트로', '카메라', '복귀', '일시정지', '방향키로도 운전', '주행 중 조작 안내']);
+    expect(m.texts('.mn-pause__what:not(.is-dev)')).toEqual(['가속·브레이크', '조향', '핸드브레이크', '부스트', '카메라', '복귀', '일시정지', '주행 중 조작 안내']);
     expect(m.$$('.mn-pause__caps:not(.is-dev)')[0]!.querySelectorAll('kbd')).toHaveLength(2);
   });
 
@@ -247,9 +247,14 @@ describe('일시정지 — 조작 안내', () => {
     expect(m.$$('.mn-pause__what').find((el) => el.textContent === '주행 중 조작 안내')!.classList.contains('is-dev')).toBe(false);
   });
 
-  it('니트로 칸에 Shift와 대체 키 N이 함께 있다', () => {
+  // 사용자 결정(2026-12-02): 한 가지 일에 키 하나 — 운전은 방향키, 부스트는 Shift.
+  it('운전은 방향키, 부스트는 Shift 하나로만 적는다', () => {
     m.menu.show('pause');
-    expect(capsOf('니트로')).toEqual(['Shift', 'N']);
+    expect(capsOf('가속·브레이크')).toEqual(['↑', '↓']);
+    expect(capsOf('조향')).toEqual(['←', '→']);
+    expect(capsOf('부스트')).toEqual(['Shift']);
+    const caps = m.texts('.mn-pause__keys kbd');
+    for (const k of ['W', 'A', 'S', 'D', 'N', 'P', 'B']) expect(caps).not.toContain(k);
   });
 
   it('쓰이지 않는 수동 변속(Q/E)은 적지 않는다', () => {

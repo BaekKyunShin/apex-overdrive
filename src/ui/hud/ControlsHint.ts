@@ -9,10 +9,10 @@ export interface KeyHint {
 
 /** 주행 중 아래 가운데 한 줄 안내(핵심만). */
 export const DRIVE_HINTS: readonly KeyHint[] = [
-  { keys: ['W', 'S'], label: '가속·브레이크' },
-  { keys: ['A', 'D'], label: '조향' },
+  { keys: ['↑', '↓'], label: '가속·브레이크' },
+  { keys: ['←', '→'], label: '조향' },
   { keys: ['Space'], label: '핸드브레이크' },
-  { keys: ['Shift'], label: '니트로' },
+  { keys: ['Shift'], label: '부스트' },
   { keys: ['C'], label: '카메라' },
   { keys: ['R'], label: '복귀' },
   { keys: ['Esc'], label: '일시정지' },
@@ -21,7 +21,6 @@ export const DRIVE_HINTS: readonly KeyHint[] = [
 
 /** 일시정지 화면에만 더 보여 주는 키. */
 export const EXTRA_HINTS: readonly KeyHint[] = [
-  { keys: ['↑', '↓', '←', '→'], label: '방향키로도 운전' },
   { keys: ['1', '2', '3'], label: '낮·노을·밤' },
   { keys: ['4', '5', '6', '7'], label: '맑음·비·안개·눈' },
   { keys: ['[', ']'], label: '차 바꾸기' },
@@ -43,7 +42,7 @@ export function keycaps(parent: HTMLElement, hints: readonly KeyHint[], cls = ''
   return row;
 }
 
-/** 주행 조작 안내: 아래 가운데 흑연 판 위 키캡 한 줄(좁은 화면에서는 두 줄). 보일지는 Game이 정한다(첫 레이스·H). */
+/** 주행 조작 안내: 아래 가운데 흑연 판 위 키캡 한 줄(좁은 화면에서는 두 줄). 보일지는 Game이 정한다(매 레이스 출발 무렵·H). */
 export class ControlsHint {
   private readonly root: HTMLElement;
   private shown = false;

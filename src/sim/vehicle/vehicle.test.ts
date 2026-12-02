@@ -30,6 +30,23 @@ function run(v: Vehicle, track: Track, seconds: number, input: Partial<DriverInp
 describe('Vehicle on flat ground', () => {
   const track = flatTrack();
 
+  // 사용자 결정(2026-12-02): R 복귀는 남기되 부스트 게이지를 채워 주는 허점은 막는다.
+  it('트랙 복귀(R): 지금 자리의 도로 가운데에 앞을 보고 멈춰 서고, 부스트 게이지는 그대로다', () => {
+    const v = makeCar(track);
+    run(v, track, 2, { throttle: 1 });
+    v.yaw += 2;
+    v.nitro = 0.2;
+    const s = v.q.s;
+    v.recover(track);
+    expect(v.speed).toBe(0);
+    expect(Math.abs(v.q.lateral)).toBeLessThan(0.05);
+    expect(Math.abs(v.q.s - s)).toBeLessThan(track.spacing);
+    expect(v.nitro).toBe(0.2);
+    const ref = makeCar(track);
+    ref.placeAt(track, v.q.s);
+    expect(v.yaw).toBeCloseTo(ref.yaw, 6);
+  });
+
   it('stays still with no input', () => {
     const v = makeCar(track);
     const x0 = v.x;
