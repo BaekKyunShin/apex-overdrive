@@ -88,15 +88,26 @@ export function steadyStateLateralG(p: VehicleParams, radius = SKIDPAD_RADIUS): 
 }
 
 /** 상용 아케이드 레이싱처럼 코너 접지력은 실차보다 높게, 제동거리는 짧게(차종 간 차이·순서는 그대로). */
-export const GAME_GRIP = 1.75;
-/** 드리프트 중 옆미끄럼 마찰의 기준 배수: 코너 접지력(GAME_GRIP)을 올려도 드리프트는 이 배수일 때처럼 미끄러진다. */
+export const GAME_GRIP = 2.1;
+/**
+ * 톡 친 조향의 순간 회전과 드리프트 마찰을 맞추는 기준 접지력 배수(1.75 → 2.1로 올리기 전 값).
+ * 접지력을 이보다 올리면 요 관성도 같이 키워(TAP_INERTIA_POWER) 꾹 누를 때(정상 선회)만 더 돌고 톡 반응은 그대로 둔다.
+ */
+export const BASE_GRIP = 1.75;
+/** 드리프트 중 옆미끄럼 마찰: 기준 접지력(BASE_GRIP) 때 마찰 × DRIFT_GRIP / BASE_GRIP(드리프트는 이 배수일 때처럼 미끄러진다). */
 export const DRIFT_GRIP = 1.45;
+/**
+ * 요 관성 = 원래 관성 × (muLat / 기준 접지력의 muLat)^이 값.
+ * 짧은 입력의 순간 회전은 앞바퀴 힘 ÷ 요 관성이, 꾹 누른 정상 선회는 접지력이 정한다 → 관성을 키우면 둘을 떼어 낼 수 있다.
+ * 1.5면 12종 모두 시속 40~200km 0.1초 톡 반응이 기준의 ±3% 안(1이면 커지고 2면 고속 톡이 7%까지 준다).
+ */
+const TAP_INERTIA_POWER = 1.5;
 export const GAME_BRAKE = 0.8;
 
 /** 시뮬레이션이 맞추는 게임 목표 성능(실차 기반 스펙 × 게임 배수). */
-export function gameTargets(spec: CarSpec): CarSpec['targets'] {
+export function gameTargets(spec: CarSpec, grip = GAME_GRIP): CarSpec['targets'] {
   const t = spec.targets;
-  return { ...t, lateralG: t.lateralG * GAME_GRIP, brake100m: t.brake100m * GAME_BRAKE };
+  return { ...t, lateralG: t.lateralG * grip, brake100m: t.brake100m * GAME_BRAKE };
 }
 
 function bisect(lo: number, hi: number, iterations: number, tooHigh: (x: number) => boolean): number {
@@ -126,17 +137,21 @@ const cache = new Map<string, VehicleParams>();
 
 /**
  * 스펙의 목표 성능(0→100, 최고속도, 제동거리, 횡G)에 맞게 물리 상수를 보정한다.
- * 같은 스펙은 한 번만 계산한다.
+ * grip: 코너 접지력 배수(시험에서 BASE_GRIP을 주면 접지력을 올리기 전 차). 같은 스펙·배수는 한 번만 계산한다.
  */
-export function calibrate(spec: CarSpec): VehicleParams {
-  const hit = cache.get(spec.id);
+export function calibrate(spec: CarSpec, grip = GAME_GRIP): VehicleParams {
+  const key = `${spec.id}@${grip}`;
+  const hit = cache.get(key);
   if (hit) return structuredClone(hit);
   const p = deriveParams(spec);
-  const t = gameTargets(spec);
+  const t = gameTargets(spec, grip);
 
-  p.muLat = bisect(0.5, 3.2, 30, (mu) => steadyStateLateralG({ ...p, muLat: mu }) > t.lateralG);
+  const muFor = (lateralG: number): number => bisect(0.5, 3.2, 30, (mu) => steadyStateLateralG({ ...p, muLat: mu }) > lateralG);
+  p.muLat = muFor(t.lateralG);
   p.latEfficiency = steadyStateLateralG(p) / p.muLat;
-  p.driftGrip = DRIFT_GRIP / GAME_GRIP;
+  const baseMu = muFor(spec.targets.lateralG * BASE_GRIP);
+  p.driftGrip = (baseMu * DRIFT_GRIP) / BASE_GRIP / p.muLat;
+  p.inertiaYaw *= (p.muLat / baseMu) ** TAP_INERTIA_POWER;
 
   const baseTorque = p.peakTorque;
   const accelAt = (scale: number): number => {
@@ -151,7 +166,7 @@ export function calibrate(spec: CarSpec): VehicleParams {
 
   p.muLong = bisect(0.5, 3.2, 26, (mu) => measureBrakeDistance({ ...p, muLong: mu }) < t.brake100m);
 
-  cache.set(spec.id, structuredClone(p));
+  cache.set(key, structuredClone(p));
   return p;
 }
 

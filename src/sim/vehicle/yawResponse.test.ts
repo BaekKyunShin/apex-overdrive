@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { CARS } from '../../data/cars';
 import { DEFAULT_STEERING, SteeringFilter } from '../../input/steeringFilter';
 import { buildTrack } from '../track/track';
-import { calibrate, gameTargets } from './calibrate';
+import { BASE_GRIP, calibrate, gameTargets } from './calibrate';
 import { flatTrack } from './testTracks';
 import { FULL_ASSISTS, emptyInput } from './types';
 import { Vehicle } from './vehicle';
@@ -80,9 +80,9 @@ describe('키보드 조향 응답', () => {
   });
 });
 
-/** 가속 페달을 살짝 밟고 조향 키를 1.5초 꾹 눌렀을 때 바뀐 진행 방향(도). */
-function turnDeg(id: string, kmh: number): number {
-  const v = new Vehicle(calibrate(CARS.find((c) => c.id === id)!));
+/** 가속 페달을 살짝 밟고 조향 키를 1.5초 꾹 눌렀을 때 바뀐 진행 방향(도). grip을 주면 그 접지력 배수로 보정한 차. */
+function turnDeg(id: string, kmh: number, grip?: number): number {
+  const v = new Vehicle(calibrate(CARS.find((c) => c.id === id)!, grip));
   v.placeAt(pad, 10, 0);
   v.setSpeed(kmh / 3.6);
   const input = { ...emptyInput(), throttle: 0.3, steer: 1 };
@@ -100,8 +100,8 @@ const straight = flatTrack();
  * 직진(가속 페달 끝까지) 중 조향 키를 0.1초 톡 쳤을 때 1.5초 동안 가장 크게 바뀐 진행 방향(도)과 1초 뒤 옆 이동(m).
  * old가 있으면 예전 선형 필터의 출력을 아날로그 경로로 그대로 넣어 예전 키보드 조향을 재현한다.
  */
-function tapResponse(id: string, kmh: number, old?: SteeringFilter): { headDeg: number; lateral: number } {
-  const v = new Vehicle(calibrate(CARS.find((c) => c.id === id)!));
+function tapResponse(id: string, kmh: number, old?: SteeringFilter, grip?: number): { headDeg: number; lateral: number } {
+  const v = new Vehicle(calibrate(CARS.find((c) => c.id === id)!, grip));
   v.placeAt(straight, 0);
   v.setSpeed(kmh / 3.6);
   const env = { track: straight, gripScale: 1, assists: FULL_ASSISTS };
@@ -155,5 +155,32 @@ describe('고속 점진 조향(키보드 톡)', () => {
     expect(v.steering.value).toBeGreaterThan(0.2);
     expect(v.steering.value).toBeLessThan(0.9);
     expect(v.steering.output).toBeCloseTo(v.steering.value, 6);
+  });
+});
+
+// 사용자 피드백(2026-12-02): 1.5초 꾹 눌러 도는 각도를 15%쯤 더(빠르게 들어가는 급한 코너), 톡 쳤을 때 밀리는 거리·각도는 그대로.
+// 기준(BASE_GRIP) = 점진 조향을 넣었을 때의 접지력 배수(1.75)로 보정한 차.
+describe('꾹 누르면 더 돌고 톡은 그대로', () => {
+  for (const car of CARS) {
+    it(`${car.id}: 시속 100km 1.5초 꾹 누름 회전각이 기준보다 10% 넘게, 시속 60·80·160km에서도 5% 넘게 크다`, () => {
+      expect(turnDeg(car.id, 100) / turnDeg(car.id, 100, BASE_GRIP)).toBeGreaterThan(1.1);
+      for (const kmh of [60, 80, 160]) expect(turnDeg(car.id, kmh) / turnDeg(car.id, kmh, BASE_GRIP)).toBeGreaterThan(1.05);
+    });
+
+    it(`${car.id}: 시속 40·60·150·200km 0.1초 톡의 방향 변화·옆 이동은 기준의 ±5% 안`, () => {
+      for (const kmh of [40, 60, 150, 200]) {
+        const now = tapResponse(car.id, kmh);
+        const before = tapResponse(car.id, kmh, undefined, BASE_GRIP);
+        expect(Math.abs(now.headDeg / before.headDeg - 1)).toBeLessThan(0.05);
+        expect(Math.abs(now.lateral / before.lateral - 1)).toBeLessThan(0.05);
+      }
+    });
+  }
+
+  it('시속 100km 1.5초 꾹 누름 회전각이 12종 평균 13~22% 크다', () => {
+    const ratios = CARS.map((c) => turnDeg(c.id, 100) / turnDeg(c.id, 100, BASE_GRIP));
+    const mean = ratios.reduce((a, b) => a + b, 0) / ratios.length;
+    expect(mean).toBeGreaterThan(1.13);
+    expect(mean).toBeLessThan(1.22);
   });
 });
