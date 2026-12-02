@@ -2,6 +2,7 @@ import type { QualityLevel } from '../render/core/quality';
 import { SaveStore, browserStorage, type SaveData } from '../save/store';
 import { LoadingNote } from '../ui/loadingNote';
 import { Menu } from '../ui/menu/Menu';
+import { FullscreenControl, isFullscreenKey, type KeyboardLock } from './fullscreen';
 import { Game } from './Game';
 import type { LaunchParams } from './launchParams';
 import { watchPage } from './pageGuard';
@@ -44,6 +45,8 @@ export class App {
   /** 이번 실행의 그래픽 품질(시작할 때 고정). */
   private readonly quality: QualityLevel;
   private readonly uiRoot: HTMLElement;
+  /** 전체 화면(F 키 · 메뉴 조작 안내 줄의 F). */
+  readonly fullscreen: FullscreenControl;
 
   constructor(canvas: HTMLCanvasElement, uiRoot: HTMLElement, params: LaunchParams, search: string) {
     const storage = browserStorage();
@@ -60,6 +63,8 @@ export class App {
     const launch = launchFor(params, direct, this.save.data);
     this.quality = launch.quality ?? 'high';
     this.game = new Game(canvas, uiRoot, launch);
+    this.fullscreen = new FullscreenControl(document, (navigator as Navigator & { keyboard?: KeyboardLock }).keyboard);
+    this.listenFullscreenKeys();
     // 설정의 소리 크기·주행 보조: 지금 값을 적용하고, 설정 화면에서 바꾸면 그 즉시 따라간다.
     linkSettings(this.save, this.game);
     this.menu = new Menu(uiRoot, this.save, {
@@ -79,6 +84,8 @@ export class App {
         return advice ? { current: this.quality, advice } : undefined;
       },
       applyQuality: (level) => this.applyQuality(level),
+      canFullscreen: () => this.fullscreen.supported,
+      toggleFullscreen: () => void this.fullscreen.toggle(),
     });
     this.game.onRaceFinished = (r) => {
       if (r.bestLapMs !== undefined) this.save.recordLap(r.trackId, r.bestLapMs, { carId: r.carId, timeOfDay: r.timeOfDay, weather: r.weather });
@@ -100,7 +107,8 @@ export class App {
     }
     // 출발 전 품질 안내: 물어볼 수 있는 실행이면 메뉴 배경에서 성능을 잰다(화면 주기는 첫 화면 가림막 아래에서).
     if (this.params.perfCheck === 'auto' && mayAsk(this.adviceGate())) this.game.measurePerformance();
-    // 탭을 떠나거나 창이 포커스를 잃으면 자동 일시정지, 달리는 중에 페이지를 떠나려 하면 확인(자동 주행·배속 시험은 제외).
+    // 탭을 떠나거나 창이 포커스를 잃거나 브라우저가 전체 화면을 끄면(사파리·파이어폭스의 Esc) 자동 일시정지,
+    // 달리는 중에 페이지를 떠나려 하면 확인(자동 주행·배속 시험은 제외).
     const automated = params.autopilot || params.timeScale > 1;
     watchPage(document, window, {
       state: () => ({ racing: this.game.racing, underway: this.game.underway, menuOpen: this.menu.visible, automated }),
@@ -108,7 +116,29 @@ export class App {
         this.game.setPaused(true);
         this.menu.show('pause');
       },
-    });
+    }, this.fullscreen);
+  }
+
+  /**
+   * F(메뉴·레이스 어디서나): 전체 화면 켜고 끄기. 창의 캡처 단계에서 먼저 받아 다른 키 처리(시네마틱 건너뛰기 등)로 넘기지 않는다.
+   * 브라우저가 Esc로 전체 화면을 끈 직후 뒤따라 온 그 Esc도 여기서 삼킨다(방금 멈춘 레이스가 일시정지 화면의 Esc로 바로 풀리지 않게).
+   */
+  private listenFullscreenKeys(): void {
+    window.addEventListener(
+      'keydown',
+      (e) => {
+        if (this.fullscreen.swallowsEsc(e)) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          return;
+        }
+        if (!this.fullscreen.supported || !isFullscreenKey(e)) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        void this.fullscreen.toggle();
+      },
+      { capture: true },
+    );
   }
 
   start(): void {

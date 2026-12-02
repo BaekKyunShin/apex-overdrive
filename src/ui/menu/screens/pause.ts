@@ -4,7 +4,7 @@ import { h } from '../../kit/dom';
 import { cells, menuList, panel } from '../../kit/parts';
 import { keycap, type Prompt } from '../../kit/promptBar';
 import type { ScreenRender } from '../types';
-import { MOVE_V, SELECT, backPrompt, frame } from './common';
+import { MOVE_V, SELECT, backPrompt, frame, fullscreenPrompt } from './common';
 import { controlGroups, pressAction, raceCells, type PauseAction } from './pauseModel';
 
 interface Entry {
@@ -74,7 +74,7 @@ export const pause: ScreenRender = (ctx, root) => {
     });
   }
 
-  const basePrompts: readonly Prompt[] = [MOVE_V, SELECT, backPrompt(ctx, '계속하기')];
+  const basePrompts: readonly Prompt[] = [MOVE_V, SELECT, backPrompt(ctx, '계속하기'), ...fullscreenPrompt(ctx)];
   const setArmed = (next: PauseAction | null): void => {
     if (next === armed) return;
     armed = next;

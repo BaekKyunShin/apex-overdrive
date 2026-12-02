@@ -17,6 +17,8 @@ export interface Calls {
   resume: number;
   /** 품질 안내에서 '낮추고 출발'로 고른 단계들. */
   applyQuality: QualityLevel[];
+  /** 전체 화면 켜고 끄기를 부른 횟수. */
+  fullscreen: number;
 }
 
 export interface Mounted {
@@ -27,6 +29,8 @@ export interface Mounted {
   raceInfo: RaceInfo | undefined;
   /** 게임이 출발 전에 권하는 품질(품질 안내 화면). 출발을 누르기 전에 넣는다. 없으면 undefined(바로 출발). */
   advice: QualityAdvice | undefined;
+  /** 브라우저가 전체 화면을 지원하는가(조작 안내 줄의 F). 화면을 띄우기 전에 넣는다. 기본 false. */
+  fullscreen: boolean;
   host: HTMLDivElement;
   root(): HTMLElement;
   screen(): string | undefined;
@@ -45,7 +49,7 @@ export function mount(): Mounted {
   const host = document.createElement('div');
   host.style.cssText = 'position:fixed;inset:0';
   document.body.append(host);
-  const calls: Calls = { stage: [], start: 0, restart: 0, backToMenu: 0, resume: 0, applyQuality: [] };
+  const calls: Calls = { stage: [], start: 0, restart: 0, backToMenu: 0, resume: 0, applyQuality: [], fullscreen: 0 };
   const handlers: MenuHandlers = {
     preview: () => {},
     start: () => calls.start++,
@@ -60,6 +64,8 @@ export function mount(): Mounted {
     raceInfo: () => mounted.raceInfo,
     qualityAdvice: () => mounted.advice,
     applyQuality: (level) => calls.applyQuality.push(level),
+    canFullscreen: () => mounted.fullscreen,
+    toggleFullscreen: () => calls.fullscreen++,
   };
   const save = new SaveStore(null);
   const menu = new Menu(host, save, handlers);
@@ -71,6 +77,7 @@ export function mount(): Mounted {
     calls,
     raceInfo: undefined,
     advice: undefined,
+    fullscreen: false,
     host,
     root,
     screen: () => root().dataset.screen,

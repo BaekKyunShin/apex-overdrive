@@ -1,0 +1,100 @@
+/**
+ * 전체 화면(F 키 · 메뉴 조작 안내 줄). 문서 전체(캔버스 + HUD·메뉴)를 전체 화면으로 띄운다.
+ *
+ * Esc는 게임의 일시정지 키인데 브라우저도 Esc로 전체 화면을 끈다. 그래서:
+ * - 크롬·엣지: 켤 때 키보드 잠금(Keyboard Lock)으로 Esc를 게임이 받는다 → Esc는 그대로 일시정지.
+ *   전체 화면을 나가려면 F 또는 Esc를 길게(브라우저가 화면 위에 직접 안내한다).
+ * - 사파리·파이어폭스(잠금 없음): Esc를 누르면 브라우저가 먼저 끈다 → 'browserexit'를 알리고(pageGuard가 레이스를
+ *   멈춘다), 바로 뒤따라 오는 같은 Esc는 삼킨다(멈추자마자 일시정지 화면의 Esc = 계속하기로 풀리지 않게).
+ * 브라우저 규칙상 사용자 입력(키·클릭) 안에서만 켤 수 있다. 아이폰 사파리처럼 지원하지 않으면 켜지 않는다(안내도 숨긴다).
+ */
+
+/** 이 모듈이 쓰는 document의 부분(시험에서 흉내 낸다). */
+export interface FullscreenDoc extends Pick<EventTarget, 'addEventListener' | 'removeEventListener'> {
+  readonly fullscreenEnabled: boolean;
+  readonly fullscreenElement: Element | null;
+  readonly documentElement: { requestFullscreen(options?: FullscreenOptions): Promise<void> };
+  exitFullscreen(): Promise<void>;
+}
+
+/** navigator.keyboard(크롬·엣지만). */
+export interface KeyboardLock {
+  lock(keyCodes?: string[]): Promise<void>;
+  unlock(): void;
+}
+
+/** 브라우저가 Esc로 전체 화면을 끈 뒤 이 시간(ms) 안에 오는 Esc는 같은 누름으로 보고 삼킨다. */
+export const ESC_SWALLOW_MS = 400;
+
+export class FullscreenControl extends EventTarget {
+  private readonly doc: FullscreenDoc;
+  private readonly keyboard: KeyboardLock | undefined;
+  private readonly now: () => number;
+  /** 우리가 exitFullscreen을 불러 끄는 중(그 해제는 브라우저 해제가 아니다). */
+  private exiting = false;
+  /** 브라우저가 스스로 전체 화면을 끈 시각(없으면 -Infinity). */
+  private browserLeftAt = Number.NEGATIVE_INFINITY;
+
+  constructor(doc: FullscreenDoc, keyboard?: KeyboardLock, now: () => number = () => performance.now()) {
+    super();
+    this.doc = doc;
+    this.keyboard = keyboard;
+    this.now = now;
+    doc.addEventListener('fullscreenchange', () => this.onChange());
+  }
+
+  get supported(): boolean {
+    return this.doc.fullscreenEnabled === true;
+  }
+
+  get active(): boolean {
+    return this.doc.fullscreenElement !== null;
+  }
+
+  /** 켜져 있으면 끄고, 꺼져 있으면 켠다. 거절·실패는 조용히 넘긴다(화면은 그대로). */
+  async toggle(): Promise<void> {
+    if (!this.supported) return;
+    try {
+      if (this.active) {
+        this.exiting = true;
+        await this.doc.exitFullscreen();
+        return;
+      }
+      await this.doc.documentElement.requestFullscreen({ navigationUI: 'hide' });
+      await this.keyboard?.lock(['Escape']);
+    } catch {
+      // 사용자 입력 없이 부름·이미 바뀜·잠금 거절: 화면은 그대로 두고 다음 누름에 다시 시도한다.
+      this.exiting = false;
+    }
+  }
+
+  /** 브라우저가 Esc로 전체 화면을 끈 직후 뒤따라 온 그 Esc인가(일시정지·뒤로로 치지 않는다). */
+  swallowsEsc(e: { code: string; timeStamp: number }): boolean {
+    return e.code === 'Escape' && e.timeStamp - this.browserLeftAt <= ESC_SWALLOW_MS;
+  }
+
+  private onChange(): void {
+    if (this.active) return;
+    this.keyboard?.unlock();
+    const byBrowser = !this.exiting;
+    this.exiting = false;
+    if (!byBrowser) return;
+    this.browserLeftAt = this.now();
+    this.dispatchEvent(new Event('browserexit'));
+  }
+}
+
+/** keydown이 전체 화면 키(F)인가: 꾹 누른 반복·조합키(⌘F 찾기 등)·글자 입력 칸은 아니다. */
+export function isFullscreenKey(e: {
+  code: string;
+  repeat: boolean;
+  ctrlKey: boolean;
+  metaKey: boolean;
+  altKey: boolean;
+  target: unknown;
+}): boolean {
+  if (e.code !== 'KeyF' || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return false;
+  const t = e.target as { tagName?: string; isContentEditable?: boolean } | null;
+  if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable === true)) return false;
+  return true;
+}

@@ -34,9 +34,10 @@ type Listening = Pick<EventTarget, 'addEventListener' | 'removeEventListener'>;
 
 /**
  * 문서·창 이벤트에 잇는다: visibilitychange(숨김)·blur → 자동 일시정지, beforeunload → 떠나기 확인.
+ * fullscreen(FullscreenControl)을 주면 브라우저가 스스로 전체 화면을 껐을 때('browserexit', 사파리·파이어폭스의 Esc)도 자동 일시정지.
  * 돌려주는 함수를 부르면 연결을 끊는다.
  */
-export function watchPage(doc: Listening & { readonly visibilityState: string }, win: Listening, hooks: GuardHooks): () => void {
+export function watchPage(doc: Listening & { readonly visibilityState: string }, win: Listening, hooks: GuardHooks, fullscreen?: Listening): () => void {
   const autoPause = (): void => {
     if (shouldAutoPause(hooks.state())) hooks.pause();
   };
@@ -57,9 +58,11 @@ export function watchPage(doc: Listening & { readonly visibilityState: string },
   doc.addEventListener('visibilitychange', onVisibility);
   win.addEventListener('blur', autoPause);
   win.addEventListener('beforeunload', onLeave);
+  fullscreen?.addEventListener('browserexit', autoPause);
   return () => {
     doc.removeEventListener('visibilitychange', onVisibility);
     win.removeEventListener('blur', autoPause);
     win.removeEventListener('beforeunload', onLeave);
+    fullscreen?.removeEventListener('browserexit', autoPause);
   };
 }

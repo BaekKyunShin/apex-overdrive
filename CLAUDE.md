@@ -48,9 +48,9 @@ APEX OVERDRIVE — Three.js(WebGL) 기반 브라우저 3D 레이싱 게임. 순�
 
 ## 조작키
 
-주행: ↑ 가속 · ↓ 브레이크·후진 · ← → 조향 · Space 핸드브레이크(안내 문구는 「드리프트」) · Shift 부스트(코드 이름은 `nitro`, 게이지는 계기 왼쪽 바깥 호 + 계기 아래 틈의 %) · C 카메라 · R 트랙 복귀(부스트 게이지는 그대로) · Esc 일시정지 (`src/input/keyboard.ts`, `KeyboardEvent.code` 기준이라 한글 자판에서도 동작). 한 가지 일에 키 하나(사용자 결정 2026-12-02): 주행에는 WASD·N·P·Q/E·B가 없고, 변속은 언제나 자동이다.
+주행: ↑ 가속 · ↓ 브레이크·후진 · ← → 조향 · Space 핸드브레이크(안내 문구는 「드리프트」) · Shift 부스트(코드 이름은 `nitro`, 게이지는 계기 왼쪽 바깥 호 + 계기 아래 틈의 %) · C 카메라 · R 트랙 복귀(부스트 게이지는 그대로) · Esc 일시정지 · F 전체 화면(메뉴·레이스 어디서나, `src/app/fullscreen.ts`) (`src/input/keyboard.ts`, `KeyboardEvent.code` 기준이라 한글 자판에서도 동작). 한 가지 일에 키 하나(사용자 결정 2026-12-02): 주행에는 WASD·N·P·Q/E·B가 없고, 변속은 언제나 자동이다.
 
-메뉴: ↑↓←→/WASD 포커스 이동 · Enter/Space 선택 · Esc/Backspace 뒤로(온 화면으로) · Tab 다음 칸 · 차고 Q/E 등급 · 메인 C 크레딧. 창이 포커스를 잃으면 레이스는 자동 일시정지(자동 주행 제외).
+메뉴: ↑↓←→/WASD 포커스 이동 · Enter/Space 선택 · Esc/Backspace 뒤로(온 화면으로) · Tab 다음 칸 · 차고 Q/E 등급 · 메인 C 크레딧 · F 전체 화면(타이틀·메인·일시정지 조작 안내 줄 끝 칸, 지원 안 하는 브라우저면 숨김). 창이 포커스를 잃으면 레이스는 자동 일시정지(자동 주행 제외).
 
 레이스 중: H 조작 안내(매 레이스 카운트다운 동안 화면 가운데에 크게 → 출발하면 아래로 내려가 10초 더, H로 켜고 끈 값은 그 페이지 동안 다음 레이스에도 이어진다) · F3 디버그 오버레이. 개발 키(`[` `]` 차 변경 · T 주행 보조 · 1 낮 2 노을 3 밤 · 4 맑음 5 비 6 안개 7 눈 · F4 튜닝 패널)는 **dev 서버에서만, 카운트다운·경주 중에만** 듣는다(메뉴·일시정지·시네마틱·결과에서는 무시, 배포 빌드에는 없음). T로 넘긴 보조 단계는 그 레이스 동안만이고, 다음 레이스는 설정 메뉴 값으로 돌아간다.
 
@@ -99,6 +99,7 @@ src/data     차 12종 스펙 · 트랙 · 시간대·날씨 · 가상 드라이
 - 차 썸네일: `car-thumbs.mjs`가 게임과 같은 로더로 12종 옆모습(960×320, 투명 배경, 같은 축척·접지선)을 굽는다 → `public/assets/cars/thumbs/<id>.webp` + `src/data/carThumbsMeta.json`. 차 모델·재질 규칙을 바꾸면 다시 굽는다. 확인은 `/lab/thumbs.html`.
 - 가로수: `trees.mjs`가 헤드리스 크로미움에서 임포스터(시점별 색·노멀 아틀라스)를 굽는다(`treeBake.browser.js`).
 - 관중: `crowd.mjs`가 Sketchfab 인물 스캔 8종(CC BY)을 자세 6가지 × 5방향 임포스터로 굽는다(`crowdBake.browser.js`, 토큰 필요). 확인은 `/lab/crowd.html`.
+- 링크 미리보기(OG): `og.mjs`가 배포 빌드에서 해안 노을 장면 한 프레임(고정 시계 `scripts/perf/frameClock.mjs`)을 찍고 가로 로고·한 줄을 얹어 `public/og-image.jpg`(1200×630)를 만든다. 태그는 `index.html`(이미지는 공개 주소의 절대 경로). 이미지를 바꾸면 파일 이름도 바꾼다(카카오톡 캐시). `e2e/build.spec.ts`가 태그·크기를 지킨다.
 - 로고: `brand.mjs`가 공용 로고 모듈(`src/core/brand/logo.ts` — 직접 그린 글자 좌표, 메뉴 SVG·트랙 간판 캔버스가 같이 쓴다)에서 `public/assets/brand/`의 SVG·PNG와 `public/favicon.svg`를 만든다(자체 제작물, `credits.json` 항목 없음).
 - 방파석: `rocks.mjs`가 Poly Haven 바위 2종(CC0)을 가장 긴 변 1m·삼각형 520개 GLB + 텍스처(`public/assets/props/rock_*`)로 줄인다(`src/data/rockMeta.json`, 크레딧 자동).
 - 바다 수면: `ocean.mjs`가 이음매 없는 수면 법선맵(바다 스펙트럼 FFT, 1024², OpenGL 방식·바람 = +u)과 물거품 무늬(셀룰러 잡음, 512² 회색조)를 굽는다 → `public/assets/water/`. 계산은 `src/render/water/oceanBake.ts`(단위 시험). 자체 제작물이라 `credits.json` 항목 없음.
@@ -126,6 +127,7 @@ vercel deploy --prebuilt --prod --yes        # 만든 결과물만 올린다
 - 해상도 자동 조절이 주행 중 캔버스·합성기 크기를 바꾼다(`pipeline.setRenderLevel`). 다음 프레임이 읽는 화면 크기 버퍼(예: 젖은 노면 반사)를 가진 패스는 `setSize`에서 옛 버퍼를 한 프레임 남겨야 깜빡이지 않는다(`ssr.ts`).
 - 캔버스는 항상 알파 채널을 가진다(three r186은 `alpha` 옵션과 무관하게 `alpha: true`로 만든다). 최종 출력 알파가 1 미만이면 사파리가 그 픽셀로 페이지 배경을 비춘다 → 마무리 효과(`finishEffect.ts`)가 알파를 1로 고정한다. 젖은 노면은 반사 표시로 장면 알파에 음수를 적으므로(`ssrState.ts`) 장면 알파를 화면까지 넘기지 않는다. 페이지 배경이 거의 검정이라 크롬에서는 티가 안 나니 `e2e/conditions.spec.ts`의 자홍 배경 시험(크로미움·WebKit)으로 본다.
 - 소품 `BatchedMesh`는 `WEBGL_multi_draw` 확장을 쓴다.
+- 전체 화면과 Esc: 크롬·엣지는 키보드 잠금(`navigator.keyboard.lock(['Escape'])`)으로 Esc가 게임의 일시정지로 오고, 나가려면 F나 Esc 길게. 사파리·파이어폭스는 브라우저가 Esc로 먼저 끈다 → `FullscreenControl`이 'browserexit'를 알려 `pageGuard`가 레이스를 멈추고, 400ms 안에 뒤따른 Esc는 App의 캡처 단계 리스너가 삼킨다(안 그러면 일시정지 화면의 Esc = 계속하기로 바로 풀린다). F·Esc 삼키기는 창 캡처 단계라 다른 keydown 리스너보다 먼저 돈다.
 - Vite: `cacheDir: '.vite-cache'` + `optimizeDeps.include`에 three 부가 모듈을 미리 넣어 three가 두 벌 실리지 않게 한다. three 부가 모듈을 새로 import하면 이 목록에도 넣는다.
 - 헤드리스 크로미움 기본은 SwiftShader(CPU, 1fps 미만). 맥에서는 `--use-angle=metal --enable-gpu --ignore-gpu-blocklist`(`playwright.config.ts`).
 - E2E는 `reuseExistingServer: true` — 4173에 이미 떠 있는 preview가 있으면 그걸 쓴다(낡은 빌드로 시험할 수 있음).
