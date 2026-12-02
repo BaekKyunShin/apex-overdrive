@@ -379,6 +379,16 @@ describe('드리프트 유지와 탈출(게임 보정 차)', () => {
     expect(settleTime(v, 1.5, { steer: LEFT }, 5 * DEG)).toBeLessThan(1.0);
   });
 
+  it('드리프트 중 반대로 꺾기(카운터스티어)는 고속 점진 조향 없이 선형으로 들어간다', () => {
+    const v = drifting('porsche-911-gt3-rs');
+    expect(v.driftMode).toBe(true);
+    // 왼쪽 끝까지 → 오른쪽으로 3스텝: 내부 값이 0을 지나기 전 중간쯤.
+    run(v, track, 3 * DT, { steer: -LEFT, throttle: 1 });
+    expect(Math.abs(v.steering.value)).toBeGreaterThan(0.3);
+    expect(Math.abs(v.steering.value)).toBeLessThan(0.8);
+    expect(v.steering.output).toBeCloseTo(v.steering.value, 6);
+  });
+
   it('조향을 놓으면 펴지고, 반대로 꺾으면 더 빨리 빠져나온다', () => {
     const release = settleTime(drifting('mazda-rx7'), 1.5, { throttle: 1 }, 5 * DEG);
     const counter = settleTime(drifting('mazda-rx7'), 1.5, { steer: -LEFT, throttle: 1 }, 5 * DEG);
