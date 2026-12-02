@@ -1,0 +1,53 @@
+{
+  "k": 2.3847,
+  "cars": {
+    "mazda-rx7": {
+      "gameG": 2.4951,
+      "shownG": 1.0463
+    },
+    "ford-mustang-gt500": {
+      "gameG": 2.2253,
+      "shownG": 0.9332
+    },
+    "bmw-m4-csl": {
+      "gameG": 2.4794,
+      "shownG": 1.0397
+    },
+    "porsche-taycan-turbo-gt": {
+      "gameG": 2.7009,
+      "shownG": 1.1326
+    },
+    "nissan-gtr-nismo": {
+      "gameG": 2.9443,
+      "shownG": 1.2347
+    },
+    "audi-r8-v10": {
+      "gameG": 3.2437,
+      "shownG": 1.3602
+    },
+    "porsche-911-gt3-rs": {
+      "gameG": 3.2503,
+      "shownG": 1.363
+    },
+    "mercedes-amg-gt-black-series": {
+      "gameG": 3.3142,
+      "shownG": 1.3898
+    },
+    "ferrari-812-competizione": {
+      "gameG": 3.2128,
+      "shownG": 1.3473
+    },
+    "mclaren-720s": {
+      "gameG": 3.6782,
+      "shownG": 1.5424
+    },
+    "lamborghini-aventador-svj": {
+      "gameG": 2.7368,
+      "shownG": 1.1476
+    },
+    "bugatti-chiron-super-sport": {
+      "gameG": 2.4171,
+      "shownG": 1.0136
+    }
+  }
+}

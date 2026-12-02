@@ -1,5 +1,6 @@
 import { CARS } from '../../data/cars';
 import type { TimeOfDay, Weather } from '../../data/conditions';
+import { shownHandlingG } from '../../data/handling';
 import { TRACKS } from '../../data/tracks';
 import type { TrackDef } from '../../data/tracks/types';
 import type { QualityChoice, SaveData } from '../../save/store';
@@ -234,7 +235,7 @@ interface StatDef {
 const STATS: readonly StatDef[] = [
   { key: 'topSpeed', label: '최고속도', unit: 'km/h', note: '최고 속도', digits: 0, higherIsBetter: true, read: (c) => c.targets.topSpeedKmh },
   { key: 'acceleration', label: '가속', unit: '초', note: '0→100 km/h', digits: 1, higherIsBetter: false, read: (c) => c.targets.zeroTo100 },
-  { key: 'handling', label: '핸들링', unit: 'g', note: '최대 횡가속', digits: 2, higherIsBetter: true, read: (c) => c.targets.lateralG },
+  { key: 'handling', label: '핸들링', unit: 'g', note: '게임 속 선회 한계', digits: 2, higherIsBetter: true, read: shownHandlingG },
   { key: 'braking', label: '제동', unit: 'm', note: '100→0 km/h', digits: 0, higherIsBetter: false, read: (c) => c.targets.brake100m },
 ];
 
