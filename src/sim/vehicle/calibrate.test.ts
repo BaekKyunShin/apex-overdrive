@@ -32,14 +32,19 @@ describe('calibrate', () => {
 
 describe('게임 접지력(상용 레이싱 게임처럼)', () => {
   // 1.3 → 1.45: 사용자 피드백(2026-10-25) "고속 코너에서 직진하듯 벽에 박는다".
-  it('코너 접지력은 실차의 1.45배, 제동거리는 0.8배로 잡고 차종 간 순서는 그대로', () => {
-    expect(GAME_GRIP).toBeCloseTo(1.45);
+  // 1.45 → 1.75: 사용자 피드백(2026-12-02) "방향키로 꺾어도 덜 돈다".
+  it('코너 접지력은 실차의 1.75배, 제동거리는 0.8배로 잡고 차종 간 순서는 그대로', () => {
+    expect(GAME_GRIP).toBeCloseTo(1.75);
     expect(GAME_BRAKE).toBeCloseTo(0.8);
     for (const spec of CARS) {
-      expect(gameTargets(spec).lateralG).toBeCloseTo(spec.targets.lateralG * 1.45, 6);
+      expect(gameTargets(spec).lateralG).toBeCloseTo(spec.targets.lateralG * 1.75, 6);
       expect(gameTargets(spec).brake100m).toBeCloseTo(spec.targets.brake100m * 0.8, 6);
       expect(gameTargets(spec).topSpeedKmh).toBe(spec.targets.topSpeedKmh);
     }
+  });
+
+  it('드리프트 중에는 접지력을 1.45배 기준으로 되돌린다(미끄러지며 속도를 잃는 정도는 그대로)', () => {
+    for (const spec of CARS) expect(calibrate(spec).driftGrip).toBeCloseTo(1.45 / 1.75, 6);
   });
 });
 

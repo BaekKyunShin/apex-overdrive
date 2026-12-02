@@ -42,6 +42,7 @@ export function deriveParams(spec: CarSpec): VehicleParams {
     halfWidth: d.width / 2,
     muLat: spec.targets.lateralG,
     latEfficiency: 1,
+    driftGrip: 1,
     muLong: brakeDecel / GRAVITY,
     driveGrip: 1,
     rearGrip: spec.handling.rearGrip,

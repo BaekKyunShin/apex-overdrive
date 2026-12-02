@@ -490,7 +490,7 @@ export class Vehicle {
       wheel.surface = surfaceAt(track, q.index, lat);
       const sens = clamp(1 - p.loadSensitivity * (wheel.load / nominal - 1), 0.75, 1.15);
       const grip = SURFACES[wheel.surface].grip * env.gripScale * sens;
-      const fyMax = p.muLat * (isFront ? 1 : p.rearGrip * rearKick) * grip * wheel.load;
+      const fyMax = p.muLat * (isFront ? 1 : p.rearGrip * rearKick) * (this.driftMode ? p.driftGrip : 1) * grip * wheel.load;
       const fxMaxBrake = p.muLong * grip * wheel.load;
       const fyRaw = fyMax * lateralCurve(slip, p.tire);
       sc.cs[i] = cs;

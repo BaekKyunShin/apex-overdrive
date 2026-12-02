@@ -88,7 +88,9 @@ export function steadyStateLateralG(p: VehicleParams, radius = SKIDPAD_RADIUS): 
 }
 
 /** 상용 아케이드 레이싱처럼 코너 접지력은 실차보다 높게, 제동거리는 짧게(차종 간 차이·순서는 그대로). */
-export const GAME_GRIP = 1.45;
+export const GAME_GRIP = 1.75;
+/** 드리프트 중 옆미끄럼 마찰의 기준 배수: 코너 접지력(GAME_GRIP)을 올려도 드리프트는 이 배수일 때처럼 미끄러진다. */
+export const DRIFT_GRIP = 1.45;
 export const GAME_BRAKE = 0.8;
 
 /** 시뮬레이션이 맞추는 게임 목표 성능(실차 기반 스펙 × 게임 배수). */
@@ -134,6 +136,7 @@ export function calibrate(spec: CarSpec): VehicleParams {
 
   p.muLat = bisect(0.5, 3.2, 30, (mu) => steadyStateLateralG({ ...p, muLat: mu }) > t.lateralG);
   p.latEfficiency = steadyStateLateralG(p) / p.muLat;
+  p.driftGrip = DRIFT_GRIP / GAME_GRIP;
 
   const baseTorque = p.peakTorque;
   const accelAt = (scale: number): number => {
