@@ -382,7 +382,10 @@ export class Vehicle {
     if (input.steerMode === 'direct') {
       delta = -clamp(steerInput, -1, 1) * p.maxSteer;
     } else {
-      steerInput = this.steering.update(steerInput, u, dt, input.steerMode === 'analog');
+      // 고속 점진 조향은 직진·코너의 톡 조향용. 드리프트 진입(핸드브레이크·브레이크 탭)·드리프트·미끄러짐 중(직전 스텝 기준)에는
+      // 카운터스티어가 0을 지나 다시 차오를 때 늦지 않게 선형으로 낸다.
+      const sliding = input.handbrake || this.driftKick > 0 || this.driftMode || this.drifting;
+      steerInput = this.steering.update(steerInput, u, dt, input.steerMode === 'analog', !sliding);
       delta = -steerInput * p.maxSteer * steerLockFraction(u, DEFAULT_STEERING);
     }
     const frontLatVel = w + this.yawRate * p.cgToFront;
