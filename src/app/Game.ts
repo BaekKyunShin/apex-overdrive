@@ -77,7 +77,7 @@ import { raceInfo } from './raceInfo';
 import { Rivals } from './Rivals';
 import { ShiftKick } from './shiftKick';
 import { TrackPreview } from './trackPreview';
-import { Showtime, cooldownPedals, hintVisible, showOptionsFor, type ShowEvent } from './showtime';
+import { Showtime, cooldownPedals, hintLayout, showOptionsFor, type ShowEvent } from './showtime';
 import { comfortFromQuery, SPEED_FEEL, SpeedFeel } from './speedFeel';
 import { openTuningPanel } from './TuningPanel';
 
@@ -857,7 +857,7 @@ export class Game {
   private updateShowScreen(): void {
     const s = this.show;
     this.cinema.update({ letterbox: s.letterbox, title: s.title, fade: s.fade, skippable: s.phase === 'intro' });
-    this.hint.setVisible(hintVisible({ phase: s.phase, sinceGo: s.phase === 'race' ? s.t : 0, manual: this.hintManual }));
+    this.hint.setLayout(hintLayout({ phase: s.phase, sinceGo: s.phase === 'race' ? s.t : 0, manual: this.hintManual }));
     if (s.phase !== this.shownPhase) {
       this.shownPhase = s.phase;
       document.documentElement.dataset.phase = s.phase;

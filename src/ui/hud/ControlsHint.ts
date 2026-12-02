@@ -2,6 +2,9 @@ import '../kit/tokens.css';
 import './controls.css';
 import { h } from './dom';
 
+/** 조작 안내 배치: 끔 · 가운데에 크게(카운트다운) · 아래(달리는 중). */
+export type HintLayout = 'off' | 'big' | 'normal';
+
 export interface KeyHint {
   keys: readonly string[];
   label: string;
@@ -67,5 +70,11 @@ export class ControlsHint {
     if (v === this.shown) return;
     this.shown = v;
     this.root.classList.toggle('is-on', v);
+  }
+
+  /** 끔 · 가운데에 크게(카운트다운) · 아래(달리는 중). 크게 → 아래로 바뀌면 미끄러지며 줄어든다. */
+  setLayout(layout: HintLayout): void {
+    this.root.classList.toggle('is-big', layout === 'big');
+    this.setVisible(layout !== 'off');
   }
 }

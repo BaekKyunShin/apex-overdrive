@@ -51,7 +51,8 @@
 /* ── 슬립스트림 표시: 계기 왼쪽 위(드리프트 딱지 위). 흐르는 화살표 + 세기 막대 ── */
 .hud-ss {
   position: absolute;
-  right: calc(364 * var(--u));
+  /* 계기(오른쪽 48u + 300u) 왼쪽 바깥의 부스트 호(약 30u)보다 더 바깥 */
+  right: calc(392 * var(--u));
   bottom: calc(236 * var(--u));
   display: flex;
   align-items: center;

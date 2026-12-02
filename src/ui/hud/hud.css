@@ -572,11 +572,12 @@
   stroke-width: 5.4;
 }
 
+/* 부스트 호: 다이얼 왼쪽 바깥을 따라 휜 세로 호(SpeedCluster.ts BOOST_*) */
 .hud-nitro__track,
 .hud-nitro__fill,
 .hud-nitro__cells {
   fill: none;
-  stroke-width: 6;
+  stroke-width: 11;
 }
 
 .hud-nitro__track {
@@ -590,7 +591,60 @@
 /* 10칸으로 나누는 홈 */
 .hud-nitro__cells {
   stroke: rgb(var(--ink-rgb));
-  stroke-width: 8;
+  stroke-width: 13;
+}
+
+/*
+ * 부스트 이름표: 다이얼 아래 틈(기어 칸 밑) 가운데에 한 줄 — 키캡 · 「부스트」 · 남은 양(%).
+ * 계기 밖(왼쪽 아래)에 두면 좁은 화면에서 조작 안내와 맞닿는다.
+ */
+.hud-boost {
+  position: absolute;
+  left: 50%;
+  bottom: calc(14 * var(--u));
+  translate: -50% 0;
+  display: flex;
+  align-items: center;
+  gap: var(--s-8);
+  white-space: nowrap;
+  line-height: 1;
+}
+
+.hud-boost__pct {
+  order: 1;
+  font-size: var(--fs-20);
+  color: var(--hud-nitro);
+}
+
+.hud-boost.is-empty .hud-boost__pct {
+  color: var(--mute);
+}
+
+.hud-boost__row {
+  display: flex;
+  align-items: center;
+  gap: var(--s-8);
+}
+
+.hud-boost__key {
+  display: inline-grid;
+  place-items: center;
+  height: max(18px, calc(24 * var(--u)));
+  padding: 0 max(5px, calc(7 * var(--u)));
+  border-radius: var(--r-plate);
+  background: var(--hud-chip);
+  box-shadow: inset 0 0 0 1px var(--faint);
+  font-family: var(--font-ui);
+  font-size: var(--fs-12);
+  font-weight: 600;
+  color: var(--paper);
+}
+
+.hud-boost__label {
+  font-family: var(--font-ui);
+  font-size: var(--fs-14);
+  font-weight: 600;
+  color: var(--mute);
 }
 
 .hud-nitro.is-active .hud-nitro__fill {
@@ -662,7 +716,8 @@
 .hud-drift {
   position: absolute;
   top: 38%;
-  right: calc(100% + 16 * var(--u));
+  /* 부스트 호(다이얼 바깥 약 30u) 바깥으로 */
+  right: calc(100% + 44 * var(--u));
   display: flex;
   align-items: baseline;
   gap: calc(9 * var(--u));

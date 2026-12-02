@@ -1,3 +1,6 @@
+// 조작 안내 폭 시험이 게임과 같은 글꼴·상자 규칙으로 재도록 싣는다.
+import '../styles/fonts';
+import '../styles/global.css';
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { page } from 'vitest/browser';
 import { SaveStore } from '../../save/store';
@@ -100,6 +103,44 @@ describe('조작 안내 키캡', () => {
     expect(q('.ctl-hint').classList.contains('is-on')).toBe(true);
     hint.setVisible(false);
     expect(q('.ctl-hint').classList.contains('is-on')).toBe(false);
+  });
+
+  it('1280×720에서도 운전 키 줄이 한 줄에 들어간다(계기·미니맵과 겹치지 않는 폭 안에서)', async () => {
+    const before = { width: window.innerWidth, height: window.innerHeight };
+    await page.viewport(1280, 720);
+    try {
+      const wide = document.createElement('div');
+      wide.style.cssText = 'position:fixed;inset:0';
+      document.body.appendChild(wide);
+      const hint = new ControlsHint(wide);
+      hint.setLayout('normal');
+      await document.fonts.ready;
+      const tops = [...wide.querySelectorAll('.keys--main .keys__item')].map((el) => Math.round(el.getBoundingClientRect().top));
+      expect(new Set(tops).size).toBe(1);
+      wide.remove();
+    } finally {
+      await page.viewport(before.width, before.height);
+    }
+  });
+
+  it('카운트다운용 큰 배치(big)는 가운데에 더 크게, 보통 배치는 아래에', () => {
+    const hint = new ControlsHint(host);
+    const el = q('.ctl-hint');
+    el.style.transition = 'none';
+    hint.setLayout('normal');
+    expect(hint.visible).toBe(true);
+    const normal = el.getBoundingClientRect();
+    hint.setLayout('big');
+    expect(hint.visible).toBe(true);
+    expect(el.classList.contains('is-big')).toBe(true);
+    const big = el.getBoundingClientRect();
+    const box = host.getBoundingClientRect();
+    expect(big.width).toBeGreaterThan(normal.width * 1.25);
+    expect(Math.abs((big.top + big.bottom) / 2 - (box.top + box.bottom) / 2)).toBeLessThan(box.height * 0.08);
+    expect(normal.bottom).toBeGreaterThan(box.bottom - box.height * 0.15);
+    hint.setLayout('off');
+    expect(hint.visible).toBe(false);
+    expect(el.classList.contains('is-big')).toBe(false);
   });
 
   // 사용자 피드백(2026-12-02): 안내가 작고, 「핸드브레이크」「복귀」 같은 말이 어색하다 → 쉬운 말, 주행 키는 크게.

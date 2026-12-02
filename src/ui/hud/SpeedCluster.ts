@@ -29,9 +29,13 @@ const LABEL_R = 80.5;
 const TIP_IN = 91;
 const TIP_OUT = 113;
 const DIAL_END_DEG = DIAL_START_DEG + DIAL_SWEEP_DEG;
-/** 니트로 아크: 회전계 아래쪽 틈을 왼쪽(228°)에서 오른쪽(132°)으로 채운다. */
-const NITRO_FROM_DEG = 228;
-const NITRO_TO_DEG = 132;
+/**
+ * 부스트(니트로) 게이지: 다이얼 왼쪽 바깥을 따라 휜 세로 호. 왼쪽 아래(215°)에서 왼쪽 위(325°)로 차오른다.
+ * 반지름은 다이얼(120) 바깥 — 시프트 램프(위쪽 ±34°)와는 닿지 않는다.
+ */
+const BOOST_R = 137.5;
+const BOOST_FROM_DEG = 215;
+const BOOST_TO_DEG = 325;
 
 const LED_COUNT = 10;
 /** 리미터 플래그가 프레임마다 깜박여도 경고가 끊기지 않게 붙잡아 두는 시간(초). */
@@ -77,6 +81,8 @@ export class SpeedCluster {
   private readonly nitroEmpty: ClassSlot;
   private readonly drift: ClassSlot;
   private readonly driftAngle: TextSlot;
+  private readonly boostPct: TextSlot;
+  private readonly boostEmpty: ClassSlot;
   private dialKey = '';
   /** 레드라인 눈금의 다이얼 위치(0~1). 전기차는 레드존이 없어 1. */
   private redFrac = 1;
@@ -116,7 +122,7 @@ export class SpeedCluster {
 
     const nitro = svg('g', { class: 'hud-nitro' }, s);
     this.nitroGroup = nitro;
-    const nitroArc = arcPath(C, C, ARC_R, NITRO_FROM_DEG, NITRO_TO_DEG);
+    const nitroArc = arcPath(C, C, BOOST_R, BOOST_FROM_DEG, BOOST_TO_DEG);
     svg('path', { class: 'hud-nitro__track', d: nitroArc }, nitro);
     const nitroFill = svg('path', { class: 'hud-nitro__fill', d: nitroArc, pathLength: 1000, 'stroke-dasharray': '0 1000' }, nitro);
     // 10칸으로 나누는 홈
@@ -144,14 +150,22 @@ export class SpeedCluster {
     this.ledsHidden = new HiddenSlot(leds);
     this.ledsLimiter = new ClassSlot(leds, 'is-limiter');
 
-    // ── 계기 왼쪽: 드리프트 딱지(미끄러질 때만) ──
+    // ── 부스트 이름표: 호의 왼쪽 아래 — 남은 양(%) 위에 키캡 + 「부스트」 ──
+    const boost = h('div', 'hud-boost', root);
+    this.boostPct = new TextSlot(h('span', 'hud-boost__pct hud-num', boost));
+    const boostRow = h('span', 'hud-boost__row', boost);
+    h('kbd', 'hud-boost__key', boostRow, 'Shift');
+    h('span', 'hud-boost__label', boostRow, '부스트');
+    this.boostEmpty = new ClassSlot(boost, 'is-empty');
+
+    // ── 계기 왼쪽: 드리프트 딱지(미끄러질 때만, 부스트 호 바깥) ──
     const drift = h('div', 'hud-drift', disc);
     h('span', 'hud-drift__label', drift, 'DRIFT');
     this.driftAngle = new TextSlot(h('span', 'hud-drift__angle hud-num', drift));
     this.drift = new ClassSlot(drift, 'is-on');
   }
 
-  /** 니트로 아크의 화면 사각형(드리프트 점수가 날아갈 곳). */
+  /** 부스트 호의 화면 사각형(드리프트 점수가 날아갈 곳). */
   nitroRect(): DOMRect {
     return this.nitroGroup.getBoundingClientRect();
   }
@@ -245,6 +259,8 @@ export class SpeedCluster {
     this.nitroFill.set(`${n1(n * 1000)} 1000`);
     this.nitroActive.set(s.nitroActive);
     this.nitroEmpty.set(n < 0.02);
+    this.boostPct.set(`${Math.round(n * 100)}%`);
+    this.boostEmpty.set(n < 0.02);
 
     // 드리프트 점수 계기가 떠 있으면 각도를 거기서 보여 주므로 이 태그는 접는다.
     const tag = s.drifting && !(s.drift && s.drift.points > 0);
