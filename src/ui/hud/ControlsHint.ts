@@ -27,6 +27,9 @@ export const OTHER_HINTS: readonly KeyHint[] = [
   { keys: ['H'], label: '안내 숨기기' },
 ];
 
+/** 전체 화면(F). 지원하는 브라우저에서만 주행 안내 아래 줄 끝에 붙인다(일시정지 화면은 조작 안내 줄 끝 칸에 따로 있다). */
+export const FULLSCREEN_HINT: KeyHint = { keys: ['F'], label: '전체 화면' };
+
 /** 일시정지 화면에만 더 보여 주는 키. */
 export const EXTRA_HINTS: readonly KeyHint[] = [
   { keys: ['1', '2', '3'], label: '낮·노을·밤' },
@@ -55,11 +58,12 @@ export class ControlsHint {
   private readonly root: HTMLElement;
   private shown = false;
 
-  constructor(parent: HTMLElement) {
+  /** fullscreen: 이 브라우저가 전체 화면을 지원하는가(아니면 F 안내를 넣지 않는다). */
+  constructor(parent: HTMLElement, opts: { fullscreen?: boolean } = {}) {
     this.root = h('div', 'ctl-hint', parent);
     this.root.setAttribute('aria-label', '조작 안내');
     keycaps(this.root, DRIVE_HINTS, 'keys--main');
-    keycaps(this.root, OTHER_HINTS, 'keys--sub');
+    keycaps(this.root, opts.fullscreen ? [...OTHER_HINTS, FULLSCREEN_HINT] : OTHER_HINTS, 'keys--sub');
   }
 
   get visible(): boolean {

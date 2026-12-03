@@ -385,7 +385,7 @@ export class Game {
     this.loadTrack(def);
     this.hudState.totalLaps = this.laps;
     this.debug = new DebugOverlay(uiRoot, params.debug);
-    this.hint = new ControlsHint(uiRoot);
+    this.hint = new ControlsHint(uiRoot, { fullscreen: document.fullscreenEnabled === true });
     this.cinema = new CinemaOverlay(uiRoot);
     this.show = new Showtime(showOptionsFor(params));
     this.listenShowKeys();

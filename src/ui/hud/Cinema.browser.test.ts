@@ -163,6 +163,36 @@ describe('조작 안내 키캡', () => {
     ]);
   });
 
+  // 사용자 제안(2026-12-03): 전체 화면 F도 레이스 처음 뜨는 안내에 — 위 줄(운전 키) 말고 아래 줄 끝에(메뉴 조작 안내 줄처럼).
+  it('전체 화면을 지원하면 아래 줄 끝에 F 전체 화면, 아니면 없다', () => {
+    new ControlsHint(host, { fullscreen: true });
+    const [main, sub] = rows();
+    expect(main!.some(([keys]) => keys.includes('F'))).toBe(false);
+    expect(sub!.at(-1)).toEqual([['F'], '전체 화면']);
+    host.replaceChildren();
+    new ControlsHint(host, { fullscreen: false });
+    expect(rows().flat().some(([keys]) => keys.includes('F'))).toBe(false);
+  });
+
+  it('1280×720에서 F까지 넣은 아래 줄도 한 줄에 들어간다', async () => {
+    const before = { width: window.innerWidth, height: window.innerHeight };
+    await page.viewport(1280, 720);
+    try {
+      const wide = document.createElement('div');
+      wide.style.cssText = 'position:fixed;inset:0';
+      document.body.appendChild(wide);
+      const hint = new ControlsHint(wide, { fullscreen: true });
+      hint.setLayout('normal');
+      await document.fonts.ready;
+      const tops = [...wide.querySelectorAll('.keys--sub .keys__item')].map((el) => Math.round(el.getBoundingClientRect().top));
+      expect(tops).toHaveLength(5);
+      expect(new Set(tops).size).toBe(1);
+      wide.remove();
+    } finally {
+      await page.viewport(before.width, before.height);
+    }
+  });
+
   it('운전 키 줄은 예전 한 줄(설명 14·키캡 12 단위)보다 크고, 아래 줄보다 크다', () => {
     new ControlsHint(host);
     const [main, extra] = [...host.querySelectorAll('.ctl-hint .keys')];
