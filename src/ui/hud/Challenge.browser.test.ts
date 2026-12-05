@@ -256,22 +256,28 @@ describe('처음 안내 카드(showChallengeIntro)', () => {
 });
 
 describe('결과 판(showChallengeResult)', () => {
-  it('신기록: NEW BEST · 이번 · 이전 최고 · 차이(보라) · 다음부터 안내, hideResults로 사라진다', () => {
+  it('신기록: NEW BEST(보라 판 + 먹색 글자) · 이번(보라) · 이전 최고 · 차이(초록) · 다음 판 안내, hideResults로 사라진다', () => {
     hud.showChallengeResult(outcomeView(submit({ newBest: true, carBest: true, prevBestMs: 92410 }), 91990));
     expect(shown('.hud-cr')).toBe(true);
     expect(text('.hud-cr__title')).toBe('NEW BEST');
+    // 레이스 NEW BEST LAP 알림과 같은 말: 보라 판 위 먹색 글자.
+    const title = getComputedStyle(q('.hud-cr__title'));
+    expect(title.backgroundColor).toBe('rgb(180, 92, 255)'); // --best
+    expect(title.color).toBe('rgb(11, 13, 17)'); // --ink
     const rows = [...host.querySelectorAll('.hud-cr__row')].map((r) => [r.querySelector('.hud-cr__k')!.textContent, r.querySelector('.hud-cr__v')!.textContent]);
     expect(rows).toEqual([
       ['이번', '1:31.990'],
       ['이전 최고', '1:32.410'],
       ['차이', '−0.420'],
     ]);
-    const diff = host.querySelectorAll('.hud-cr__v')[2]!;
-    expect(diff.classList.contains('is-best')).toBe(true);
-    // 신기록이면 차이 숫자가 1.5초 크게 떴다가 돌아온다(움직임 줄이기 설정이 아니면).
+    const [now, , diff] = [...host.querySelectorAll('.hud-cr__v')];
+    expect(getComputedStyle(now!).color).toBe('rgb(180, 92, 255)'); // --best
+    expect(getComputedStyle(diff!).color).toBe('rgb(47, 224, 122)'); // --gain
+    // 신기록이면 차이 숫자가 1.5초 크게 떴다가 돌아온다(움직임 줄이기 설정이 아니면). 이번 시각은 뜨지 않는다.
     expect(q('.hud-cr').dataset.kind).toBe('best');
     if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      expect(diff.getAnimations().map((a) => (a as CSSAnimation).animationName)).toContain('hud-cr-pop');
+      expect(diff!.getAnimations().map((a) => (a as CSSAnimation).animationName)).toContain('hud-cr-pop');
+      expect(now!.getAnimations().map((a) => (a as CSSAnimation).animationName)).not.toContain('hud-cr-pop');
     }
     expect(text('.hud-cr__note')).toBe('다음 판부터 반투명한 차가 이 주행을 그대로 달립니다');
     hud.hideResults();
@@ -287,6 +293,14 @@ describe('결과 판(showChallengeResult)', () => {
     hud.showChallengeResult(outcomeView(submit({ prevBestMs: 90000 }), 95000));
     expect(host.querySelector('.hud-cr__title')).toBeNull();
     expect(host.querySelectorAll('.hud-cr__row')).toHaveLength(3);
+  });
+
+  it('같은 시각: 차이는 색 없는 ±0.000(흰 글자), 제목은 판 없이', () => {
+    hud.showChallengeResult(outcomeView(submit({ prevBestMs: 90000, prevCarBestMs: 90000 }), 90000));
+    const diff = host.querySelectorAll('.hud-cr__v')[2]!;
+    expect(diff.textContent).toBe('±0.000');
+    expect(getComputedStyle(diff).color).toBe('rgb(244, 245, 241)'); // --paper
+    expect(getComputedStyle(q('.hud-cr__title')).backgroundColor).toBe('rgba(0, 0, 0, 0)');
   });
 
   it('첫 기록: 제목·이번 한 줄·안내', () => {
@@ -307,7 +321,7 @@ describe('결과 판(showChallengeResult)', () => {
   });
 });
 
-describe('결과 판이 뜨면 미니맵·속도계를 걷는다', () => {
+describe('결과 판이 뜨면 미니맵·속도계·타워를 걷는다', () => {
   const initialViewport = { width: window.innerWidth, height: window.innerHeight };
   afterAll(() => page.viewport(initialViewport.width, initialViewport.height));
   /** 화면 전체의 움직임(들어오는 연출·투명도 전환)을 끝까지 돌린다. */
@@ -347,14 +361,15 @@ describe('결과 판이 뜨면 미니맵·속도계를 걷는다', () => {
       expect(visibleParts().filter((r) => overlap(r, panel))).toEqual([]);
       expect(opacity(q('.hud-map'))).toBe(0);
       expect(opacity(q('.hud-cluster'))).toBe(0);
-      // 타워는 남는다(기록 도전 결승은 연출이 없다).
-      expect(opacity(q('.hud-tower'))).toBe(1);
+      // 타워도 걷는다: 남기면 같은 숫자(이번·목표·차이)가 결과 판과 두 번 보인다.
+      expect(opacity(q('.hud-tower'))).toBe(0);
 
       hud.hideResults();
       settle();
       expect(q('.hud').classList.contains('is-result')).toBe(false);
       expect(opacity(q('.hud-map'))).toBe(1);
       expect(opacity(q('.hud-cluster'))).toBe(1);
+      expect(opacity(q('.hud-tower'))).toBe(1);
 
       hud.showChallengeResult(outcomeView(submit({ prevBestMs: 90000 }), 95000));
       hud.setSolo(false);

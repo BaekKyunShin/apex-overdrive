@@ -69,7 +69,7 @@ export class Hud {
   private readonly challengeIntro: ChallengeIntro;
   private readonly challengeResult: ChallengeResult;
   private readonly solo: ClassSlot;
-  /** 기록 도전 결과 판이 떠 있다(미니맵·계기를 걷는다). */
+  /** 기록 도전 결과 판이 떠 있다(미니맵·계기·타워를 걷는다). */
   private readonly resultShown: ClassSlot;
 
   constructor(parent: HTMLElement) {
@@ -144,9 +144,9 @@ export class Hud {
 
   /**
    * 기록 도전 결과 판(`outcomeView`의 결과를 그대로). 연출 중(setCinema)에도 남고 hideResults()가 같이 숨긴다.
-   * 아래 키 안내는 메뉴 결과 화면이 그린다. 떠 있는 동안 미니맵·속도계를 걷는다(루트 클래스 is-result):
+   * 아래 키 안내는 메뉴 결과 화면이 그린다. 떠 있는 동안 미니맵·속도계·타워를 걷는다(루트 클래스 is-result):
    * 노트북 크기 창(1366×657·1280×650)에서는 --u가 더 줄지 않아 판이 계기를 덮고, 메뉴 결과 화면의 안내 줄이 미니맵 자리에 놓인다.
-   * 타워는 남는다.
+   * 타워를 남기면 같은 숫자(이번·목표·차이)가 결과 판과 두 번 보인다.
    */
   showChallengeResult(view: ChallengeResultView): void {
     this.challengeResult.show(view);

@@ -990,7 +990,7 @@ export class Game {
   }
 
   /**
-   * 기록 도전 결승(연출 없음 → 결승 프레임에 results): 기록을 내고 결과 판을 띄운다. 타워는 남고, 결과 판이 미니맵·계기를 걷는다
+   * 기록 도전 결승(연출 없음 → 결승 프레임에 results): 기록을 내고 결과 판을 띄운다. 결과 판이 미니맵·계기·타워를 걷는다
    * (Hud.showChallengeResult), 주행 조작 안내는 updateShowScreen이 끈다. 위쪽 알림 NEW BEST·결승 연출(setCinema)은 쓰지 않는다 —
    * 결과 판 제목과 겹친다. 차는 레이스처럼 감속 주행(cooldown)으로 선다. 반투명한 차는 다음 판을 준비할 때 바뀐다.
    *

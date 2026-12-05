@@ -110,13 +110,13 @@ export type ChallengeOutcomeKind = 'first' | 'best' | 'unsaved' | 'carBest' | 't
 
 /**
  * 기록 도전 결과 판에 그릴 것(`src/app/challengeOutcome.ts`의 OutcomeView가 그대로 맞는다).
- * tone: best = 보라(--best), behind = 노랑(--caution) — 숫자에만.
+ * tone: best = 보라(--best), gain = 초록(--gain), behind = 노랑(--caution) — 숫자에만. 없으면 흰색.
  */
 export interface ChallengeResultView {
-  /** 결과 종류. best면 차이 숫자가 1.5초 크게 떴다가 돌아온다. */
+  /** 결과 종류. best면 제목이 보라 판이 되고 차이 숫자(gain)가 1.5초 크게 떴다가 돌아온다. */
   kind?: ChallengeOutcomeKind;
   title?: string;
-  rows: readonly { k: string; v: string; tone?: 'best' | 'behind' }[];
+  rows: readonly { k: string; v: string; tone?: 'best' | 'gain' | 'behind' }[];
   note?: string;
 }
 
