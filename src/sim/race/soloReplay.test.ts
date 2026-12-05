@@ -53,4 +53,10 @@ describe('조작 기록으로 다시 달리기', () => {
     expect(again.vehicle.nitro).toBe(run.vehicle.nitro);
     expect(again.marks).toEqual(run.marks);
   });
+
+  it('출발 신호 순간(0틱)의 새 판에서만 다시 돈다', () => {
+    const run = freshRun();
+    run.tick(emptyInput());
+    expect(() => replayLog(run, { changes: [], recovers: [], ticks: 10 })).toThrow();
+  });
 });
