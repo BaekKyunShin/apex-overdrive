@@ -1,20 +1,15 @@
+import { wrapAngle } from '../../core/math';
 import type { DriverInput } from '../vehicle/types';
 import type { Vehicle } from '../vehicle/vehicle';
 import { MOTION_EVERY, type InputChange, type InputLog, type MotionFrame } from './ghostTypes';
 import type { SoloRun, SoloTick } from './soloRun';
-
-const TAU = Math.PI * 2;
-
-function wrap(a: number): number {
-  return a - TAU * Math.round(a / TAU);
-}
 
 export function frameOf(v: Vehicle): MotionFrame {
   return {
     x: v.x,
     y: v.y,
     z: v.z,
-    yaw: wrap(v.yaw),
+    yaw: wrapAngle(v.yaw),
     nx: v.q.nx,
     nz: v.q.nz,
     bodyPitch: v.bodyPitch,

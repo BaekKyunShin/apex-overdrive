@@ -1,10 +1,13 @@
+import { wrapAngle } from '../../core/math';
 import type { SteerMode } from '../vehicle/types';
 import type { InputLog, MotionFrame } from './ghostTypes';
 
 /** 움직임 한 프레임 바이트 수: f32 ×3 + i16 ×7 + u8. */
 const FRAME = 12 + 14 + 1;
+/** 각도 i16 배율(0.0001rad 단위). 방향은 −π~π로 접어 넣으므로 ±31416 안이다. */
 const ANGLE = 10000;
 const NORMAL = 32767;
+/** 속도 i16 배율(0.01m/s 단위): ±327m/s에서 잘린다(어느 차보다 훨씬 빠르다). */
 const SPEED = 100;
 const MODES: readonly SteerMode[] = ['keyboard', 'analog', 'direct'];
 
@@ -25,7 +28,7 @@ export function encodeMotion(frames: readonly MotionFrame[]): Uint8Array {
     d.setFloat32(o, f.x, true);
     d.setFloat32(o + 4, f.y, true);
     d.setFloat32(o + 8, f.z, true);
-    d.setInt16(o + 12, i16(f.yaw * ANGLE), true);
+    d.setInt16(o + 12, i16(wrapAngle(f.yaw) * ANGLE), true);
     d.setInt16(o + 14, i16(f.nx * NORMAL), true);
     d.setInt16(o + 16, i16(f.nz * NORMAL), true);
     d.setInt16(o + 18, i16(f.bodyPitch * ANGLE), true);

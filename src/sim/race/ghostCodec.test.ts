@@ -36,6 +36,12 @@ describe('ghostCodec', () => {
     });
   });
 
+  it('움직임: 방향은 직접 −π~π로 접어 넣는다(Int16 범위를 넘지 않게)', () => {
+    const back = decodeMotion(encodeMotion([{ ...frame(0), yaw: 4 }, { ...frame(1), yaw: -10 }]));
+    expect(Math.abs(back[0]!.yaw - (4 - 2 * Math.PI))).toBeLessThan(1e-4);
+    expect(Math.abs(back[1]!.yaw - (-10 + 4 * Math.PI))).toBeLessThan(1e-4);
+  });
+
   it('조작: 값이 비트 단위로 같다', () => {
     const log: InputLog = {
       changes: [
