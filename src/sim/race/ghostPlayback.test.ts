@@ -48,6 +48,8 @@ describe('GhostPlayback', () => {
     expect(p.fadeAt(end + 500)).toBeCloseTo(0.5, 9);
     expect(p.fadeAt(end + 1000)).toBe(0);
     expect(p.fadeAt(1e9)).toBe(0);
+    // 시각이 망가졌으면(NaN) 보이지 않게 한다.
+    expect(p.fadeAt(Number.NaN)).toBe(0);
   });
 
   it('프레임이 하나뿐이면 끝 뒤에도 그 자세', () => {
