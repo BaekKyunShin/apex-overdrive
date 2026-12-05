@@ -734,12 +734,19 @@ describe('기록 도전 설정 — 배치(긴 경우: 안개 + 맥락 셋, 가�
   });
 
   it.each([
+    [1280, 650],
+    [1366, 657],
     [1280, 720],
     [1920, 1080],
-  ] as const)('%i×%i: 저장 경고 둘까지 붙어도 같다', async (w, h) => {
+  ] as const)('%i×%i: 저장 경고 둘까지 붙어도 같다(경고가 출발 줄·조작 안내 줄과 겹치지 않는다)', async (w, h) => {
     await page.viewport(w, h);
     openLong(true);
     fits(w);
+    const overlap = (a: DOMRect, b: DOMRect): boolean => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+    const others = [q('.mn-setup__actions'), q('.mn-setup__car'), q('.mn-bar')].map(rect);
+    for (const warn of all('.mn-warn')) {
+      for (const o of others) expect(overlap(rect(warn), o), warn.textContent ?? '').toBe(false);
+    }
   });
 });
 
