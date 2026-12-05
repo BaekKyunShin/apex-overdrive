@@ -294,7 +294,7 @@ describe('ChallengeSession', () => {
     expect(f!.saved).toBe(false);
     expect(f!.view.kind).toBe('first');
     expect(f!.view.rows[0]!.k).toBe('이번');
-    // 「다음부터 이 주행이 반투명한 차로 달립니다」는 저장했을 때만.
+    // 「다음 판부터 반투명한 차가 …」는 저장했을 때만.
     expect(f!.view.note).toBeUndefined();
     expect(store.slot('proving', 'dry')).toBeUndefined();
     expect(s.target).toBeUndefined();
@@ -311,7 +311,7 @@ describe('ChallengeSession', () => {
     expect(f.saved).toBe(false);
     expect(f.view.kind).toBe('unsaved');
     expect(f.view.rows[2]!.v.startsWith('−')).toBe(true);
-    expect(f.view.note).toBeUndefined();
+    expect(f.view.note).toBe('기록을 저장하지 못했습니다');
     expect(store.slot('proving', 'dry')?.best?.lapMs).toBe(slow);
     expect(s.target?.lapMs).toBe(slow);
   });

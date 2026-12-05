@@ -273,7 +273,7 @@ describe('결과 판(showChallengeResult)', () => {
     if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
       expect(diff.getAnimations().map((a) => (a as CSSAnimation).animationName)).toContain('hud-cr-pop');
     }
-    expect(text('.hud-cr__note')).toBe('다음부터 이 주행이 반투명한 차로 달립니다');
+    expect(text('.hud-cr__note')).toBe('다음 판부터 반투명한 차가 이 주행을 그대로 달립니다');
     hud.hideResults();
     expect(shown('.hud-cr')).toBe(false);
   });
@@ -293,7 +293,7 @@ describe('결과 판(showChallengeResult)', () => {
     hud.showChallengeResult(outcomeView(submit({ newBest: true, carBest: true }), 92410));
     expect(text('.hud-cr__title')).toBe('첫 기록');
     expect(host.querySelectorAll('.hud-cr__row')).toHaveLength(1);
-    expect(text('.hud-cr__note')).toBe('다음부터 이 주행이 반투명한 차로 달립니다');
+    expect(text('.hud-cr__note')).toBe('다음 판부터 반투명한 차가 이 주행을 그대로 달립니다');
   });
 
   it('연출 중(is-cinema)에도 결과 판은 남는다', () => {

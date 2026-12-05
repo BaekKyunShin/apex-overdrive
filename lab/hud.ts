@@ -18,12 +18,13 @@ import { PromptBar } from '../src/ui/kit/promptBar';
 //            &notag(드라이버 약칭·팀 색 없이 차 이름만 — 게임이 값을 안 줄 때의 순위표·결과표)
 //            &bars=0.55(레터박스 두께를 그 값으로 — 결승 연출 뒤 결과표가 뜬 상태 확인: show=results&bars=0.55)
 //            &challenge=ahead|behind|first(기록 도전 HUD: 타워·차이 딱지/첫 판 메모·반투명한 차 이름표와 미니맵 고리·조작 안내의 다시 시작 키)
-//              + &show=intro(처음 안내 카드) | cr-first | cr-best | cr-close | cr-slower(결과 판) | hint-big(카운트다운 큰 조작 안내)
+//              + &show=intro(처음 안내 카드) | cr-first | cr-best | cr-close | cr-slower | cr-tie | cr-carbest | cr-carfirst | cr-unsaved(결과 판)
+//                | hint-big(카운트다운 큰 조작 안내)
 //              + &tag=0.8(이름표 크기, 0이면 숨김) &retry=Backspace(다시 시작 키캡 글자, 기본은 이 컴퓨터 기준) &gd=40(미니맵 고리: 몇 m 앞)
 // 키: Space 멈춤, 1 정보 알림, 2 신기록, 3 경고, 4 드리프트 중 벽 충돌, E 전기차 전환
 //     5 니어미스, 6 추월, 7 슬립스트림 추월, 8 체인 끊김(충돌), 9 슬립스트림 켜기/끄기
 //     0 결과표(4위 → 우승 → 끔), L 출발 신호등, T 타이틀 카드, F 결승 자막, H 조작 안내
-//     (challenge) I 안내 카드 켜고 끄기, B 결과 판(첫 기록 → 신기록 → 아깝게 → 못 깸 → 끔)
+//     (challenge) I 안내 카드 켜고 끄기, B 결과 판(첫 기록 → 신기록 → 아깝게 → 못 깸 → 같은 시각 → 이 차로 가장 빠름 → 이 차로 첫 기록 → 저장 못 함 → 끔)
 // 콘솔: lab.override = { limiter: true, rpm: 8000 } 처럼 상태를 덮어쓸 수 있다. lab.rows·lab.sectors로 순위표·섹터 색도.
 
 const params = new URLSearchParams(location.search);
@@ -574,10 +575,25 @@ async function main(): Promise<void> {
   const submit = (o: Partial<SubmitResult>): SubmitResult => ({ newBest: false, carBest: false, prevBestMs: undefined, prevCarBestMs: undefined, ...o });
   const OUTCOMES = [
     outcomeView(submit({ newBest: true, carBest: true }), 92410),
-    outcomeView(submit({ newBest: true, carBest: true, prevBestMs: 92410 }), 91990),
+    outcomeView(submit({ newBest: true, carBest: true, prevBestMs: 92410, prevCarBestMs: 92410 }), 91990),
     outcomeView(submit({ prevBestMs: 92410, prevCarBestMs: 92410 }), 92490),
     outcomeView(submit({ prevBestMs: 92410, prevCarBestMs: 92410 }), 93734),
+    outcomeView(submit({ prevBestMs: 92410, prevCarBestMs: 92410 }), 92410),
+    outcomeView(submit({ carBest: true, prevBestMs: 92410, prevCarBestMs: 95612 }), 95200),
+    outcomeView(submit({ carBest: true, prevBestMs: 92410 }), 95200),
+    outcomeView(submit({ prevBestMs: 92410 }), 91990, false),
   ];
+  /** show=cr-… 이름 → OUTCOMES 차례. */
+  const OUTCOME_SHOW: Record<string, number> = {
+    'cr-first': 0,
+    'cr-best': 1,
+    'cr-close': 2,
+    'cr-slower': 3,
+    'cr-tie': 4,
+    'cr-carbest': 5,
+    'cr-carfirst': 6,
+    'cr-unsaved': 7,
+  };
   let introOn = false;
   const intro = (on: boolean): void => {
     introOn = on;
@@ -627,18 +643,10 @@ async function main(): Promise<void> {
     case 'intro':
       intro(true);
       break;
-    case 'cr-first':
-      outcome(0);
-      break;
-    case 'cr-best':
-      outcome(1);
-      break;
-    case 'cr-close':
-      outcome(2);
-      break;
-    case 'cr-slower':
-      outcome(3);
-      break;
+    default: {
+      const step = OUTCOME_SHOW[params.get('show') ?? ''];
+      if (step !== undefined) outcome(step);
+    }
   }
   addEventListener('keydown', (e) => {
     if (e.code === 'Space') lab.paused = !lab.paused;
