@@ -1,6 +1,8 @@
 import type { TimeOfDay, Weather } from '../data/conditions';
 import { SIM_STEP } from '../sim/step';
 import type { AssistLevel } from '../sim/vehicle/assistLevels';
+import { formatLapTime } from '../ui/hud/format';
+import type { OutcomeView } from './challengeOutcome';
 import type { ChallengeSetup } from './challengeSession';
 import type { ShowOptions } from './showtime';
 
@@ -78,4 +80,17 @@ export function overlapFade(dx: number, dz: number, yaw: number, reachAlong: num
  */
 export function ghostTimeMs(ticks: number, alpha: number): number {
   return Math.max(0, (ticks - 1 + alpha) * SIM_STEP * 1000);
+}
+
+/**
+ * 결승한 판의 결과를 낸다(finish = ChallengeSession.finish). 내다가 예상 못 한 예외가 나도 console.error로 남기고
+ * 이번 시각만 있는 결과(제목·안내 없음, 'unsaved')를 돌려준다 — 결승 뒤에는 일시정지도 안 되므로 결과 판·결과 화면이 안 뜨면 플레이어가 갇힌다.
+ */
+export function safeFinishView(finish: () => { view: OutcomeView }, lapMs: number): OutcomeView {
+  try {
+    return finish().view;
+  } catch (e) {
+    console.error('기록 도전 결과를 내지 못했다(이번 시각만 보인다)', e);
+    return { kind: 'unsaved', rows: [{ k: '이번', v: formatLapTime(lapMs) }] };
+  }
 }

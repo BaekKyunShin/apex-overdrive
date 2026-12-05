@@ -69,7 +69,7 @@ import { GhostStore } from '../save/ghostStore';
 import { SceneVeil } from '../ui/sceneVeil';
 import { ModelCache, ModelSwap } from './carSwap';
 import type { OutcomeView } from './challengeOutcome';
-import { CHALLENGE_SHOW, FIRST_RUN_NOTE, challengeCountdown, challengeSetupOf, ghostTimeMs, overlapFade, sameChallengeSetup } from './challengeMode';
+import { CHALLENGE_SHOW, FIRST_RUN_NOTE, challengeCountdown, challengeSetupOf, ghostTimeMs, overlapFade, safeFinishView, sameChallengeSetup } from './challengeMode';
 import { ChallengeSession, type ChallengeSetup, type ChallengeStart } from './challengeSession';
 import { DebugOverlay, type ResolutionInfo } from './DebugOverlay';
 import { devKeysActive } from './devKeys';
@@ -758,11 +758,21 @@ export class Game {
       assists: this.assist.level,
     });
     const key = this.challengeKey;
-    let c = this.challenge;
-    if (c && key && key.vehicle === this.vehicle && key.track === this.track && sameChallengeSetup(key.setup, setup)) c.reset();
-    else {
+    const old = this.challenge;
+    let c: ChallengeSession | undefined;
+    if (old && key && key.vehicle === this.vehicle && key.track === this.track && sameChallengeSetup(key.setup, setup)) {
+      try {
+        // reset은 아직 내지 않은 결승 판을 먼저 낸다: 그것이 실패하면 묶음을 버리고 새로 만든다(다시 시작이 막히지 않게).
+        old.reset();
+        c = old;
+      } catch (e) {
+        console.error('기록 도전 판을 다시 준비하지 못해 새로 만든다', e);
+      }
+    } else if (old?.run.lapMs !== undefined) {
       // 버리는 묶음에 결승선을 지나고 아직 내지 않은 판이 있으면 먼저 낸다(기록을 잃지 않게, 이미 냈으면 아무 일도 없다).
-      if (c?.run.finished) c.finish();
+      safeFinishView(() => old.finish(), old.run.lapMs);
+    }
+    if (!c) {
       // 자동 주행 판은 매 틱 조작이 바뀌어 조작 기록이 너무 커진다 → 남기지 않는다(검증 불가 기록).
       c = new ChallengeSession((this.ghosts ??= new GhostStore(null)), setup, { track: this.track, startS: this.def.startS }, this.vehicle, start, { keepInputs: !this.autopilot });
       this.challenge = c;
@@ -992,7 +1002,8 @@ export class Game {
     const finished = c.run;
     setTimeout(() => {
       if (c.run !== finished) return;
-      const { view } = c.finish();
+      // 내다가 실패해도 결과 판·결과 화면은 띄운다(결승 뒤에는 일시정지도 안 되어 갇힌다).
+      const view = safeFinishView(() => c.finish(), finished.lapMs ?? 0);
       if (this.challenge !== c || this.kind !== 'challenge' || this.mode !== 'race') return;
       this.hud.showChallengeResult(view);
       if (view.kind === 'best') this.rewardVoice?.record();

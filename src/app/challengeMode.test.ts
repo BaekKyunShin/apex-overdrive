@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { SIM_STEP } from '../sim/step';
-import { CHALLENGE_SHOW, FIRST_RUN_NOTE, STOCK_PAINT, challengeCountdown, challengeSetupOf, ghostTimeMs, overlapFade, sameChallengeSetup } from './challengeMode';
+import { CHALLENGE_SHOW, FIRST_RUN_NOTE, STOCK_PAINT, challengeCountdown, challengeSetupOf, ghostTimeMs, overlapFade, safeFinishView, sameChallengeSetup } from './challengeMode';
 
 const STEP_MS = SIM_STEP * 1000;
 
@@ -108,5 +108,26 @@ describe('내 차와 겹치면 흐려진다(내 차 기준 앞뒤·옆 겹침)',
 
   it('값을 모르면(NaN) 숨긴다', () => {
     expect(overlapFade(Number.NaN, 0, 0, REACH_ALONG, REACH_LAT)).toBe(0);
+  });
+});
+
+describe('결승 결과 내기가 실패해도 결과 화면으로', () => {
+  // 결승 뒤에는 일시정지도 안 되므로(racing 거짓) 결과 판이 안 뜨면 플레이어가 갇힌다.
+  it('잘 내면 그 결과 그대로', () => {
+    const view = { kind: 'first' as const, title: '첫 기록', rows: [{ k: '이번', v: '1:32.410' }] };
+    expect(safeFinishView(() => ({ view }), 92410)).toBe(view);
+  });
+
+  it('예외가 나면 console.error로 남기고 이번 시각만 있는 결과(제목·안내 없음)를 돌려준다', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const view = safeFinishView(() => {
+        throw new Error('부서진 기록');
+      }, 92410.7);
+      expect(view).toEqual({ kind: 'unsaved', rows: [{ k: '이번', v: '1:32.410' }] });
+      expect(error).toHaveBeenCalledTimes(1);
+    } finally {
+      error.mockRestore();
+    }
   });
 });
