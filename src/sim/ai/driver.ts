@@ -16,13 +16,53 @@ export interface AiOptions {
   gripScale?: number;
 }
 
-/** 앞차를 의식하는 거리(m)와 차선 간격(m). */
+/** 앞차를 의식하는 거리(m). 빨리 다가갈수록 더 멀리 본다(옆으로 비켜 서는 데 2초 남짓 걸린다). */
 const LOOK_TRAFFIC = 38;
-const LANE_GAP = 3.3;
+const LOOK_TIME = 2.6;
+const LOOK_MAX = 180;
+/** 비켜 지나갈 때 두 차 옆면 사이 여유(m). */
+const PASS_CLEARANCE = 1.3;
+/**
+ * 멈췄거나 거꾸로 오는 차 쪽으로는 이 속도(m/s)까지만 줄이고 서지는 않는다.
+ * 서 버리면 옆으로 비켜 갈 수도 없어(차선을 바꾸려면 앞으로 가야 한다) 뒤차까지 줄줄이 멈춰 섰다.
+ */
+const CRAWL = 4;
+/** 막힌 차에 다가갈 때 쓰는 감속도(m/s²)와 남겨 둘 범퍼 간격(m). */
+const APPROACH_DECEL = 6;
+const FOLLOW_GAP = 4;
+/** 가고 싶은데 이만큼(초) 앞으로 못 나가면 후진, 후진은 이만큼(초). */
+const STUCK_TIME = 1.2;
+const REVERSE_TIME = 2.2;
+/** 후진 속도(m/s): 천천히 몇 m만 물러나 틈을 만든다. */
+const REVERSE_SPEED = 3.5;
+
+/** 트랙 진행 방향과 차 방향의 차이(rad). */
+function headingOffset(v: Vehicle): number {
+  return v.yaw - Math.atan2(v.q.tx, v.q.tz);
+}
+
+/** 차가 트랙 옆 방향으로 덮는 반폭(m): 똑바로 서면 차폭의 반, 가로로 서면 차 길이의 반. */
+function lateralHalfSpan(v: Vehicle): number {
+  const a = headingOffset(v);
+  return Math.abs(v.params.halfLength * Math.sin(a)) + Math.abs(v.params.halfWidth * Math.cos(a));
+}
+
+/** 차가 트랙 앞뒤 방향으로 덮는 반길이(m). */
+function longHalfSpan(v: Vehicle): number {
+  const a = headingOffset(v);
+  return Math.abs(v.params.halfLength * Math.cos(a)) + Math.abs(v.params.halfWidth * Math.sin(a));
+}
+
+/** 트랙 진행 방향 속도(m/s): 역주행이면 음수. */
+function alongSpeed(v: Vehicle): number {
+  const h = Math.hypot(v.q.tx, v.q.tz) || 1;
+  return (v.vx * v.q.tx + v.vz * v.q.tz) / h;
+}
 
 /**
  * AI 운전자: 레이싱 라인을 앞을 보며 따라가고(조향), 차에 맞춘 목표 속도로 가속·제동하며,
- * 앞차가 느리면 옆으로 비켜 추월하고 막히면 속도를 맞춘다. 사람과 같은 입력만 만든다.
+ * 앞차가 느리면 옆으로 비켜 추월하고 막히면 속도를 맞춘다. 벽이나 차에 막혀 못 나가면 후진해서 빠져나온다.
+ * 사람과 같은 입력만 만든다.
  */
 export class AiDriver {
   /** 레이싱 라인에서 옆으로 비킨 거리(m, 왼쪽 +). */
@@ -34,6 +74,9 @@ export class AiDriver {
   private readonly pace: number;
   private readonly speed: Float32Array;
   private readonly sideBias: number;
+  /** 가고 싶은데 앞으로 못 나간 시간(초)과 남은 후진 시간(초). */
+  private stuck = 0;
+  private reverse = 0;
 
   constructor(track: Track, line: RacingLine, vehicle: Vehicle, opts: AiOptions) {
     this.track = track;
@@ -49,6 +92,11 @@ export class AiDriver {
       brakeAccel: Math.min(p.brakeForce / p.mass, p.muLong * GRAVITY) * grip * 0.8,
       topSpeed: p.topSpeed,
     });
+  }
+
+  /** 후진 중이거나 후진을 마치고 전진 기어로 돌아가는 중. */
+  private recovering(): boolean {
+    return this.reverse > 0 || this.vehicle.gearbox.gear < 0;
   }
 
   /** 앞뒤 거리(m, 앞 +)를 트랙 길이 기준으로 접어서 구한다. */
@@ -67,26 +115,34 @@ export class AiDriver {
     const i = Math.max(0, v.q.index);
     const speedNow = Math.abs(v.speed);
 
-    // ── 교통: 바로 앞의 느린 차 ──
+    // ── 교통: 앞길을 막은 차(느리거나 멈췄거나 거꾸로 오는 차). 차가 실제로 덮는 폭으로 본다 ──
+    const myAlong = alongSpeed(v);
+    const myHalf = lateralHalfSpan(v);
     let blocker: Vehicle | undefined;
     let blockerGap = Infinity;
+    let blockerReach = 0;
+    let blockerAlong = 0;
     for (const o of others) {
       if (o === v) continue;
       const d = this.along(o);
-      if (d <= 0 || d > LOOK_TRAFFIC) continue;
-      const myLat = v.q.lateral;
-      if (Math.abs(o.q.lateral - myLat) > 2.6) continue;
+      if (d <= 0) continue;
+      const oAlong = alongSpeed(o);
+      if (d > clamp((myAlong - oAlong) * LOOK_TIME, LOOK_TRAFFIC, LOOK_MAX)) continue;
+      const reach = lateralHalfSpan(o) + myHalf;
+      if (Math.abs(o.q.lateral - v.q.lateral) > reach + 0.6) continue;
       if (d < blockerGap) {
         blocker = o;
         blockerGap = d;
+        blockerReach = reach;
+        blockerAlong = oAlong;
       }
     }
     const lineOff = this.line.offset[i]!;
-    if (blocker && v.speed > blocker.speed - 0.5) {
+    if (blocker && myAlong > blockerAlong - 0.5) {
       // 길이 넓은 쪽(벽에서 먼 쪽)으로 비켜 선다.
       const hw = track.halfWidth[i]! - 1.4;
-      const left = blocker.q.lateral + LANE_GAP;
-      const right = blocker.q.lateral - LANE_GAP;
+      const left = blocker.q.lateral + blockerReach + PASS_CLEARANCE;
+      const right = blocker.q.lateral - blockerReach - PASS_CLEARANCE;
       const leftRoom = hw - left;
       const rightRoom = right + hw;
       let side = leftRoom > rightRoom ? 1 : -1;
@@ -94,14 +150,15 @@ export class AiDriver {
       const want = clamp(side > 0 ? left : right, -hw, hw);
       this.laneTarget = want - lineOff;
     } else {
-      // 옆이나 뒤에 차가 남아 있으면 바로 돌아가지 않는다.
+      // 옆이나 뒤에 차가 남아 있어 주행선으로 돌아가면 겹치면 아직 돌아가지 않는다.
       let alongside = false;
       for (const o of others) {
         if (o === v) continue;
         const d = this.along(o);
-        if (Math.abs(d) < 7 && Math.abs(o.q.lateral - (lineOff + this.lane - Math.sign(this.lane) * LANE_GAP)) < 2.2) alongside = true;
+        if (Math.abs(d) < longHalfSpan(o) + v.params.halfLength + 2.3 && Math.abs(o.q.lateral - lineOff) < lateralHalfSpan(o) + myHalf + 0.2) alongside = true;
       }
-      if (!alongside) this.laneTarget = 0;
+      // 빠져나오는 중(후진)에는 비켜 서려던 쪽을 잊지 않는다.
+      if (!alongside && !this.recovering()) this.laneTarget = 0;
     }
     this.lane += clamp(this.laneTarget - this.lane, -2.2 * dt, 2.2 * dt);
 
@@ -116,10 +173,18 @@ export class AiDriver {
     // ── 속도: 조금 앞의 목표 속도 × 실력. 주행선을 벗어나면 조금 느리게, 막히면 앞차에 맞춘다 ──
     const lead = (i + Math.max(3, Math.round((speedNow * 0.3) / track.spacing))) % n;
     let target = this.speed[lead]! * this.pace * (1 - Math.min(0.05, Math.abs(this.lane) * 0.012));
-    if (blocker && blockerGap < 16 && Math.abs(blocker.q.lateral - v.q.lateral) < 2.2) target = Math.min(target, blocker.speed - 0.6 + (blockerGap - 9) * 0.3);
+    if (blocker && Math.abs(blocker.q.lateral - v.q.lateral) < blockerReach + 0.2) {
+      // 아직 겹치면: 범퍼 간격을 남기고 앞차 속도(멈춘 차면 기어가는 속도)로 줄일 수 있게 다가간다.
+      const bumper = blockerGap - longHalfSpan(blocker) - longHalfSpan(v);
+      const vb = Math.max(blockerAlong, CRAWL);
+      let limit = Math.sqrt(vb * vb + 2 * APPROACH_DECEL * Math.max(0, bumper - FOLLOW_GAP));
+      if (blockerAlong > CRAWL && blockerGap < 16) limit = Math.min(limit, blockerAlong - 0.6 + (blockerGap - 9) * 0.3);
+      target = Math.min(target, limit);
+    }
     const err = target - v.speed;
-    const slip = Math.abs(v.bodySlipAngle);
-    input.throttle = clamp(err * 0.45 + 0.05, 0, 1) * clamp(1 - (slip - 0.06) / 0.08, 0.15, 1);
+    // 미끄러지면 스로틀을 줄인다. 아주 느릴 때(돌아서기·빠져나오기)는 미끄럼각이 크게 나와도 줄이지 않는다.
+    const slipCut = 1 - clamp(1 - (Math.abs(v.bodySlipAngle) - 0.06) / 0.08, 0.15, 1);
+    input.throttle = clamp(err * 0.45 + 0.05, 0, 1) * (1 - slipCut * clamp((speedNow - 4) / 6, 0, 1));
     input.brake = clamp(-err * 0.28, 0, 1);
     input.handbrake = false;
     input.shiftUp = false;
@@ -132,5 +197,30 @@ export class AiDriver {
       if (Math.abs(this.line.curvature[k]!) > 0.004) straight = false;
     }
     input.nitro = straight;
+
+    // ── 빠져나오기: 가고 싶은데 앞으로 못 나가면(벽·차에 막힘, 돌아섬) 반대로 꺾고 후진한다 ──
+    if (this.reverse > 0) {
+      this.reverse -= dt;
+      input.throttle = 0;
+      // 후진 기어가 들어갈 때까지 브레이크를 꾹, 들어가면(브레이크 = 후진 가속) 천천히 물러난다.
+      input.brake = v.gearbox.gear < 0 ? clamp((REVERSE_SPEED + v.speed) * 0.6, 0, 1) : 1;
+      // 반대로 크게 꺾어 물러나며 코를 가려는 쪽으로 돌려 둔다(다시 나갈 때 옆으로 비킬 각을 만든다).
+      input.steer = clamp(-2 * input.steer, -1, 1);
+      input.nitro = false;
+      return;
+    }
+    // 후진을 마치고 아직 뒤로 구르는 중: 스로틀을 끝까지 밟아 멈추고(후진 기어에선 브레이크) 전진 기어로 바꾼다.
+    // 뒤로 구르는 동안은 조향도 반대로(그대로 두면 돌려 놓은 차 방향을 되돌린다).
+    if (v.gearbox.gear < 0) {
+      input.throttle = 1;
+      input.brake = 0;
+      if (v.speed < 0) input.steer = -input.steer;
+    }
+    // 가고 싶은데(목표 속도가 기어가는 속도 이상) 못 나가는 시간. 멈춘 차에 닿아 기어가는 중이어도 센다.
+    this.stuck = v.gearbox.gear > 0 && target >= CRAWL && myAlong < 1 ? this.stuck + dt : 0;
+    if (this.stuck > STUCK_TIME) {
+      this.stuck = 0;
+      this.reverse = REVERSE_TIME;
+    }
   }
 }
