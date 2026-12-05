@@ -106,6 +106,10 @@ src/data     차 12종 스펙 · 트랙 · 시간대·날씨 · 가상 드라이
 - 바다 수면: `ocean.mjs`가 이음매 없는 수면 법선맵(바다 스펙트럼 FFT, 1024², OpenGL 방식·바람 = +u)과 물거품 무늬(셀룰러 잡음, 512² 회색조)를 굽는다 → `public/assets/water/`. 계산은 `src/render/water/oceanBake.ts`(단위 시험). 자체 제작물이라 `credits.json` 항목 없음.
 - `dev-model.mjs`의 모델은 라이선스 확인 불가 → `public/dev-assets/`(gitignore)에만, 배포 금지. 빌드가 끝나면 `vite.config.ts`의 `drop-dev-assets`가 결과물(`dist/dev-assets`)에서 지우고, `e2e/build.spec.ts`가 지킨다.
 
+## 저장소
+
+깃헙 <https://github.com/BaekKyunShin/apex-overdrive> (공개, 원격 `origin`). 코드·직접 만든 콘텐츠는 CC BY-NC-SA 4.0(`LICENSE`), 외부 에셋은 각자의 라이선스(`credits.json`). **푸시도 사용자 승인 후.** README 스크린샷은 `scripts/docs/readme-shots.mjs`(배포 빌드를 4182에 띄우고 찍는다, 첫 주석에 실행법) → `docs/images/`.
+
 ## 배포
 
 공개 주소 <https://apex-overdrive-five.vercel.app> (Vercel, 사용자 개인 계정의 프로젝트 `apex-overdrive`). **다시 배포할 때도 사용자 승인을 먼저 받는다.** git과 연결하지 않아 자동 배포는 없다. 메인 체크아웃에서:
