@@ -758,6 +758,22 @@ describe('레이스 설정 — 낮은 창(높이 810px 미만)', () => {
   });
 });
 
+describe('레이스 설정 — 좁지만 높은 창(높이 810px 이상)은 줄이지 않는다', () => {
+  // 낮은 창에서 줄이는 최솟값(칸 30 · 타일 42 · 지도 88px)은 높이 810px 미만(--squeeze)에서만. 폭이 좁아도 높이가 넉넉하면 원래 최솟값.
+  it.each([
+    [1024, 900],
+    [960, 1000],
+  ] as const)('%i×%i: 랩 수 칸 34px · 시간대 타일 52px · 지도 104px 이상', async (w, h) => {
+    await page.viewport(w, h);
+    open();
+    for (const a of document.getAnimations()) a.finish();
+    const height = (el: Element): number => el.getBoundingClientRect().height;
+    expect(height(q('.mn-setup__nums .k-seg__opt'))).toBeGreaterThanOrEqual(34);
+    expect(height(q('.mn-setup__cond .k-seg__opt'))).toBeGreaterThanOrEqual(52);
+    expect(height(q('.mn-setup__track .k-track__map'))).toBeGreaterThanOrEqual(104);
+  });
+});
+
 describe('setupIcons', () => {
   it('시간대·날씨 일곱 가지 모두 선 그림이 있다', () => {
     const names: IconName[] = ['day', 'sunset', 'night', 'clear', 'rain', 'fog', 'snow'];
