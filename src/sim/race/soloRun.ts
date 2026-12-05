@@ -3,7 +3,7 @@ import { MARK_M, SIM_STEP } from '../step';
 import type { Track } from '../track/track';
 import type { Assists, DriverInput } from '../vehicle/types';
 import type { Vehicle } from '../vehicle/vehicle';
-import { DriftScore, type DriftEvent } from './drift';
+import { DriftScore, driftNitro, type DriftEvent } from './drift';
 import { RaceProgress } from './progress';
 
 export interface SoloRunEnv {
@@ -82,7 +82,7 @@ export class SoloRun {
     v.step(SIM_STEP, input, { track: env.track, gripScale: env.gripScale, assists: env.assists, dragScale: 1 });
     r.wall = resolveWalls(v, env.track, this.contact);
     const banked = this.drift.update(SIM_STEP, v.bodySlipAngle, Math.abs(v.speed), r.wall > 0);
-    if (banked > 0) v.nitro = Math.min(1, v.nitro + banked / 5000);
+    if (banked > 0) v.nitro = Math.min(1, v.nitro + driftNitro(banked));
     r.banked = banked;
     r.driftEvent = this.drift.lastEvent;
     this.ticks++;

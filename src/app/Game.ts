@@ -43,7 +43,7 @@ import { AiDriver } from '../sim/ai/driver';
 import { purePursuitSteer } from '../sim/ai/purePursuit';
 import { buildRacingLine, type RacingLine } from '../sim/ai/racingLine';
 import { createContact, resolveCarPair, resolveWalls, type Contact } from '../sim/collision/collision';
-import { DriftScore } from '../sim/race/drift';
+import { DriftScore, driftNitro } from '../sim/race/drift';
 import { NEAR_MISS, NearMissDetector, nearMissNitro, nearMissPoints, type NearMissEvent } from '../sim/race/nearMiss';
 import { OvertakeTracker, overtakeNitro, overtakePoints, type OvertakeEvent } from '../sim/race/overtake';
 import { RaceSession, gridSlots } from '../sim/race/session';
@@ -1638,7 +1638,7 @@ export class Game {
     if (pp.wrongWay && !this.wrongWayShown) this.hud.notify('WRONG WAY', 'warning');
     this.wrongWayShown = pp.wrongWay;
     const banked = this.drift.update(dt, v.bodySlipAngle, Math.abs(v.speed), wallHit);
-    if (banked > 0) v.nitro = Math.min(1, v.nitro + banked / 5000);
+    if (banked > 0) v.nitro = Math.min(1, v.nitro + driftNitro(banked));
     // 드리프트 계기: 확정되면 +점수가 니트로 게이지로 날아가고, 벽에 부딪혀 잃으면 DRIFT FAILED.
     if (this.drift.lastEvent) this.hud.driftEvent(this.drift.lastEvent);
     // 드리프트 소리: 각이 클수록 높아지는 타이어 비명, 확정되면 차임(소리는 첫 입력 뒤에 켜진다).
