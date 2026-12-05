@@ -1540,7 +1540,7 @@ export class ChallengeSession {
 - 생성자: `store.slot(trackId, surfaceOf(weather))?.best`가 있으면 `targetEntry`로 두고 `fromBase64` → `decodeMotion`·`decodeMarks`로 `GhostPlayback`을 만든다. 디코드가 던지면 목표 없음으로 둔다(손상).
 - `reset()`: `vehicle.placeAt(track, start.s, start.lateral)`, `vehicle.nitro = 1`, 새 `SoloRun`, `recorder.begin(vehicle)`.
 - `tick`: `const r = run.tick(input); recorder.onTick(run.ticks - 1, input, r.recovered, run.vehicle); return r;`
-- `finish`: `GhostEntry`를 만든다(`format: 1`, `sim: SIM_VERSION`, setup 값, `surface: surfaceOf(weather)`, `lapMs: run.lapMs!`, `date: new Date().toISOString()`, `startS/lateral: start`, `motion: toBase64(encodeMotion(recorder.motion))`, `inputs: toBase64(encodeInputs(recorder.log()))`, `marks: toBase64(encodeMarks(run.marks))`) → `store.submit` → `outcomeView`. 신기록이면 `target = new GhostPlayback(recorder.motion.slice(), run.marks.slice(), lapMs)`, `targetEntry = entry`. `previousMs = lapMs`, `attempts++`.
+- `finish`: `GhostEntry`를 만든다(`format: 1`, `sim: SIM_VERSION`, setup 값, `surface: surfaceOf(weather)`, `lapMs: run.lapMs!`, `date: new Date().toISOString()`, `startS/lateral: start`, `motion: toBase64(encodeMotion(recorder.motion))`, `inputs: keepInputs ? toBase64(encodeInputs(recorder.log())) : ''`(자동 주행 판은 매 틱 조작이 바뀌어 한 바퀴 30만 자가 넘는다 → 생성자 옵션 `keepInputs = !autopilot`, 빈 문자열 = 검증 불가 기록), `marks: toBase64(encodeMarks(run.marks))`) → `store.submit` → `outcomeView`. 신기록이면 `target = new GhostPlayback(recorder.motion.slice(), run.marks.slice(), lapMs)`, `targetEntry = entry`. `previousMs = lapMs`, `attempts++`.
 
 **Step 1: 시험**(proving 트랙, `MemStorage`는 Task 7과 같은 것을 시험 파일 안에 둔다):
 1. 목표 없음 → `gapMs()` undefined, `target` undefined.
@@ -1548,6 +1548,7 @@ export class ChallengeSession {
 3. `reset()` 후 같은 조작으로 출발선을 지나 몇 초 → `gapMs()`가 0 근처(|gap| < 20ms).
 4. 같은 저장소로 새 `ChallengeSession`을 만들면 디코드한 목표가 있다(`targetEntry.lapMs`가 같다).
 5. 저장소의 `motion`이 깨진 base64면 목표 없음으로 시작(예외 없이).
+6. `keepInputs: false`면 저장된 기록의 `inputs`가 빈 문자열.
 
 가속만으로 proving을 완주하지 못하면(벽에 막힘) 시험 운전자 `purePursuitSteer`로 조향을 넣는다(`src/sim/ai/testDriver.ts` 참고).
 
@@ -1677,7 +1678,7 @@ setRetryKey(label: string | undefined): void; // 조작 안내 줄에 「⌫ 다
 
 1. `RaceSetup`에 `kind?: 'race' | 'challenge'`. 필드 `private kind: 'race' | 'challenge' = 'race'`, `private challenge?: ChallengeSession`, `private ghost?: GhostCar`, `private readonly ghostPose = createGhostPose()`, `private introHold = false`, `ghosts?: GhostStore`(App이 넣는다), 콜백 `onChallengeFinished?: (view: OutcomeView) => void`.
 2. `beginRace(setup)`: `kind`를 기억. 기록 도전이면 상대 0대·랩 1(세션에는 `Infinity`로 넘겨 스스로 끝나지 않게), `show.setOptions({ intro: false, finish: false })`, 시네마틱 없이 `beginShow(false)`. 레이스면 `show.setOptions(showOptionsFor(params))`로 되돌린다.
-3. `startRace`: 기록 도전이면 그리드 자리(상대 0대면 0번 칸)로 `ChallengeSession`을 만들거나(같은 설정이면 재사용) `reset()`. `this.ghosts`가 없으면 메모리 저장소(`new GhostStore(null)`). 목표가 있으면 `ghost.show(targetEntry의 차)`(받는 순서 `rivals.loads.run`), 없으면 `ghost.hide()`. 세션 `countdownSeconds`: 기록 도전 다시 시작이면 2, 아니면 4(무작위 대기는 그대로). 목표가 처음 생긴 판이고 `save.seen.challengeIntro`가 거짓이면 `introHold = true` + `hud.showChallengeIntro(retryKeyLabel(), close)`.
+3. `startRace`: 기록 도전이면 그리드 자리(상대 0대면 0번 칸)로 `ChallengeSession`을(자동 주행이면 `keepInputs: false`) 만들거나(같은 설정이면 재사용) `reset()`. `this.ghosts`가 없으면 메모리 저장소(`new GhostStore(null)`). 목표가 있으면 `ghost.show(targetEntry의 차)`(받는 순서 `rivals.loads.run`), 없으면 `ghost.hide()`. 세션 `countdownSeconds`: 기록 도전 다시 시작이면 2, 아니면 4(무작위 대기는 그대로). 목표가 처음 생긴 판이고 `save.seen.challengeIntro`가 거짓이면 `introHold = true` + `hud.showChallengeIntro(retryKeyLabel(), close)`.
 4. 프레임: `introHold` 동안 `session.update`를 부르지 않는다(신호등이 켜지지 않는다). `keyboard.wasPressed('confirm')`이면 닫고 `seen.challengeIntro = true` 저장(App이 넘긴 저장 콜백 `onIntroSeen`).
 5. 스텝 루프: 기록 도전이면 `v.step`·벽 대신 `const r = this.challenge.tick(this.input)`(자동 주행은 그 앞에서 `autoDriver.update`). 벽 효과는 `this.challenge.run.contact`와 `r.wall`로 기존 `pick`·흔들림 코드를 그대로 탄다. 상대 차 관련 코드는 상대가 0대라 그대로 둬도 된다. `r.recovered`면 루프 뒤 카메라 `snap`.
 6. `handleKeys`: 기록 도전에서 R은 `challenge.run.requestRecover()`(바로 `vehicle.recover` 하지 않는다 — 조작 기록과 맞추기 위해). `retry`가 눌렸고 `mode === 'race' && !paused && session.phase !== 'finished'`이면 `retryChallenge()`. 개발 키(차·보조·시간대·날씨)는 기록 도전에서 무시(`devKeysActive`에 kind를 넘긴다 — 기록이 그 판 조건과 어긋나지 않게).
