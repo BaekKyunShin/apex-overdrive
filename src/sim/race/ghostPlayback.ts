@@ -1,7 +1,7 @@
-import { SOLO_MARK, SOLO_STEP } from './soloRun';
+import { MARK_M, SIM_STEP } from '../step';
 import { MOTION_EVERY, type MotionFrame } from './ghostTypes';
 
-const PERIOD_MS = MOTION_EVERY * SOLO_STEP * 1000;
+const PERIOD_MS = MOTION_EVERY * SIM_STEP * 1000;
 const TAU = Math.PI * 2;
 
 export interface GhostPose {
@@ -67,7 +67,7 @@ export class GhostPlayback {
 
   /** 출발선 기준 거리 d(m)를 처음 지난 시각(ms). 표지 밖이면 undefined. */
   timeAt(d: number): number | undefined {
-    const k = d / SOLO_MARK;
+    const k = d / MARK_M;
     const n = this.marks.length;
     if (!(k >= 0) || k > n - 1) return undefined;
     const i = Math.min(n - 1, Math.floor(k));

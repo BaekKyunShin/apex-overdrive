@@ -1,3 +1,4 @@
+import { MARK_M } from '../step';
 import { RaceProgress } from './progress';
 import { standings, type Standing } from './standings';
 
@@ -13,12 +14,9 @@ export interface EntrantDef {
 export interface Entrant extends EntrantDef {
   progress: RaceProgress;
   finishedAtMs?: number;
-  /** 달린 거리 MARK m마다 처음 지난 레이스 시각(ms). 선두와의 시간 차 계산용. */
+  /** 달린 거리 MARK_M(m)마다 처음 지난 레이스 시각(ms). 선두와의 시간 차 계산용. */
   marks: number[];
 }
-
-/** 시간 차 기록 간격(m). */
-const MARK = 10;
 
 export interface SessionOptions {
   /** 신호등 5개가 다 켜질 때까지(초). */
@@ -87,7 +85,7 @@ export class RaceSession {
     for (const e of this.entrants) {
       if (e.finishedAtMs !== undefined) continue;
       e.progress.update(e.s(), dt);
-      while (e.progress.distance >= e.marks.length * MARK) e.marks.push(this.timeMs);
+      while (e.progress.distance >= e.marks.length * MARK_M) e.marks.push(this.timeMs);
       if (e.progress.lapsDone >= this.laps) {
         e.finishedAtMs = this.timeMs;
         if (e.isPlayer) this.phase = 'finished';
@@ -106,7 +104,7 @@ export class RaceSession {
     const me = this.entrants.find((e) => e.id === id);
     if (!leader || !me) return undefined;
     if (leader === me) return 0;
-    const k = me.progress.distance / MARK;
+    const k = me.progress.distance / MARK_M;
     if (k < 0 || leader.marks.length === 0) return undefined;
     const i = Math.min(leader.marks.length - 1, Math.floor(k));
     const j = Math.min(leader.marks.length - 1, i + 1);

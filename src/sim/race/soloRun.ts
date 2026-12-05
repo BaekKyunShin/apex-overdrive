@@ -1,13 +1,9 @@
 import { createContact, resolveWalls, type Contact } from '../collision/collision';
+import { MARK_M, SIM_STEP } from '../step';
 import type { Track } from '../track/track';
 import type { Assists, DriverInput } from '../vehicle/types';
 import type { Vehicle } from '../vehicle/vehicle';
 import { RaceProgress } from './progress';
-
-/** 물리 한 틱(초). Game의 고정 스텝과 같다. */
-export const SOLO_STEP = 1 / 120;
-/** 시간 차 표지 간격(m). 레이스 세션의 MARK와 같다. */
-export const SOLO_MARK = 10;
 
 export interface SoloRunEnv {
   track: Track;
@@ -54,7 +50,7 @@ export class SoloRun {
   }
 
   get timeMs(): number {
-    return this.ticks * SOLO_STEP * 1000;
+    return this.ticks * SIM_STEP * 1000;
   }
 
   /** 트랙 복귀(R): 다음 틱 시작에 한다. */
@@ -71,12 +67,12 @@ export class SoloRun {
       v.recover(env.track);
       this.recoverNext = false;
     }
-    v.step(SOLO_STEP, input, { track: env.track, gripScale: env.gripScale, assists: env.assists, dragScale: 1 });
+    v.step(SIM_STEP, input, { track: env.track, gripScale: env.gripScale, assists: env.assists, dragScale: 1 });
     r.wall = resolveWalls(v, env.track, this.contact);
     this.ticks++;
     if (this.lapMs === undefined) {
       const before = this.progress.distance;
-      this.progress.update(v.q.s, SOLO_STEP);
+      this.progress.update(v.q.s, SIM_STEP);
       this.pushMarks(before);
       if (this.progress.lapDone) this.lapMs = this.progress.lastLapMs;
     }
@@ -86,9 +82,9 @@ export class SoloRun {
   private pushMarks(before: number): void {
     const after = this.progress.distance;
     const t1 = this.timeMs;
-    const t0 = t1 - SOLO_STEP * 1000;
-    while (after >= this.marks.length * SOLO_MARK) {
-      const at = this.marks.length * SOLO_MARK;
+    const t0 = t1 - SIM_STEP * 1000;
+    while (after >= this.marks.length * MARK_M) {
+      const at = this.marks.length * MARK_M;
       const f = after > before ? Math.min(1, Math.max(0, (at - before) / (after - before))) : 1;
       this.marks.push(t0 + (t1 - t0) * f);
     }

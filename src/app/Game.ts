@@ -50,6 +50,7 @@ import { RaceSession, gridSlots } from '../sim/race/session';
 import { SKILL_LABEL, SkillChain, chainNitro, type SkillKind } from '../sim/race/skillChain';
 import { slipstreamFactor, slipstreamFrom } from '../sim/race/slipstream';
 import { SlipstreamScore } from '../sim/race/slipstreamScore';
+import { SIM_STEP as STEP } from '../sim/step';
 import { SURFACES } from '../sim/track/surfaces';
 import { buildTrack, type Track } from '../sim/track/track';
 import type { AssistLevel } from '../sim/vehicle/assistLevels';
@@ -81,7 +82,6 @@ import { Showtime, cooldownPedals, hintLayout, showOptionsFor, type ShowEvent } 
 import { comfortFromQuery, SPEED_FEEL, SpeedFeel } from './speedFeel';
 import { openTuningPanel } from './TuningPanel';
 
-const STEP = 1 / 120;
 /** 이보다 센 충돌(속도 변화 m/s)이면 스킬 체인이 끊긴다. 가볍게 스치는 것은 봐준다. */
 const CHAIN_BREAK = 4;
 

@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { SOLO_STEP } from './soloRun';
+import { SIM_STEP } from '../step';
 import { GhostPlayback, createGhostPose } from './ghostPlayback';
 import { MOTION_EVERY, type MotionFrame } from './ghostTypes';
 
-const PERIOD = MOTION_EVERY * SOLO_STEP * 1000;
+const PERIOD = MOTION_EVERY * SIM_STEP * 1000;
 const f = (x: number, yaw = 0, speed = 10): MotionFrame => ({ x, y: 0, z: 0, yaw, nx: 0, nz: 0, bodyPitch: 0, bodyRoll: 0, steer: 0, speed, brake: false, reverse: false });
 
 describe('GhostPlayback', () => {

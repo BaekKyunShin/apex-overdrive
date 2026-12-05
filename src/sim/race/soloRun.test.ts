@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { CARS } from '../../data/cars';
 import { PROVING_GROUND } from '../../data/tracks/proving';
+import { SIM_STEP } from '../step';
 import { buildTrack } from '../track/track';
 import { calibrate } from '../vehicle/calibrate';
 import { FULL_ASSISTS, emptyInput, type DriverInput } from '../vehicle/types';
 import { Vehicle } from '../vehicle/vehicle';
 import { gridSlots } from './session';
-import { SOLO_STEP, SoloRun } from './soloRun';
+import { SoloRun } from './soloRun';
 
 const track = buildTrack(PROVING_GROUND.layout);
 
@@ -25,7 +26,7 @@ describe('SoloRun', () => {
     run.tick(emptyInput());
     run.tick(emptyInput());
     expect(run.ticks).toBe(2);
-    expect(run.timeMs).toBeCloseTo(2 * SOLO_STEP * 1000, 9);
+    expect(run.timeMs).toBeCloseTo(2 * SIM_STEP * 1000, 9);
   });
 
   it('출발선(0m)부터 10m마다 처음 지난 시각을 남긴다', () => {
