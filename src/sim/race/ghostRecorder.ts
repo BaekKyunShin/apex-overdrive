@@ -1,6 +1,7 @@
 import type { DriverInput } from '../vehicle/types';
 import type { Vehicle } from '../vehicle/vehicle';
 import { MOTION_EVERY, type InputChange, type InputLog, type MotionFrame } from './ghostTypes';
+import type { SoloRun, SoloTick } from './soloRun';
 
 const TAU = Math.PI * 2;
 
@@ -30,32 +31,40 @@ function same(c: InputChange, i: DriverInput): boolean {
 }
 
 /**
- * 기록 도전 한 판의 기록기: 출발 신호 순간 begin, 틱마다 onTick(SoloRun.tick 뒤).
- * 조작은 바뀐 틱만, 움직임은 begin + 틱 MOTION_EVERY개마다 남긴다.
+ * 기록 도전 한 판의 기록기: 출발 신호 순간 begin(run), 틱마다 SoloRun.tick 바로 뒤에 onTick.
+ * 조작은 바뀐 틱만, 움직임은 begin(0틱) + 틱 MOTION_EVERY개마다 그 틱이 끝난 자세를 남긴다(motion[k] = 4k틱 뒤).
+ * 틱 번호·차는 run에서 읽어 어긋날 수 없게 한다.
  */
 export class GhostRecorder {
-  readonly motion: MotionFrame[] = [];
+  private frames: MotionFrame[] = [];
   private changes: InputChange[] = [];
   private recovers: number[] = [];
   private ticks = 0;
 
-  begin(v: Vehicle): void {
-    this.motion.length = 0;
+  /** 이번 판의 움직임. begin마다 새 배열이라 앞 판 배열을 쥔 재생은 지워지지 않는다. */
+  get motion(): readonly MotionFrame[] {
+    return this.frames;
+  }
+
+  /** 출발 신호 순간(run이 아직 한 틱도 돌지 않았을 때) 부른다. */
+  begin(run: SoloRun): void {
+    if (run.ticks !== 0) throw new Error('기록은 출발 신호 순간(0틱)에 시작한다');
+    this.frames = [frameOf(run.vehicle)];
     this.changes = [];
     this.recovers = [];
     this.ticks = 0;
-    this.motion.push(frameOf(v));
   }
 
-  /** tick = 방금 돈 틱의 번호(0부터, SoloRun.ticks − 1). */
-  onTick(tick: number, input: DriverInput, recovered: boolean, v: Vehicle): void {
+  /** run.tick(input) → r 바로 뒤에 부른다. */
+  onTick(run: SoloRun, input: DriverInput, r: SoloTick): void {
+    const tick = run.ticks - 1;
     const last = this.changes[this.changes.length - 1];
     if (!last || !same(last, input)) {
       this.changes.push({ tick, throttle: input.throttle, brake: input.brake, steer: input.steer, handbrake: input.handbrake, nitro: input.nitro, steerMode: input.steerMode });
     }
-    if (recovered) this.recovers.push(tick);
-    this.ticks = tick + 1;
-    if (this.ticks % MOTION_EVERY === 0) this.motion.push(frameOf(v));
+    if (r.recovered) this.recovers.push(tick);
+    this.ticks = run.ticks;
+    if (this.ticks % MOTION_EVERY === 0) this.frames.push(frameOf(run.vehicle));
   }
 
   log(): InputLog {
