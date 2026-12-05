@@ -46,18 +46,28 @@ export function sameChallengeSetup(a: ChallengeSetup, b: ChallengeSetup): boolea
   );
 }
 
-/** 반투명한 차가 내 차와 이만큼(m) 가까우면 사라지고, NEAR_PLAYER_FAR(차 한 대 길이) 밖에서는 다 보인다. */
-const NEAR_PLAYER_NEAR = 1.5;
-const NEAR_PLAYER_FAR = 4.5;
+/** 겹침 거리(맞닿음 = 1)가 이 안이면 반투명한 차를 숨기고, 1(맞닿음)에서 다 보인다. */
+const OVERLAP_HIDE = 0.5;
 
 /**
- * 내 차와의 거리(m) → 반투명한 차 불투명도 배수(smoothstep, NaN이면 0). 출발 그리드에서는 같은 자리에 서고 같은 줄을 달리면 겹친다:
- * 그대로 그리면 흰 껍데기가 내 차를 덮고 겹친 면이 지글거린다. 카메라 거리 흐림(ghostCar.ts ghostFade)에 곱한다.
+ * 반투명한 차가 내 차와 겹치는 정도 → 불투명도 배수(0~1, NaN이면 0). 카메라 거리 흐림(ghostCar.ts ghostFade)에 곱한다.
+ * 출발 그리드에서는 같은 자리에 서고 같은 줄을 달리면 겹친다: 그대로 그리면 흰 껍데기가 내 차를 덮고 겹친 면이 지글거린다.
+ * 그러나 나란히 달리는 순간(겹치지 않음)은 대결이 가장 팽팽한 때라 다 보여야 한다 — 그래서 중심 거리가 아니라 내 차 기준으로 잰다.
+ *
+ * dx·dz = 반투명한 차 − 내 차(월드, m), yaw = 내 차 진행 방향(앞 = (sin, cos), 옆 = (cos, −sin)).
+ * reachAlong·reachLat = 두 차가 앞뒤·옆으로 맞닿는 중심 거리(두 차 길이·너비의 평균).
+ * 겹침 거리 d = hypot(앞뒤 / reachAlong, 옆 / reachLat): 같은 자리 0, 앞뒤나 옆으로 맞닿으면 1(다 보임), OVERLAP_HIDE 안은 숨김, 그 사이 smoothstep.
+ * 매 프레임 부르므로 할당하지 않는다.
  */
-export function nearPlayerFade(distance: number): number {
-  if (!(distance > NEAR_PLAYER_NEAR)) return 0;
-  if (distance >= NEAR_PLAYER_FAR) return 1;
-  const t = (distance - NEAR_PLAYER_NEAR) / (NEAR_PLAYER_FAR - NEAR_PLAYER_NEAR);
+export function overlapFade(dx: number, dz: number, yaw: number, reachAlong: number, reachLat: number): number {
+  const s = Math.sin(yaw);
+  const c = Math.cos(yaw);
+  const along = (dx * s + dz * c) / reachAlong;
+  const lat = (dx * c - dz * s) / reachLat;
+  const d = Math.sqrt(along * along + lat * lat);
+  if (!(d > OVERLAP_HIDE)) return 0;
+  if (d >= 1) return 1;
+  const t = (d - OVERLAP_HIDE) / (1 - OVERLAP_HIDE);
   return t * t * (3 - 2 * t);
 }
 

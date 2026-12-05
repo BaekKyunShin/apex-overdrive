@@ -69,7 +69,7 @@ import { GhostStore } from '../save/ghostStore';
 import { SceneVeil } from '../ui/sceneVeil';
 import { ModelCache, ModelSwap } from './carSwap';
 import type { OutcomeView } from './challengeOutcome';
-import { CHALLENGE_SHOW, FIRST_RUN_NOTE, challengeCountdown, challengeSetupOf, ghostTimeMs, nearPlayerFade, sameChallengeSetup } from './challengeMode';
+import { CHALLENGE_SHOW, FIRST_RUN_NOTE, challengeCountdown, challengeSetupOf, ghostTimeMs, overlapFade, sameChallengeSetup } from './challengeMode';
 import { ChallengeSession, type ChallengeSetup, type ChallengeStart } from './challengeSession';
 import { DebugOverlay, type ResolutionInfo } from './DebugOverlay';
 import { devKeysActive } from './devKeys';
@@ -370,6 +370,9 @@ export class Game {
   /** 지금 반투명한 차로 보이려는 차 id와, 늦게 끝난 준비를 버리는 번호. */
   private ghostCarId?: string;
   private ghostToken = 0;
+  /** 반투명한 차와 내 차가 앞뒤·옆으로 맞닿는 중심 거리(m, 두 차 길이·너비의 평균): 겹침 흐림(overlapFade) 기준. */
+  private ghostReachAlong = 4.5;
+  private ghostReachLat = 1.9;
   private readonly ghostPose = createGhostPose();
   private readonly ghostMarker: MinimapMarker = { x: 0, z: 0, yaw: 0, kind: 'ghost' };
   private readonly tagPoint = new Vector3();
@@ -800,6 +803,9 @@ export class Game {
       return;
     }
     const ghost = (this.ghost ??= this.createGhost());
+    const mine = CARS[this.carIndex]!.dims;
+    this.ghostReachAlong = (mine.length + spec.dims.length) / 2;
+    this.ghostReachLat = (mine.width + spec.dims.width) / 2;
     if (spec.id !== this.ghostCarId) this.ghostReady = false;
     this.ghostCarId = spec.id;
     ghost
@@ -818,7 +824,7 @@ export class Game {
   /**
    * 반투명한 차·이름표·미니맵 고리 한 프레임: 이번 판 상대(opponent — 신기록 직후 바뀌는 target이 아니다)의 기록을
    * 화면의 내 차와 같은 시각(ghostTimeMs)으로 놓는다(출발 전은 0초 자세). 기록이 끝나면 1초 동안 흐려지며 사라지고,
-   * 내 차와 겹치면(출발 그리드·같은 줄) 흐려진다(nearPlayerFade). 미니맵에 고리를 붙일지(기록이 아직 보이는지)를 돌려준다.
+   * 내 차와 겹치면(출발 그리드·같은 줄) 흐려지고 나란히 달리면 다 보인다(overlapFade). 미니맵에 고리를 붙일지(기록이 아직 보이는지)를 돌려준다.
    */
   private updateGhost(c: ChallengeSession, alpha: number, dt: number): boolean {
     const ghost = this.ghost;
@@ -831,7 +837,7 @@ export class Game {
     const pose = target.poseAt(t, this.ghostPose);
     const fade = target.fadeAt(t);
     const car = this.carView.model.root.position;
-    const near = nearPlayerFade(Math.hypot(pose.x - car.x, pose.y - car.y, pose.z - car.z));
+    const near = overlapFade(pose.x - car.x, pose.z - car.z, this.vehicle.yaw, this.ghostReachAlong, this.ghostReachLat);
     ghost.update(pose, this.camera.position, dt, fade * near);
     // 이름표: 차 지붕 위(노면 법선 쪽)를 화면에 투영. 화면 밖·15m 안·120m 밖이면 숨긴다(tagPlacement).
     const root = ghost.root;

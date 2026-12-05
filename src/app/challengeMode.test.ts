@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { SIM_STEP } from '../sim/step';
-import { CHALLENGE_SHOW, FIRST_RUN_NOTE, STOCK_PAINT, challengeCountdown, challengeSetupOf, ghostTimeMs, nearPlayerFade, sameChallengeSetup } from './challengeMode';
+import { CHALLENGE_SHOW, FIRST_RUN_NOTE, STOCK_PAINT, challengeCountdown, challengeSetupOf, ghostTimeMs, overlapFade, sameChallengeSetup } from './challengeMode';
 
 const STEP_MS = SIM_STEP * 1000;
 
@@ -56,23 +56,57 @@ describe('반투명한 차를 놓을 시각', () => {
   });
 });
 
-describe('내 차와 겹치면 흐려진다', () => {
+describe('내 차와 겹치면 흐려진다(내 차 기준 앞뒤·옆 겹침)', () => {
   // 출발 그리드에서는 반투명한 차가 내 차와 똑같은 자리에 서고, 같은 줄을 달리면 겹친다: 그대로 그리면 흰 껍데기가 내 차를 덮고 면이 지글거린다.
-  it('1.5m 안은 0, 4.5m(차 한 대 길이) 밖은 1, 그 사이는 고르게 는다', () => {
-    expect(nearPlayerFade(0)).toBe(0);
-    expect(nearPlayerFade(1.5)).toBe(0);
-    expect(nearPlayerFade(4.5)).toBe(1);
-    expect(nearPlayerFade(40)).toBe(1);
+  // 그러나 나란히 달리는 순간(겹치지 않음)은 대결이 가장 팽팽한 때라 다 보여야 한다 — 중심 거리가 아니라 내 차 기준 겹침으로 잰다.
+  const REACH_ALONG = 4.5; // 두 차가 앞뒤로 맞닿는 중심 거리(두 차 길이의 평균)
+  const REACH_LAT = 1.9; // 옆으로 맞닿는 중심 거리(두 차 너비의 평균)
+  /** 내 차 진행 방향 yaw에서 앞으로 along, 옆으로 lat만큼 떨어진 반투명한 차의 월드 차이(dx, dz). 앞 = (sin, cos), 옆 = (cos, −sin). */
+  const at = (yaw: number, along: number, lat: number): [number, number] => [along * Math.sin(yaw) + lat * Math.cos(yaw), along * Math.cos(yaw) - lat * Math.sin(yaw)];
+  const fade = (yaw: number, along: number, lat: number): number => overlapFade(...at(yaw, along, lat), yaw, REACH_ALONG, REACH_LAT);
+
+  it('같은 줄에서 겹치면 0(출발 그리드는 정확히 같은 자리)', () => {
+    expect(fade(0, 0, 0)).toBe(0);
+    expect(fade(0, 0.8, 0.2)).toBe(0);
+    expect(fade(0, -1.2, -0.3)).toBe(0);
+  });
+
+  it('옆으로 맞닿게 나란히 달리면 1(겹치지 않으면 다 보인다)', () => {
+    expect(fade(0, 0, REACH_LAT)).toBe(1);
+    expect(fade(0, 0, -REACH_LAT)).toBe(1);
+    // 예전(중심 거리) 방식이 0.07·0.26으로 지웠던 나란히 2.0m·2.5m
+    expect(fade(0, 0, 2.0)).toBe(1);
+    expect(fade(0, 0.5, 2.5)).toBe(1);
+  });
+
+  it('앞뒤로 1m 띄워 줄지어 달리면 거의 다 보인다', () => {
+    expect(fade(0, REACH_ALONG + 1, 0)).toBeGreaterThanOrEqual(0.9);
+    expect(fade(0, -(REACH_ALONG + 1), 0.3)).toBeGreaterThanOrEqual(0.9);
+  });
+
+  it('겹치는 정도가 줄수록 고르게 나타난다', () => {
     let prev = 0;
-    for (let d = 1.5; d <= 4.5; d += 0.25) {
-      const f = nearPlayerFade(d);
+    for (let lat = 0; lat <= REACH_LAT; lat += 0.1) {
+      const f = fade(0, 0, lat);
       expect(f).toBeGreaterThanOrEqual(prev);
       prev = f;
     }
-    expect(nearPlayerFade(3)).toBeCloseTo(0.5, 5);
+    expect(fade(0, 0, REACH_LAT * 0.75)).toBeGreaterThan(0);
+    expect(fade(0, 0, REACH_LAT * 0.75)).toBeLessThan(1);
   });
 
-  it('거리를 모르면(NaN) 숨긴다', () => {
-    expect(nearPlayerFade(Number.NaN)).toBe(0);
+  it('내 차가 돌아 있으면 그 방향 기준: 같은 월드 차이도 옆이면 보이고 앞이면 숨는다', () => {
+    for (const yaw of [0.7, Math.PI / 2, -2.4]) {
+      expect(fade(yaw, 0, REACH_LAT), `옆 ${yaw}`).toBe(1);
+      expect(fade(yaw, 0.6, 0.1), `겹침 ${yaw}`).toBe(0);
+      expect(fade(yaw, REACH_ALONG + 1, 0), `앞 ${yaw}`).toBeGreaterThanOrEqual(0.9);
+    }
+    // 북쪽(+z)으로 2m: 북쪽을 보는 차에게는 앞 겹침(숨음), 동쪽(+x)을 보는 차에게는 옆(보임).
+    expect(overlapFade(0, 2, 0, REACH_ALONG, REACH_LAT)).toBe(0);
+    expect(overlapFade(0, 2, Math.PI / 2, REACH_ALONG, REACH_LAT)).toBe(1);
+  });
+
+  it('값을 모르면(NaN) 숨긴다', () => {
+    expect(overlapFade(Number.NaN, 0, 0, REACH_ALONG, REACH_LAT)).toBe(0);
   });
 });
