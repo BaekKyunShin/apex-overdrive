@@ -789,10 +789,11 @@ describe('차고', () => {
 });
 
 describe('기록 · 설정', () => {
-  it('기록이 없으면 빈 시간, 있으면 랩 타임', () => {
+  it('기록이 없으면 한 줄(큰 빈 시간 없이), 있으면 랩 타임', () => {
     const { menu, save } = make();
     menu.show('records');
-    expect(root().querySelector('.mn-record__v')?.textContent).toBe('--:--.---');
+    expect(root().querySelector('.mn-record__v')).toBeNull();
+    expect(root().querySelector('.mn-record__lead')?.textContent).toBe('아직 레이스 기록이 없습니다');
     // 기록 화면 첫 칸 = 기본(1번) 트랙인 해안 코스.
     save.recordLap('coast', 83184, { carId: 'porsche-911-gt3-rs', timeOfDay: 'day', weather: 'clear' });
     menu.show('records');
