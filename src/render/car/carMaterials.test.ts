@@ -1,5 +1,6 @@
+import { MeshPhysicalMaterial } from 'three';
 import { describe, expect, it } from 'vitest';
-import { classifyMaterial, glassColor, isInvisible, isRubber, lampLevels, type MaterialInfo } from './carMaterials';
+import { classifyMaterial, createLampUniforms, glassColor, isInvisible, isLampLens, isRubber, lampLevels, tuneMaterial, type MaterialInfo } from './carMaterials';
 
 const fit = { paint: /paint_material/i, brake: /red_glass|light.*red|tail/i, head: /^$/i };
 const info = (name: string, extra: Partial<MaterialInfo> = {}): MaterialInfo => ({ name, opacity: 1, transmission: 0, hasMap: false, hasMetalnessMap: false, ...extra });
@@ -96,6 +97,20 @@ describe('lampLevels(램프 밝기)', () => {
     expect(night.head).toBeGreaterThan(day.head * 5);
     expect(night.tail).toBeGreaterThan(day.tail);
     expect(day.head).toBeLessThan(1);
+  });
+});
+
+describe('isLampLens(램프 렌즈 알아보기 — 반투명한 차가 렌즈를 빼고 램프 속을 빛낸다)', () => {
+  const tuned = (kind: 'tailLens' | 'headLens' | 'glass') => tuneMaterial(new MeshPhysicalMaterial({ transparent: true, opacity: 0.3 }), kind, { metersPerUnit: 1, lamp: createLampUniforms() });
+  it('미등·전조등 렌즈는 렌즈, 창유리는 아니다', () => {
+    expect(isLampLens(tuned('tailLens'))).toBe(true);
+    expect(isLampLens(tuned('headLens'))).toBe(true);
+    expect(isLampLens(tuned('glass'))).toBe(false);
+  });
+  it('원래 모델이 흰 발광색을 둔 반투명 재질(AMG 실내)은 렌즈가 아니다', () => {
+    const interior = new MeshPhysicalMaterial({ transparent: true, emissive: 0xffffff });
+    expect(isLampLens(interior)).toBe(false);
+    expect(isLampLens(new MeshPhysicalMaterial())).toBe(false);
   });
 });
 

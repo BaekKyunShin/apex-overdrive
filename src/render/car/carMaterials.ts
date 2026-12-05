@@ -219,6 +219,17 @@ float apexRubber = smoothstep(${RUBBER_START.toFixed(3)}, ${(RUBBER_START + 0.03
 roughnessFactor = mix(roughnessFactor, 0.82, apexRubber);
 `;
 
+/** 렌즈 발광색(빛날 때의 색 — 세기는 emissiveIntensity). 미등·브레이크등 / 전조등·주간등. */
+const TAIL_LENS_GLOW: readonly [number, number, number] = [1, 0.012, 0.008];
+const HEAD_LENS_GLOW: readonly [number, number, number] = [1, 0.96, 0.9];
+
+/** tuneMaterial이 미등·전조등 렌즈로 손본 재질인가(발광색으로 알아본다 — 반투명한 차가 렌즈를 빼고 램프 속을 빛낸다). */
+export function isLampLens(m: Material): boolean {
+  const e = (m as MeshStandardMaterial).emissive;
+  if (!m.transparent || !e) return false;
+  return [TAIL_LENS_GLOW, HEAD_LENS_GLOW].some(([r, g, b]) => e.r === r && e.g === g && e.b === b);
+}
+
 /**
  * 재질 하나를 종류에 맞게 손본다. 도장은 새 재질을 돌려주고(바꿔 끼울 것), 나머지는 그 자리에서 고친다.
  * lamp: 램프 재질이 쓸 유니폼(차 한 대 몫).
@@ -242,7 +253,7 @@ export function tuneMaterial(m: Material, kind: MaterialKind, opts: { paint?: Co
       s.opacity = Math.min(0.7, Math.max(s.opacity, 0.45));
       s.roughness = 0.03;
       s.metalness = 0;
-      s.emissive?.setRGB(1, 0.012, 0.008);
+      s.emissive?.setRGB(...TAIL_LENS_GLOW);
       s.emissiveIntensity = 0;
       premultipliedGlass(s, 'apex-car-glass');
       return m;
@@ -251,7 +262,7 @@ export function tuneMaterial(m: Material, kind: MaterialKind, opts: { paint?: Co
       s.opacity = Math.min(0.3, Math.max(s.opacity, 0.08));
       s.roughness = 0.02;
       s.metalness = 0;
-      s.emissive?.setRGB(1, 0.96, 0.9);
+      s.emissive?.setRGB(...HEAD_LENS_GLOW);
       s.emissiveIntensity = 0;
       premultipliedGlass(s, 'apex-car-glass');
       return m;
