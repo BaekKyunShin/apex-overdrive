@@ -7,9 +7,10 @@ import { resolveConditions } from '../../data/conditions';
 import { TRACKS, trackById } from '../../data/tracks';
 import type { TrackDef } from '../../data/tracks/types';
 import { purePursuitSteer } from '../ai/purePursuit';
+import { targetSpeed } from '../ai/testDriver';
 import { buildTrack, type Track } from '../track/track';
 import { assistsFor, type AssistLevel } from '../vehicle/assistLevels';
-import { calibrate, steadyStateLateralG } from '../vehicle/calibrate';
+import { calibrate } from '../vehicle/calibrate';
 import { flatTrack } from '../vehicle/testTracks';
 import { emptyInput, type DriverInput } from '../vehicle/types';
 import { Vehicle } from '../vehicle/vehicle';
@@ -109,7 +110,6 @@ const HB_REST = 120;
  * 급한 굽이에 빠르게 들어가며 꺾는 중이면 핸드브레이크를 잠깐 당긴다(드리프트 보조·핸드브레이크 경로). 바뀌는 틱이 적어 기록이 작다.
  */
 function keyboardDriver(track: Track, v: Vehicle): (t: number, out: DriverInput) => void {
-  const gripG = steadyStateLateralG(v.params) * DRY_GRIP;
   let key = 0;
   let held = STEER_HOLD;
   let pedal: 'gas' | 'coast' | 'brake' = 'gas';
@@ -126,14 +126,7 @@ function keyboardDriver(track: Track, v: Vehicle): (t: number, out: DriverInput)
         held = 0;
       }
     }
-    let limit = 120;
-    const horizon = Math.max(140, (v.speed * v.speed) / (2 * 6) + 40);
-    for (let d = 0; d < horizon; d += 4) {
-      const i = (Math.max(0, v.q.index) + Math.round(d / track.spacing)) % track.count;
-      const vk = Math.sqrt((gripG * 9.81 * 0.8) / Math.max(Math.abs(track.curvature[i]!), 1e-4));
-      limit = Math.min(limit, Math.sqrt(vk * vk + 2 * 7 * Math.max(0, d - 8)));
-    }
-    const gap = limit - v.speed;
+    const gap = targetSpeed(track, v, 0.8, DRY_GRIP) - v.speed;
     if (pedal === 'gas' && gap < 0) pedal = 'coast';
     else if (pedal === 'brake' && gap > 0) pedal = 'coast';
     else if (pedal === 'coast' && Math.abs(gap) > SPEED_BAND) pedal = gap > 0 ? 'gas' : 'brake';

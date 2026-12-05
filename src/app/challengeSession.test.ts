@@ -4,15 +4,15 @@ import { CARS } from '../data/cars';
 import { PROVING_GROUND } from '../data/tracks/proving';
 import { GhostStore } from '../save/ghostStore';
 import type { StorageLike } from '../save/store';
-import { purePursuitSteer } from '../sim/ai/purePursuit';
+import { followLine } from '../sim/ai/testDriver';
 import { decodeInputs, decodeMarks, decodeMotion } from '../sim/race/ghostCodec';
 import { gridSlots } from '../sim/race/session';
 import { SoloRun, type SoloRunEnv } from '../sim/race/soloRun';
 import { replayLog } from '../sim/race/soloReplay';
 import { buildTrack } from '../sim/track/track';
 import { assistsFor } from '../sim/vehicle/assistLevels';
-import { calibrate, steadyStateLateralG } from '../sim/vehicle/calibrate';
-import { emptyInput, type DriverInput } from '../sim/vehicle/types';
+import { calibrate } from '../sim/vehicle/calibrate';
+import { emptyInput } from '../sim/vehicle/types';
 import { Vehicle } from '../sim/vehicle/vehicle';
 import { SIM_VERSION } from '../sim/version';
 import { ChallengeSession, type ChallengeSetup } from './challengeSession';
@@ -41,32 +41,10 @@ function session(store: GhostStore, setup = SETUP, options?: { keepInputs?: bool
   return new ChallengeSession(store, setup, env(), new Vehicle(calibrate(CAR)), START, options);
 }
 
-/**
- * 시험 운전자(testDriver와 같은 방식): 앞의 곡률로 목표 속도를 정하고 중심선을 따라간다. pace < 1이면 그만큼 천천히.
- * 차 상태만 보고 정하므로 같은 출발 상태면 같은 조작이 나온다.
- */
-function drive(v: Vehicle, out: DriverInput, pace = 1): DriverInput {
-  const gripG = steadyStateLateralG(v.params);
-  let limit = 120;
-  const horizon = Math.max(140, (v.speed * v.speed) / 12 + 40);
-  for (let d = 0; d < horizon; d += 4) {
-    const i = (Math.max(0, v.q.index) + Math.round(d / track.spacing)) % track.count;
-    const k = Math.abs(track.curvature[i]!);
-    const vk = Math.sqrt((gripG * 9.81 * 0.82) / Math.max(k, 1e-4));
-    limit = Math.min(limit, Math.sqrt(vk * vk + 2 * 7 * Math.max(0, d - 8)));
-  }
-  limit *= pace;
-  out.steerMode = 'direct';
-  out.steer = purePursuitSteer(v, track, Math.max(10, v.speed * 0.6), 0);
-  out.throttle = Math.max(0, Math.min(1, (limit - v.speed) * 0.35));
-  out.brake = Math.max(0, Math.min(1, (v.speed - limit) * 0.25));
-  return out;
-}
-
 /** 결승선까지 달린다(최대 150초). */
 function lap(s: ChallengeSession, pace = 1): number {
   const input = emptyInput();
-  for (let t = 0; t < 120 * 150 && !s.run.finished; t++) s.tick(drive(s.run.vehicle, input, pace));
+  for (let t = 0; t < 120 * 150 && !s.run.finished; t++) s.tick(followLine(track, s.run.vehicle, input, 1, pace));
   expect(s.run.finished).toBe(true);
   return s.run.lapMs!;
 }
@@ -79,7 +57,7 @@ describe('ChallengeSession', () => {
     expect(s.previousMs).toBeUndefined();
     expect(s.attempts).toBe(0);
     const input = emptyInput();
-    for (let t = 0; t < 600; t++) s.tick(drive(s.run.vehicle, input));
+    for (let t = 0; t < 600; t++) s.tick(followLine(track, s.run.vehicle, input));
     expect(s.run.progress.distance).toBeGreaterThan(0);
     expect(s.gapMs()).toBeUndefined();
   });
@@ -119,7 +97,7 @@ describe('ChallengeSession', () => {
     lap(s);
     const ticks = s.run.ticks;
     const input = emptyInput();
-    for (let t = 0; t < 240; t++) s.tick(drive(s.run.vehicle, input));
+    for (let t = 0; t < 240; t++) s.tick(followLine(track, s.run.vehicle, input));
     const { entry } = s.finish();
     expect(decodeMotion(fromBase64(entry.motion)).length).toBe(Math.floor(ticks / 4) + 1);
     expect(decodeInputs(fromBase64(entry.inputs)).ticks).toBe(ticks);
@@ -140,7 +118,7 @@ describe('ChallengeSession', () => {
     const input = emptyInput();
     let compared = 0;
     while (!s.run.finished) {
-      s.tick(drive(s.run.vehicle, input));
+      s.tick(followLine(track, s.run.vehicle, input));
       if (s.run.finished) break;
       const gap = s.gapMs();
       if (s.run.marks.length === 0) {
@@ -170,7 +148,7 @@ describe('ChallengeSession', () => {
     let prevGap: number | undefined;
     let changes = 0;
     for (let t = 0; t < 120 * 20; t++) {
-      s.tick(drive(s.run.vehicle, input));
+      s.tick(followLine(track, s.run.vehicle, input));
       const gap = s.gapMs();
       const k = s.run.marks.length - 1;
       if (k >= 0) expect(gap).toBe(s.run.marks[k]! - s.target!.markAt(k)!);
