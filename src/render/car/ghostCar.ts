@@ -41,6 +41,11 @@ const TAU = Math.PI * 2;
  * 반투명이 아니라 하얀 차처럼 뜬다 — 연기(CarFx)처럼 주변 밝기에 맞춰 낮춘다.
  */
 const LIGHT: Record<Conditions['time'], number> = { day: 1, sunset: 0.8, night: 0.32 };
+/**
+ * 테두리 빛의 바닥: 몸체는 위처럼 낮추되 테두리는 이만큼 남긴다 — 밤·안개에서 30m 앞 반투명한 차의 윤곽이 보이게.
+ * 낮(1)에는 몸체와 같아 모습이 그대로다.
+ */
+const RIM_FLOOR = 0.85;
 
 /** 카메라 거리 → 불투명도 배수: 2m 안 0 → 6m 이상 1(smoothstep). NaN이면 0. */
 export function ghostFade(distance: number): number {
@@ -82,8 +87,10 @@ void main() {
 `;
 
 /**
- * 조명을 받지 않는 차가운 흰빛(× 시간대 세기) + 면이 비스듬할수록 밝고 짙은 테두리(프레넬) — 밤·안개에서도 보인다.
+ * 조명을 받지 않는 차가운 흰빛(× 시간대 세기) + 면이 비스듬할수록 밝고 짙은 테두리(프레넬, × 테두리 세기 — 밤에도 덜 어두워진다)
+ * — 밤·안개에서도 윤곽이 보인다.
  * 램프 속(가벼운 버전 정점 무늬 7, 렌즈는 뺐다)은 AI 차와 같은 규칙으로 빛나고, 그 빛은 불투명도와 상관없이 더한다.
+ * 미등 속은 uTailFloor만큼은 늘 빛난다(전조등을 켜는 조건에서 1): 렌즈를 뗀 미등 속이 어두운 색인 차(911·R8)도 미등 모양이 보인다.
  * 직접 만든 차(실사 모델을 못 받았을 때)는 차체에 정점 무늬(aPbr)가 없어 램프가 빛나지 않는다.
  *
  * 깊이(gl_FragDepth): 표준 깊이(가까울수록 작다)면 uDepthBias만큼 빼고, 뒤집힌 깊이(가까울수록 크다 — three가 Less를
@@ -95,6 +102,8 @@ uniform vec3 uColor;
 uniform vec3 uRim;
 uniform float uOpacity;
 uniform float uLight;
+uniform float uRimLight;
+uniform float uTailFloor;
 uniform float uLampHead;
 uniform float uLampTail;
 uniform float uDepthBias;
@@ -110,10 +119,12 @@ void main() {
   float facing = nLen > 1e-5 ? abs(dot(vGhostNormal / nLen, normalize(vGhostView))) : 1.0;
   float rim = pow(1.0 - facing, 2.0);
   float alpha = uOpacity * (0.45 + 0.55 * rim);
-  vec3 color = mix(uColor, uRim, rim) * uLight;
+  vec3 color = mix(uColor * uLight, uRim * uRimLight, rim);
   if (floor(vGhostPbr.w + 0.5) == 7.0) {
+    bool head = vGhostPbr.z > 0.0;
     float glow = smoothstep(0.22, 0.75, dot(vGhostColor, vec3(0.299, 0.587, 0.114)));
-    vec3 lamp = glow * (vGhostPbr.z > 0.0 ? vec3(1.0, 0.95, 0.88) * uLampHead : vec3(1.0, 0.012, 0.008) * uLampTail);
+    if (!head) glow = max(glow, uTailFloor);
+    vec3 lamp = glow * (head ? vec3(1.0, 0.95, 0.88) * uLampHead : vec3(1.0, 0.012, 0.008) * uLampTail);
     // 혼합 뒤 화면에 lamp × (불투명도 배수)만큼 더해지게 알파로 나눠 둔다.
     color += lamp * (uOpacity / GHOST_OPACITY) / max(alpha, 1e-4);
   }
@@ -149,6 +160,8 @@ function createGhostMaterials(): { color: ShaderMaterial; depth: ShaderMaterial 
     uRim: { value: new Color(0xffffff) },
     uOpacity: { value: GHOST_OPACITY },
     uLight: { value: 1 },
+    uRimLight: { value: 1 },
+    uTailFloor: { value: 0 },
     uLampHead: { value: 0 },
     uLampTail: { value: 0 },
   };
@@ -314,9 +327,15 @@ export class GhostCar {
     return loading;
   }
 
-  /** 시간대·날씨: 흰빛 세기와 전조등(셰이더는 그대로, 유니폼만). */
+  /**
+   * 시간대·날씨: 흰빛·테두리 세기와 전조등, 전조등을 켜는 조건(밤·노을·악천후)이면 미등 모양 전체를 밝힌다
+   * (셰이더는 그대로, 유니폼만). 낮 맑음·흐림 없는 날의 모습은 바뀌지 않는다.
+   */
   apply(c: Pick<Conditions, 'time' | 'headlights'>): void {
-    this.color.uniforms['uLight']!.value = LIGHT[c.time];
+    const u = this.color.uniforms;
+    u['uLight']!.value = LIGHT[c.time];
+    u['uRimLight']!.value = Math.max(LIGHT[c.time], RIM_FLOOR);
+    u['uTailFloor']!.value = c.headlights ? 1 : 0;
     this.headlights = c.headlights ? 1 : 0;
   }
 

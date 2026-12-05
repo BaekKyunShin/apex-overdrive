@@ -1,4 +1,21 @@
-import { BoxGeometry, Color, LinearSRGBColorSpace, Mesh, MeshBasicMaterial, PerspectiveCamera, PlaneGeometry, Scene, Vector3, WebGLRenderer, type Material, type Object3D, type ShaderMaterial } from 'three';
+import {
+  BoxGeometry,
+  Color,
+  DataUtils,
+  HalfFloatType,
+  LinearSRGBColorSpace,
+  Mesh,
+  MeshBasicMaterial,
+  PerspectiveCamera,
+  PlaneGeometry,
+  Scene,
+  Vector3,
+  WebGLRenderTarget,
+  WebGLRenderer,
+  type Material,
+  type Object3D,
+  type ShaderMaterial,
+} from 'three';
 import { describe, expect, it } from 'vitest';
 import { CARS } from '../../data/cars';
 import { createGhostPose } from '../../sim/race/ghostPlayback';
@@ -351,6 +368,66 @@ describe('GhostCar(반투명한 차)', () => {
     expect(ghost.headlights).toBe(1);
     expect(colorMeshes(ghost.root!)[0]!.material).toBe(mat);
     ghost.dispose();
+  }, 60_000);
+
+  it('밤·안개: 테두리 빛은 몸체만큼 어두워지지 않고(윤곽이 남는다), 낮에는 그대로 — 셰이더는 그대로', async () => {
+    const ghost = new GhostCar(new Scene());
+    await ghost.show(MAZDA, false);
+    const mat = colorMeshes(ghost.root!)[0]!.material as ShaderMaterial;
+    const rim = () => mat.uniforms['uRimLight']!.value as number;
+    ghost.apply({ time: 'day', headlights: false });
+    expect(rim()).toBe(1);
+    ghost.apply({ time: 'day', headlights: true });
+    expect(rim()).toBe(1);
+    for (const time of ['sunset', 'night'] as const) {
+      ghost.apply({ time, headlights: true });
+      expect(rim(), time).toBeGreaterThanOrEqual(0.85);
+      expect(rim(), time).toBeGreaterThan(mat.uniforms['uLight']!.value as number);
+    }
+    expect(colorMeshes(ghost.root!)[0]!.material).toBe(mat);
+    ghost.dispose();
+  }, 60_000);
+
+  // 911: 미등 속 정점 색이 어두워(밝은 부분만 빛나는 규칙으로는) 미등이 거의 빛나지 않던 차.
+  // 게임처럼 HDR(반정밀도) 버퍼에 그린다 — 8비트 화면 버퍼는 혼합 전에 1로 잘라 램프 빛(불투명도로 나눠 둔다)이 약해진다.
+  it('전조등을 켜는 조건(밤·악천후)이면 미등 속이 어두운 색이어도 미등 모양 전체가 빛난다 — 낮(전조등 끔)에는 그대로', async () => {
+    const W = 640;
+    const H = 320;
+    const { r, errors } = renderer(W, H);
+    const target = new WebGLRenderTarget(W, H, { type: HalfFloatType });
+    const cam = new PerspectiveCamera(40, W / H, 0.1, 200);
+    cam.position.set(0, 1.3, -6.5);
+    cam.lookAt(0, 0.7, 0);
+    cam.updateMatrixWorld();
+    const scene = new Scene();
+    scene.background = new Color(0);
+    const ghost = new GhostCar(scene);
+    await ghost.show(specOf('porsche-911-gt3-rs'), false);
+    const pose = createGhostPose();
+    const px = new Uint16Array(W * H * 4);
+    /** 붉은 픽셀(미등 빛: 빨강이 0.5 넘고 초록·파랑의 세 배 넘게) 수. */
+    const red = (c: { time: 'day' | 'night'; headlights: boolean }): number => {
+      ghost.apply(c);
+      ghost.update(pose, cam.position, 1 / 60);
+      r.setRenderTarget(target);
+      r.render(scene, cam);
+      r.readRenderTargetPixels(target, 0, 0, W, H, px);
+      r.setRenderTarget(null);
+      let n = 0;
+      for (let i = 0; i < px.length; i += 4) {
+        const [cr, cg, cb] = [DataUtils.fromHalfFloat(px[i]!), DataUtils.fromHalfFloat(px[i + 1]!), DataUtils.fromHalfFloat(px[i + 2]!)];
+        if (cr > 0.5 && cr > 3 * cg && cr > 3 * cb) n++;
+      }
+      return n;
+    };
+    const day = red({ time: 'day', headlights: false });
+    const night = red({ time: 'night', headlights: true });
+    expect(night, `밤 ${night} · 낮 ${day}`).toBeGreaterThan(150);
+    expect(night).toBeGreaterThan(day * 4);
+    expect(errors).toEqual([]);
+    ghost.dispose();
+    target.dispose();
+    r.dispose();
   }, 60_000);
 
   it('자세: 위치·노면 법선·yaw로 놓고, 앞바퀴만 기록된 조향각으로 꺾고, 속도로 바퀴를 굴린다', async () => {

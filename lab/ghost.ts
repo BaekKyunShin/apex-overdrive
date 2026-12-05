@@ -14,7 +14,8 @@ import { Environment } from '../src/render/env/environment';
 
 /**
  * 반투명한 차(기록 도전) 실험실: 보통 차(왼쪽)와 반투명한 차(오른쪽)를 나란히 놓고 본다(실제 렌더 파이프라인).
- * URL: ?car=<id>&tod=day|sunset|night&weather=clear|rain|fog|snow&view=3q|front|side|rear|chase|behind|near&brake&lights
+ * URL: ?car=<id>&tod=day|sunset|night&weather=clear|rain|fog|snow&view=3q|front|side|rear|chase|far|behind|near&brake&lights
+ *      &paint=ffffff(보통 차 색, 기본 2366c4 파랑)
  * 키: [ ] 차 변경, 1 낮 2 노을 3 밤, B 브레이크, L 전조등.
  * 스크린샷 스크립트는 window.__ghost로 조작한다(set({ view, tod, weather, brake, lights })) — 모델이 다 오면 documentElement.dataset.ready = '1'.
  */
@@ -44,6 +45,7 @@ let brake = params.has('brake');
 let lights = params.has('lights') || tod === 'night';
 let view = params.get('view') ?? '3q';
 let index = Math.max(0, CARS.findIndex((c) => c.id === (params.get('car') ?? 'mazda-rx7')));
+const paint = parseInt(params.get('paint') ?? '2366c4', 16);
 let solid: CarModel | undefined;
 const ghost = new GhostCar(scene);
 const pose = createGhostPose();
@@ -66,7 +68,7 @@ function setCar(i: number): Promise<void> {
   }
   const fit = CAR_MODEL_FITS[car.id];
   const solidLoad = fit
-    ? loadModelCar(car, fit, 0x2366c4).then((m) => {
+    ? loadModelCar(car, fit, paint).then((m) => {
         solid = m;
         m.root.position.set(SIDE, 0, 0);
         scene.add(m.root);
@@ -86,6 +88,8 @@ const VIEWS: Record<string, { cam: [number, number, number]; target: [number, nu
   rear: { cam: [-5.2, 1.8, -8.2], target: [0, 0.6, 0], ghostZ: 0 },
   // 게임 추격 시점: 보통 차 뒤에서, 반투명한 차는 9m 앞 오른쪽 차선.
   chase: { cam: [SIDE, 2.05, -6.6], target: [0.4, 1.0, 6], ghostZ: 9 },
+  // 같은 추격 시점에서 반투명한 차가 카메라에서 약 30m 앞(밤·안개에서 윤곽·미등이 보이는지).
+  far: { cam: [SIDE, 2.05, -6.6], target: [0, 1.0, 30], ghostZ: 24 },
   // 반투명한 차 바로 뒤 7m(디테일 확인)
   behind: { cam: [-SIDE + 0.8, 1.5, -7], target: [-SIDE, 0.6, 0], ghostZ: 0 },
   // 카메라 가까이(약 4m — 흐려지는 중)
