@@ -13,8 +13,8 @@ import type { ShowOptions } from './showtime';
 /** 기본 색(모델 원래 색)으로 달린 기록의 paint 값. 기록 칸은 숫자만 받고, 진짜 색(0x000000~0xffffff)과 겹치지 않는다. */
 export const STOCK_PAINT = -1;
 
-/** 첫 판(견줄 기록 없음) 타워 차이 딱지 자리 메모(설계 2-3). */
-export const FIRST_RUN_NOTE = '첫 기록 — 비교할 기록 없음';
+/** 첫 판(견줄 기록 없음) 타워 차이 딱지 자리 메모(설계 2-3). 일시정지 한 줄도 같은 말이라 글은 HUD 쪽 한 곳에 둔다. */
+export { FIRST_RUN_NOTE } from '../ui/hud/LapPanel';
 
 /** 기록 도전 연출: 출발 전 시네마틱·결승 슬로모션 없이 신호등부터, 결승 프레임에 바로 결과 판. */
 export const CHALLENGE_SHOW: Readonly<ShowOptions> = { intro: false, finish: false };

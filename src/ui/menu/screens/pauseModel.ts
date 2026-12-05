@@ -1,5 +1,6 @@
 import { RETRY_LABEL, type KeyHint } from '../../hud/ControlsHint';
 import { deltaSign, formatDelta, formatLapTime } from '../../hud/format';
+import { FIRST_RUN_NOTE } from '../../hud/LapPanel';
 import type { Cell } from '../../kit/parts';
 import type { RaceInfo } from '../types';
 
@@ -55,10 +56,11 @@ export interface RaceCell extends Cell {
 
 /**
  * 기록 도전의 한 줄: 목표(이번 판이 겨루는 기록) · 지금(그 기록과의 시간 차, HUD 타워와 같은 표기 −0.42).
- * 출발 전이라 차이가 없으면 목표만, 첫 판(목표 없음)이면 「첫 기록」.
+ * 출발 전이라 차이가 없으면 목표만. 첫 판(목표 없음)이면 이름표 없는 한 칸 「첫 기록 — 비교할 기록 없음」(타워 메모와 같은 말 —
+ * 「목표 | 첫 기록」은 목표가 첫 기록이라는 뜻으로 읽힌다).
  */
 function challengeCells(info: RaceInfo): RaceCell[] {
-  if (info.targetMs === undefined) return [{ k: '목표', v: '첫 기록', plain: true }];
+  if (info.targetMs === undefined) return [{ k: '', v: FIRST_RUN_NOTE, plain: true }];
   const cells: RaceCell[] = [{ k: '목표', v: formatLapTime(info.targetMs) }];
   if (info.gapMs !== undefined) {
     const now: RaceCell = { k: '지금', v: formatDelta(info.gapMs) };

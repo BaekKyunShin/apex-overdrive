@@ -373,13 +373,33 @@ describe('일시정지 — 기록 도전', () => {
     expect(getComputedStyle(now).color).toBe('rgb(255, 210, 63)');
   });
 
-  it('첫 판(목표 없음): 「첫 기록」 — 글자라 숫자 글꼴이 아니다', () => {
+  it('첫 판(목표 없음): 이름표 없이 「첫 기록 — 비교할 기록 없음」 한 칸 — 글자라 숫자 글꼴이 아니다', () => {
     m.raceInfo = { position: 1, total: 1, lap: 1, laps: 1, kind: 'challenge' };
     m.menu.show('pause');
-    expect(m.texts('.mn-pause__race .k-cell__k')).toEqual(['목표']);
+    expect(m.$$('.mn-pause__race .k-cell')).toHaveLength(1);
+    expect(m.texts('.mn-pause__race .k-cell__k')).toEqual(['']);
     const v = m.$('.mn-pause__race .k-cell__v')!;
-    expect(v.textContent).toBe('첫 기록');
+    expect(v.textContent).toBe('첫 기록 — 비교할 기록 없음');
     expect(v.classList.contains('k-num')).toBe(false);
+  });
+
+  it.each([
+    [1280, 650],
+    [1366, 657],
+  ] as const)('%i×%i: 첫 판 한 칸도 목록·조작 안내와 겹치지 않는다', async (w, h) => {
+    await page.viewport(w, h);
+    m.raceInfo = { position: 1, total: 1, lap: 1, laps: 1, kind: 'challenge' };
+    m.menu.show('pause');
+    await document.fonts.ready;
+    for (const a of document.getAnimations()) a.finish();
+    const race = m.$('.mn-pause__race')!.getBoundingClientRect();
+    const v = m.$('.mn-pause__race .k-cell__v')!.getBoundingClientRect();
+    expect(m.$('.mn-pause__nav .k-list')!.getBoundingClientRect().bottom).toBeLessThanOrEqual(race.top);
+    expect(race.bottom).toBeLessThan(m.$('.mn-bar')!.getBoundingClientRect().top);
+    const keys = m.$('.mn-pause__keys')!.getBoundingClientRect();
+    expect(v.right <= keys.left || v.bottom <= keys.top).toBe(true);
+    // 한 줄(접히지 않는다)
+    expect(v.height).toBeLessThan(parseFloat(getComputedStyle(m.$('.mn-pause__race .k-cell__v')!).fontSize) * 2);
   });
 
   it.each([

@@ -111,8 +111,8 @@ describe('raceCells — 기록 도전 한 줄(목표 · 지금)', () => {
     expect(raceCells({ ...C, targetMs: 92410 })).toEqual([{ k: '목표', v: '1:32.410' }]);
   });
 
-  it('목표가 없으면(첫 판) 「첫 기록」 — 숫자가 아니라 글자', () => {
-    expect(raceCells({ ...C, gapMs: -500 })).toEqual([{ k: '목표', v: '첫 기록', plain: true }]);
+  it('목표가 없으면(첫 판) 이름표 없는 한 칸 「첫 기록 — 비교할 기록 없음」(타워 메모와 같은 말, 「목표 | 첫 기록」으로 읽히지 않게)', () => {
+    expect(raceCells({ ...C, gapMs: -500 })).toEqual([{ k: '', v: '첫 기록 — 비교할 기록 없음', plain: true }]);
   });
 });
 
