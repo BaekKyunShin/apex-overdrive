@@ -56,9 +56,11 @@ describe('challengeTarget — 설정 화면의 목표 줄', () => {
     expect(challengeTarget(slotOf(entry()), { carId: 'porsche-911-gt3-rs', assists: 0 })).toEqual({ goal: '목표 1:32.410', time: '1:32.410', notes: [] });
   });
 
-  it('차가 다르면 그 기록의 차(표시 이름 = 브랜드 + 모델)', () => {
+  it('차가 다르면 그 기록의 차(표시 이름 = 브랜드 + 모델) — 화면이 이름만 줄여 쓸 수 있게 이름을 따로 준다', () => {
     const t = challengeTarget(slotOf(entry()), { carId: 'mazda-rx7', assists: 0 });
     expect(t.notes).toEqual(['Porsche 911 GT3 RS로 세운 기록']);
+    expect(t.recordCar).toBe('Porsche 911 GT3 RS');
+    expect(challengeTarget(slotOf(entry()), { carId: 'porsche-911-gt3-rs', assists: 0 }).recordCar).toBeUndefined();
   });
 
   it('주행 보조가 다르면 그 단계 이름(설정 화면과 같은 이름)', () => {

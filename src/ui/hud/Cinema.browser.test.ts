@@ -371,7 +371,7 @@ describe('건너뛰기 안내 — 조작 안내 줄과 같은 자리', () => {
     c.setTitle({ name: 'Neo City Circuit', nameKo: '네오 시티 서킷', lengthKm: 3.36, laps: 3, cars: 8, timeOfDay: 'sunset', weather: 'clear' });
     c.update({ letterbox: 1, title: 1, fade: 0, skippable: true });
     const noop = (): void => {};
-    const handlers: MenuHandlers = { preview: noop, start: noop, restart: noop, backToMenu: noop, resume: noop, canPause: () => false, pause: noop, stage: noop, previewConditions: noop, previewTrack: noop };
+    const handlers: MenuHandlers = { preview: noop, start: noop, startChallenge: noop, restart: noop, backToMenu: noop, resume: noop, canPause: () => false, pause: noop, stage: noop, previewConditions: noop, previewTrack: noop };
     menu = new Menu(host, new SaveStore(null), handlers);
     menu.show('results');
   }

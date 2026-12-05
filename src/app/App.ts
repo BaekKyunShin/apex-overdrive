@@ -8,7 +8,7 @@ import { Game, type RaceSetup } from './Game';
 import type { LaunchParams } from './launchParams';
 import { watchPage } from './pageGuard';
 import { adviseQuality, mayAsk, planQualityApply, vsyncTimestamps, type AdviceGate } from './qualityAdvice';
-import { markQuickStart, sessionStore, takeQuickStart } from './quickStart';
+import { markQuickStart, sessionStore, takeQuickStart, type QuickStart } from './quickStart';
 import { linkSettings } from './settingsLink';
 
 /** URL에 레이스 옵션이 있으면(시험·개발) 메뉴를 건너뛰고 바로 달린다. */
@@ -60,8 +60,8 @@ export class App {
     this.params = params;
     this.uiRoot = uiRoot;
     const direct = skipsMenu(params, search);
-    // 품질을 낮추고 다시 열린 실행: 메뉴 없이 마지막 설정으로 바로 출발한다(한 번만).
-    const quick = !direct && takeQuickStart(sessionStore());
+    // 품질을 낮추고 다시 열린 실행: 메뉴 없이 마지막 설정으로 바로 출발한다(한 번만, 출발하려던 종류 그대로).
+    const quick = direct ? null : takeQuickStart(sessionStore());
     this.menuStart = !direct && !quick;
     const launch = launchFor(params, direct, this.save.data);
     this.quality = launch.quality ?? 'high';
@@ -83,6 +83,7 @@ export class App {
     this.menu = new Menu(uiRoot, this.save, {
       preview: (carId, paint) => this.game.previewCar(carId, paint),
       start: () => this.beginSavedRace(),
+      startChallenge: () => this.beginChallenge(this.savedSetup()),
       restart: () => this.game.restartRace(),
       backToMenu: () => this.game.showMenu(),
       resume: () => this.game.setPaused(false),
@@ -92,11 +93,13 @@ export class App {
       previewConditions: (timeOfDay, weather) => this.game.previewConditions(timeOfDay, weather),
       previewTrack: (id) => this.game.previewTrack(id),
       raceInfo: () => this.game.raceSnapshot(),
+      raceKind: () => this.game.raceKind,
+      ghosts: this.ghosts,
       qualityAdvice: () => {
         const advice = adviseQuality(this.adviceGate(), this.game.perfReading());
         return advice ? { current: this.quality, advice } : undefined;
       },
-      applyQuality: (level) => this.applyQuality(level),
+      applyQuality: (level, kind) => this.applyQuality(level, kind),
       canFullscreen: () => this.fullscreen.supported,
       toggleFullscreen: () => void this.fullscreen.toggle(),
     });
@@ -105,7 +108,7 @@ export class App {
       this.save.recordRace({ position: r.position, distanceM: r.distanceM });
       this.menu.show('results');
     };
-    // 기록 도전은 Game이 기록을 저장하고 결과 판을 띄운 뒤 부른다: 결과 화면(다시 시작 · 메뉴) 키를 받는다.
+    // 기록 도전은 Game이 기록을 저장하고 결과 판을 띄운 뒤 부른다: 결과 화면(⌫ 다시 시작 · M 트랙·차 바꾸기) 키를 받는다.
     this.game.onChallengeFinished = () => this.menu.show('results');
     if (!direct) {
       // 첫 화면: 차·하늘이 자리 잡을 때까지 장면을 가렸다가 서서히 밝힌다(바뀌는 장면을 보이지 않는다).
@@ -116,7 +119,7 @@ export class App {
         const note = new LoadingNote(uiRoot, RELOAD_NOTE);
         this.game.onRevealBegin = () => {
           note.remove();
-          this.beginSavedRace();
+          this.beginSaved(quick);
         };
       } else this.menu.show('title');
     }
@@ -167,6 +170,12 @@ export class App {
     this.game.beginRace(this.savedSetup());
   }
 
+  /** 마지막으로 고른 설정으로 그 종류를 출발(품질을 바꾼 뒤). */
+  private beginSaved(kind: QuickStart): void {
+    if (kind === 'challenge') this.beginChallenge(this.savedSetup());
+    else this.beginSavedRace();
+  }
+
   /** 마지막으로 고른 설정(save.last). */
   private savedSetup(): RaceSetup {
     const l = this.save.data.last;
@@ -175,7 +184,7 @@ export class App {
 
   /**
    * 기록 도전 출발(혼자 한 바퀴 — 랩·상대 수는 쓰지 않는다). 차 색은 그대로 넘긴다: 기본 색(없음)은 Game이 기록에 STOCK_PAINT로 남긴다.
-   * 메뉴의 기록 도전 출발은 savedSetup()으로 부른다(메뉴 화면은 Task 15).
+   * 메뉴의 기록 도전 출발은 savedSetup()으로 부른다(기록 도전 설정 화면이 고른 트랙·조건을 save.last에 남긴다).
    */
   private beginChallenge(base: RaceSetup): void {
     this.game.beginRace({ ...base, kind: 'challenge' });
@@ -193,8 +202,8 @@ export class App {
     };
   }
 
-  /** 품질을 낮추고 다시 연다(품질은 시작할 때 고정 — 셰이더 재컴파일 방지). 다시 열리면 메뉴 없이 바로 출발. */
-  private applyQuality(level: QualityLevel): void {
+  /** 품질을 낮추고 다시 연다(품질은 시작할 때 고정 — 셰이더 재컴파일 방지). 다시 열리면 메뉴 없이 바로 출발(kind 그대로). */
+  private applyQuality(level: QualityLevel, kind: QuickStart): void {
     if (this.save.persistent) {
       this.save.update((d) => {
         d.settings.quality = level;
@@ -211,10 +220,10 @@ export class App {
         d.settings.qualityCheck = 'answered';
       });
       this.menu.hide();
-      this.beginSavedRace();
+      this.beginSaved(kind);
       return;
     }
-    markQuickStart(sessionStore());
+    markQuickStart(sessionStore(), kind);
     this.menu.hide();
     this.game.coverScene();
     new LoadingNote(this.uiRoot, RELOAD_NOTE);

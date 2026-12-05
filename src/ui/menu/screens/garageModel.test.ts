@@ -61,6 +61,11 @@ describe('carStatus — 화면과 조작 안내 줄에 찍는 말', () => {
     expect(carStatus({ owned: P911, viewing: P911 }, CARS)).toEqual({ browsing: false, state: '지금 타는 차', action: '레이스 설정', compare: '' });
   });
 
+  it('기록 도전 설정에서 왔으면 타는 차의 Enter는 「기록 도전」(그 화면으로 돌아간다)', () => {
+    expect(carStatus({ owned: P911, viewing: P911 }, CARS, 'challenge').action).toBe('기록 도전');
+    expect(carStatus({ owned: P911, viewing: CHIRON }, CARS, 'challenge').action).toBe('이 차로 바꾸기');
+  });
+
   it('둘러보는 중: 바꾸는 방법과 비교 기준(지금 타는 차의 모델명)', () => {
     expect(carStatus({ owned: P911, viewing: CHIRON }, CARS)).toEqual({
       browsing: true,

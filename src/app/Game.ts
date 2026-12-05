@@ -1561,6 +1561,11 @@ export class Game {
     return this.mode === 'menu';
   }
 
+  /** 지금(또는 방금 끝난) 판의 종류. 메뉴 배경으로 돌아가면 레이스(showMenu). 메뉴 결과 화면의 키가 이것을 따른다. */
+  get raceKind(): 'race' | 'challenge' {
+    return this.kind;
+  }
+
   /** 레이스 중이고 아직 끝나지 않았는지(일시정지 가능). */
   get racing(): boolean {
     return this.mode === 'race' && this.session.phase !== 'finished';

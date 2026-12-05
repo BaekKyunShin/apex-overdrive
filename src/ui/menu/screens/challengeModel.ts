@@ -26,6 +26,8 @@ export interface ChallengeTarget {
   time?: string;
   /** 그 기록의 맥락(차 → 보조 → 업데이트 순서). 지금 고른 것과 같으면 빈 배열. */
   notes: string[];
+  /** 다른 차로 세운 기록이면 그 차의 표시 이름(첫 맥락의 앞부분 — 좁은 창에서 화면이 이름만 줄여 쓴다). */
+  recordCar?: string;
 }
 
 const EMPTY_GOAL = '아직 기록 없음 — 이번 주행이 첫 기록이 됩니다';
@@ -87,10 +89,14 @@ export function challengeTarget(slot: ChallengeSlot | undefined, sel: ChallengeS
   if (!best) return { goal: EMPTY_GOAL, notes: [] };
   const time = formatLapTime(best.lapMs);
   const notes: string[] = [];
-  if (best.carId !== sel.carId) notes.push(`${withRo(carName(best.carId, cars))} 세운 기록`);
+  const target: ChallengeTarget = { goal: `목표 ${time}`, time, notes };
+  if (best.carId !== sel.carId) {
+    target.recordCar = carName(best.carId, cars);
+    notes.push(`${withRo(target.recordCar)} 세운 기록`);
+  }
   if (best.assists !== sel.assists) notes.push(`주행 보조 ${withRo(assistName(best.assists))} 세운 기록`);
   if (best.sim !== SIM_VERSION) notes.push('업데이트 전 기록');
-  return { goal: `목표 ${time}`, time, notes };
+  return target;
 }
 
 /** 날씨 줄 옆: 어느 노면 기록과 겨루는지. 안개는 맑은 날과 같은 칸이라 그 까닭을 한 줄 더. */

@@ -17,18 +17,30 @@ const broken: StorageLike = {
 };
 
 describe('quickStart', () => {
-  it('표시하면 다음 한 번만 true, 읽자마자 지운다', () => {
+  it('표시하면 다음 한 번만 그 종류(기본 레이스), 읽자마자 지운다', () => {
     const s = memory();
-    expect(takeQuickStart(s)).toBe(false);
+    expect(takeQuickStart(s)).toBeNull();
     markQuickStart(s);
     expect(s.data.get(QUICK_START_KEY)).toBe('1');
-    expect(takeQuickStart(s)).toBe(true);
-    expect(takeQuickStart(s)).toBe(false);
+    expect(takeQuickStart(s)).toBe('race');
+    expect(takeQuickStart(s)).toBeNull();
   });
-  it('저장소가 없거나 막혀 있으면 조용히 false(그냥 메뉴로 연다)', () => {
+  it('기록 도전에서 품질을 낮췄으면 다시 열린 뒤 기록 도전으로 출발한다', () => {
+    const s = memory();
+    markQuickStart(s, 'challenge');
+    expect(takeQuickStart(s)).toBe('challenge');
+    expect(takeQuickStart(s)).toBeNull();
+  });
+  it('모르는 값은 무시한다(메뉴로 연다)', () => {
+    const s = memory();
+    s.setItem(QUICK_START_KEY, 'x');
+    expect(takeQuickStart(s)).toBeNull();
+    expect(s.data.has(QUICK_START_KEY)).toBe(false);
+  });
+  it('저장소가 없거나 막혀 있으면 조용히 null(그냥 메뉴로 연다)', () => {
     markQuickStart(null);
     markQuickStart(broken);
-    expect(takeQuickStart(null)).toBe(false);
-    expect(takeQuickStart(broken)).toBe(false);
+    expect(takeQuickStart(null)).toBeNull();
+    expect(takeQuickStart(broken)).toBeNull();
   });
 });

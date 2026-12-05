@@ -10,6 +10,7 @@ interface Calls {
   conditions: [TimeOfDay, Weather][];
   preview: [string, number | undefined][];
   start: number;
+  startChallenge: number;
   restart: number;
   backToMenu: number;
   resume: number;
@@ -33,10 +34,11 @@ afterEach(() => {
 });
 
 function make(opts: { canPause?: () => boolean } = {}): { menu: Menu; save: SaveStore; calls: Calls } {
-  const calls: Calls = { stage: [], conditions: [], preview: [], start: 0, restart: 0, backToMenu: 0, resume: 0, pause: 0 };
+  const calls: Calls = { stage: [], conditions: [], preview: [], start: 0, startChallenge: 0, restart: 0, backToMenu: 0, resume: 0, pause: 0 };
   const handlers: MenuHandlers = {
     preview: (id, paint) => calls.preview.push([id, paint]),
     start: () => calls.start++,
+    startChallenge: () => calls.startChallenge++,
     restart: () => calls.restart++,
     backToMenu: () => calls.backToMenu++,
     resume: () => calls.resume++,
