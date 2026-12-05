@@ -584,11 +584,11 @@ async function main(): Promise<void> {
     if (on) hud.showChallengeIntro(retryKey, () => (introOn = false));
     else hud.hideChallengeIntro();
   };
-  // 결과 판: 게임처럼 주행 HUD를 걷고(setCinema) 메뉴 결과 화면의 조작 안내 줄 견본을 같은 자리에 둔다.
+  // 결과 판: 게임처럼 주행 HUD는 그대로 두고(기록 도전 결승은 연출 없음 — setCinema를 쓰지 않는다)
+  // 메뉴 결과 화면의 조작 안내 줄 견본을 같은 자리에 둔다.
   let outcomeStep = -1;
   const outcome = (step: number): void => {
     outcomeStep = step >= OUTCOMES.length ? -1 : step;
-    hud.setCinema(outcomeStep >= 0);
     prompts.el.style.display = outcomeStep >= 0 ? '' : 'none';
     if (outcomeStep < 0) hud.hideResults();
     else {
