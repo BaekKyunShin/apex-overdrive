@@ -35,8 +35,6 @@ function asNumerals(pick: PickHandle<number>, choices: readonly Choice<number>[]
 
 /** 기록 도전 설정의 고정 문구(설계 문서 2-1·2-6). */
 const CHALLENGE_TEXT = {
-  time: '시간대는 기록에 영향 없음',
-  about: '멈춘 채 출발하는 한 바퀴라 레이스 최고 랩과 따로 셉니다',
   volatile: '이 브라우저에서는 기록을 저장할 수 없어 창을 닫으면 사라집니다',
   dropped: '저장된 기록을 읽지 못해 비웠습니다',
 } as const;
@@ -82,8 +80,9 @@ function storageWarnings(ctx: MenuContext): string[] {
  * tracks: 고를 수 있는 트랙. 둘 이상이면 "트랙" 줄(작은 지도 칸)이 생기고, 하나면 카드만 보인다.
  *
  * kind = 'challenge'면 기록 도전 설정(같은 부품, 설계 2-1): 제목 「기록 도전」, 랩·상대 줄과 레이스 최고 랩 칸이 없다.
- * 시간대 옆에 「시간대는 기록에 영향 없음」, 날씨 줄 아래 접지력 대신 어느 노면 기록과 겨루는지, 그 아래 목표 줄
- * (이 칸의 최고 기록 + 다른 차·보조·업데이트 전이면 그 맥락) + 한 줄 설명 + 저장 경고. 출발은 기록 도전으로.
+ * 날씨 줄 아래 접지력 대신 어느 노면 기록과 겨루는지 한 문장, 그 아래 목표 줄
+ * (이 칸의 최고 기록 + 다른 차·보조·업데이트 전이면 그 맥락) + 저장 경고. 출발은 기록 도전으로.
+ * 고르는 데 필요 없는 설명(시간대가 기록에 영향이 없다, 레이스 기록과 따로 센다)은 쓰지 않는다(사용자 결정 2026-12-05).
  */
 export function createSetup(tracks: readonly TrackDef[], kind: RaceKind = 'race'): ScreenRender {
   const challenge = kind === 'challenge';
@@ -247,10 +246,8 @@ export function createSetup(tracks: readonly TrackDef[], kind: RaceKind = 'race'
       drawGrid();
     }
 
-    /** 기록 도전: 시간대 옆 한 줄, 날씨 줄 아래 노면 줄, 목표 줄(+ 설명·저장 경고). 목표 줄은 읽기만 한다(포커스 대상 아님). */
+    /** 기록 도전: 날씨 줄 아래 노면 줄, 목표 줄(+ 저장 경고). 목표 줄은 읽기만 한다(포커스 대상 아님). */
     function addChallengeRows(): void {
-      h('div', 'mn-setup__aside mn-setup__aside--note', timeRow, CHALLENGE_TEXT.time);
-
       const surface = h('div', 'mn-setup__surface', weatherRow);
       surface.setAttribute('aria-live', 'polite');
 
@@ -262,7 +259,6 @@ export function createSetup(tracks: readonly TrackDef[], kind: RaceKind = 'race'
       goalBody.setAttribute('aria-live', 'polite');
       const goalValue = h('span', 'mn-setup__goal-v', goalBody);
       const goalNotes = h('div', 'mn-setup__goal-notes', goalBody);
-      h('p', 'mn-setup__about', goalBody, CHALLENGE_TEXT.about);
       for (const warn of storageWarnings(ctx)) h('p', 'mn-warn mn-setup__warn', goalBody, warn);
 
       function drawSurface(): void {

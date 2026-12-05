@@ -561,10 +561,10 @@ describe('기록 도전 설정 — 레이스 설정과 같은 부품, 랩·상�
     expect(menu.visible).toBe(false);
   });
 
-  it('시간대 옆: 「시간대는 기록에 영향 없음」', () => {
+  it('시간대 옆에는 설명 줄이 없다(고르는 데 필요 없는 글은 덜어 낸다)', () => {
     openChallenge();
     const row = group('시간대').parentElement!;
-    expect(row.querySelector('.mn-setup__aside')?.textContent).toBe('시간대는 기록에 영향 없음');
+    expect(row.querySelector('.mn-setup__aside')).toBeNull();
   });
 
   it('날씨 옆: 접지력 줄 대신 어느 노면 기록과 겨루는지 한 문장 — 값을 옮기면 바로 바뀐다(안개도 한 줄)', async () => {
@@ -599,12 +599,12 @@ describe('기록 도전 설정 — 목표 줄', () => {
   const goal = (): string => text('.mn-setup__goal-v');
   const notes = (): string[] => all('.mn-setup__goal-note').map((n) => n.textContent ?? '');
 
-  it('기록이 없으면 첫 기록이 된다고, 그 아래 레이스 최고 랩과 따로 센다는 한 줄', () => {
+  it('기록이 없으면 첫 기록이 된다는 한 줄뿐(레이스 기록과 따로 센다는 설명 줄은 없다)', () => {
     openChallenge();
     expect(goal()).toBe('아직 기록 없음 — 이번 주행이 첫 기록이 됩니다');
     expect(q('.mn-setup__goal-v').classList.contains('is-empty')).toBe(true);
     expect(notes()).toEqual([]);
-    expect(text('.mn-setup__about')).toBe('멈춘 채 출발하는 한 바퀴라 레이스 최고 랩과 따로 셉니다');
+    expect(root().querySelector('.mn-setup__about')).toBeNull();
     expect(root().querySelector('.mn-warn')).toBeNull();
   });
 
@@ -717,8 +717,6 @@ describe('기록 도전 설정 — 배치(긴 경우: 안개 + 맥락 셋, 가�
     }
     // 목표 시각과 맥락은 겹치지 않는다(맥락은 숫자 오른쪽).
     expect(rect(q('.mn-setup__goal-notes')).left).toBeGreaterThanOrEqual(rect(q('.mn-setup__goal-v')).right + 4);
-    // 시간대 옆 한 줄은 칸과 겹치지 않는다.
-    expect(rect(group('시간대').parentElement!.querySelector('.mn-setup__aside')!).left).toBeGreaterThanOrEqual(rect(group('시간대')).right + 4);
     for (const el of all('.mn-setup__goal *, .mn-setup__surface > span, .mn-setup__aside, .mn-warn')) {
       expect(parseFloat(getComputedStyle(el).fontSize), el.className).toBeGreaterThanOrEqual(12);
     }
