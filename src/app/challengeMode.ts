@@ -46,6 +46,21 @@ export function sameChallengeSetup(a: ChallengeSetup, b: ChallengeSetup): boolea
   );
 }
 
+/** 반투명한 차가 내 차와 이만큼(m) 가까우면 사라지고, NEAR_PLAYER_FAR(차 한 대 길이) 밖에서는 다 보인다. */
+const NEAR_PLAYER_NEAR = 1.5;
+const NEAR_PLAYER_FAR = 4.5;
+
+/**
+ * 내 차와의 거리(m) → 반투명한 차 불투명도 배수(smoothstep, NaN이면 0). 출발 그리드에서는 같은 자리에 서고 같은 줄을 달리면 겹친다:
+ * 그대로 그리면 흰 껍데기가 내 차를 덮고 겹친 면이 지글거린다. 카메라 거리 흐림(ghostCar.ts ghostFade)에 곱한다.
+ */
+export function nearPlayerFade(distance: number): number {
+  if (!(distance > NEAR_PLAYER_NEAR)) return 0;
+  if (distance >= NEAR_PLAYER_FAR) return 1;
+  const t = (distance - NEAR_PLAYER_NEAR) / (NEAR_PLAYER_FAR - NEAR_PLAYER_NEAR);
+  return t * t * (3 - 2 * t);
+}
+
 /**
  * 반투명한 차를 놓을 시각(ms, 출발 신호 뒤): 화면의 내 차와 같은 시각.
  * 내 차는 마지막 두 틱 사이를 alpha로 보간해 그리므로 (ticks − 1 + alpha) 틱, 움직임 기록 motion[k]는 4k틱이 끝난 자세다.

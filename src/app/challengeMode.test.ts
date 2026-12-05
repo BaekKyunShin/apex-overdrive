@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { SIM_STEP } from '../sim/step';
-import { CHALLENGE_SHOW, FIRST_RUN_NOTE, STOCK_PAINT, challengeCountdown, challengeSetupOf, ghostTimeMs, sameChallengeSetup } from './challengeMode';
+import { CHALLENGE_SHOW, FIRST_RUN_NOTE, STOCK_PAINT, challengeCountdown, challengeSetupOf, ghostTimeMs, nearPlayerFade, sameChallengeSetup } from './challengeMode';
 
 const STEP_MS = SIM_STEP * 1000;
 
@@ -53,5 +53,26 @@ describe('반투명한 차를 놓을 시각', () => {
     expect(ghostTimeMs(0, 0)).toBe(0);
     expect(ghostTimeMs(0, 0.7)).toBe(0);
     expect(ghostTimeMs(1, 0)).toBe(0);
+  });
+});
+
+describe('내 차와 겹치면 흐려진다', () => {
+  // 출발 그리드에서는 반투명한 차가 내 차와 똑같은 자리에 서고, 같은 줄을 달리면 겹친다: 그대로 그리면 흰 껍데기가 내 차를 덮고 면이 지글거린다.
+  it('1.5m 안은 0, 4.5m(차 한 대 길이) 밖은 1, 그 사이는 고르게 는다', () => {
+    expect(nearPlayerFade(0)).toBe(0);
+    expect(nearPlayerFade(1.5)).toBe(0);
+    expect(nearPlayerFade(4.5)).toBe(1);
+    expect(nearPlayerFade(40)).toBe(1);
+    let prev = 0;
+    for (let d = 1.5; d <= 4.5; d += 0.25) {
+      const f = nearPlayerFade(d);
+      expect(f).toBeGreaterThanOrEqual(prev);
+      prev = f;
+    }
+    expect(nearPlayerFade(3)).toBeCloseTo(0.5, 5);
+  });
+
+  it('거리를 모르면(NaN) 숨긴다', () => {
+    expect(nearPlayerFade(Number.NaN)).toBe(0);
   });
 });
