@@ -290,3 +290,132 @@ describe('일시정지 — 조작 안내', () => {
     expect([...seen].sort()).toEqual(['계속하기', '다시 시작', '메뉴로'].sort());
   });
 });
+
+describe('일시정지 — 기록 도전', () => {
+  const CH = { position: 1, total: 1, lap: 1, laps: 1, kind: 'challenge' as const, targetMs: 92410, gapMs: -420 };
+  const names = (): (string | null | undefined)[] => m.$$('.k-item').map((b) => b.firstChild?.textContent);
+
+  it('목록: 계속하기 · 다시 시작 · 트랙·차 바꾸기 · 메뉴로(첫 포커스는 계속하기)', () => {
+    m.raceInfo = CH;
+    m.menu.show('pause');
+    expect(names()).toEqual(['계속하기', '다시 시작', '트랙·차 바꾸기', '메뉴로']);
+    expect(m.focused()).toBe(item('계속하기'));
+  });
+
+  it('다시 시작·메뉴로는 확인 없이 한 번에 한다', async () => {
+    m.raceInfo = CH;
+    m.menu.show('pause');
+    await press('{ArrowDown}');
+    await press('{Enter}');
+    expect(m.calls.restart).toBe(1);
+    expect(armed()).toEqual([]);
+    expect(m.menu.visible).toBe(false);
+    m.menu.show('pause');
+    await press('{ArrowUp}');
+    await press('{Enter}');
+    expect(m.calls.backToMenu).toBe(1);
+    expect(m.screen()).toBe('main');
+  });
+
+  it('트랙·차 바꾸기: 게임을 메뉴 배경으로 돌리고 기록 도전 설정을 연다(Esc는 메인으로)', async () => {
+    m.raceInfo = CH;
+    m.menu.show('pause');
+    await userEvent.click(item('트랙·차 바꾸기'));
+    expect(m.calls.backToMenu).toBe(1);
+    expect(m.screen()).toBe('challenge');
+    await press('{Escape}');
+    expect(m.screen()).toBe('main');
+  });
+
+  it('⌫(Backspace)는 다시 시작 — 꾹 누른 반복은 무시, Esc는 계속하기', async () => {
+    m.raceInfo = CH;
+    m.menu.show('pause');
+    repeatKey('Backspace');
+    expect(m.calls.restart).toBe(0);
+    expect(m.calls.resume).toBe(0);
+    expect(m.menu.visible).toBe(true);
+    await press('{Backspace}');
+    expect(m.calls.restart).toBe(1);
+    expect(m.calls.resume).toBe(0);
+    expect(m.menu.visible).toBe(false);
+    m.menu.show('pause');
+    await press('{Escape}');
+    expect(m.calls.resume).toBe(1);
+  });
+
+  it('조작 안내 줄: 이동 · 선택 · [다시 시작 키캡] 다시 시작 · Esc 계속하기(눌러도 된다)', async () => {
+    m.raceInfo = CH;
+    m.menu.show('pause');
+    const cap = navigator.platform.startsWith('Mac') ? 'delete' : 'Backspace';
+    expect(m.prompts()).toBe(`↑↓이동Enter선택${cap}다시 시작Esc계속하기`);
+    await userEvent.click(m.$$('.mn-bar button').find((b) => b.textContent?.includes('다시 시작'))!);
+    expect(m.calls.restart).toBe(1);
+  });
+
+  it('한 줄: 목표 1:32.410 · 지금 −0.42(앞서면 초록, 숫자 글꼴)', () => {
+    m.raceInfo = CH;
+    m.menu.show('pause');
+    const race = m.$('.mn-pause__race')!;
+    expect(race.getAttribute('aria-label')).toBe('지금 기록 도전');
+    expect(m.texts('.mn-pause__race .k-cell__k')).toEqual(['목표', '지금']);
+    expect(m.texts('.mn-pause__race .k-cell__v')).toEqual(['1:32.410', '−0.42']);
+    const now = m.$$('.mn-pause__race .k-cell__v')[1]!;
+    expect(now.classList.contains('is-ahead')).toBe(true);
+    expect(getComputedStyle(now).color).toBe('rgb(47, 224, 122)');
+    expect(getComputedStyle(now).fontFamily).toContain('Barlow Semi Condensed');
+  });
+
+  it('뒤지면 노랑(빨강이 아니다)', () => {
+    m.raceInfo = { ...CH, gapMs: 310 };
+    m.menu.show('pause');
+    const now = m.$$('.mn-pause__race .k-cell__v')[1]!;
+    expect(now.textContent).toBe('+0.31');
+    expect(getComputedStyle(now).color).toBe('rgb(255, 210, 63)');
+  });
+
+  it('첫 판(목표 없음): 「첫 기록」 — 글자라 숫자 글꼴이 아니다', () => {
+    m.raceInfo = { position: 1, total: 1, lap: 1, laps: 1, kind: 'challenge' };
+    m.menu.show('pause');
+    expect(m.texts('.mn-pause__race .k-cell__k')).toEqual(['목표']);
+    const v = m.$('.mn-pause__race .k-cell__v')!;
+    expect(v.textContent).toBe('첫 기록');
+    expect(v.classList.contains('k-num')).toBe(false);
+  });
+
+  it.each([
+    [1280, 650],
+    [1366, 657],
+    [1280, 720],
+    [1920, 1080],
+  ] as const)('%i×%i: 목록 넷 + 한 줄 = 메인 다섯 — 바닥과 첫 항목이 메인과 같고, 오른쪽 조작 안내와 겹치지 않는다', async (w, h) => {
+    await page.viewport(w, h);
+    m.menu.show('main');
+    for (const a of document.getAnimations()) a.finish();
+    const main = m.$('.mn-main__nav .k-list')!.getBoundingClientRect();
+    m.raceInfo = CH;
+    m.menu.show('pause');
+    for (const a of document.getAnimations()) a.finish();
+    const list = m.$('.mn-pause__nav .k-list')!.getBoundingClientRect();
+    const race = m.$('.mn-pause__race')!.getBoundingClientRect();
+    expect(Math.abs(race.bottom - main.bottom)).toBeLessThan(1.5);
+    expect(Math.abs(list.top - main.top)).toBeLessThan(0.03 * h);
+    expect(list.bottom).toBeLessThanOrEqual(race.top);
+    expect(m.$('.mn-head')!.getBoundingClientRect().bottom).toBeLessThanOrEqual(list.top);
+    expect(race.bottom).toBeLessThan(m.$('.mn-bar')!.getBoundingClientRect().top);
+    const keys = m.$('.mn-pause__keys')!.getBoundingClientRect();
+    for (const hint of m.$$('.k-item__hint')) {
+      const r = hint.getBoundingClientRect();
+      if (r.width > 0) expect(r.right <= keys.left || r.bottom <= keys.top, hint.textContent ?? '').toBe(true);
+    }
+  });
+
+  it('레이스 일시정지는 그대로: ⌫는 뒤로(= 계속하기), 다시 시작은 확인 단계', async () => {
+    m.raceInfo = { position: 3, total: 8, lap: 1, laps: 3 };
+    m.menu.show('pause');
+    expect(names()).toEqual(['계속하기', '다시 시작', '메뉴로']);
+    expect(m.prompts()).toBe('↑↓이동Enter선택Esc계속하기');
+    await press('{Backspace}');
+    expect(m.calls.resume).toBe(1);
+    expect(m.calls.restart).toBe(0);
+  });
+});

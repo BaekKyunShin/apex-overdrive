@@ -1,10 +1,10 @@
 import type { KeyHint } from '../../hud/ControlsHint';
-import { formatLapTime } from '../../hud/format';
+import { deltaSign, formatDelta, formatLapTime } from '../../hud/format';
 import type { Cell } from '../../kit/parts';
 import type { RaceInfo } from '../types';
 
 /**
- * 일시정지 화면의 순수 로직: 조작 안내를 주행 키와 개발 키로 나누기, 지금 레이스 한 줄, 레이스를 버리는 행동의 확인 단계.
+ * 일시정지 화면의 순수 로직: 조작 안내를 주행 키와 개발 키로 나누기, 지금 레이스(기록 도전) 한 줄, 레이스를 버리는 행동의 확인 단계.
  */
 
 /**
@@ -32,23 +32,46 @@ export function controlGroups(hints: readonly KeyHint[], dev: boolean): ControlG
   return groups;
 }
 
-/** 지금 레이스 한 줄의 칸. empty = 아직 값이 없다(흐리게 찍는다). */
+/**
+ * 지금 레이스 한 줄의 칸. empty = 아직 값이 없다(흐리게 찍는다). tone = 기록 도전 차이의 색(앞섬 초록 · 뒤짐 노랑 — HUD와 같다).
+ * plain = 숫자가 아닌 글자(숫자 글꼴을 쓰지 않는다).
+ */
 export interface RaceCell extends Cell {
   empty?: boolean;
+  tone?: 'ahead' | 'behind';
+  plain?: true;
 }
 
 /**
- * 멈춘 순간의 레이스 맥락: 순위(P3 / 8) · 랩(1 / 3) · 이번 레이스의 내 최고 랩.
+ * 기록 도전의 한 줄: 목표(이번 판이 겨루는 기록) · 지금(그 기록과의 시간 차, HUD 타워와 같은 표기 −0.42).
+ * 출발 전이라 차이가 없으면 목표만, 첫 판(목표 없음)이면 「첫 기록」.
+ */
+function challengeCells(info: RaceInfo): RaceCell[] {
+  if (info.targetMs === undefined) return [{ k: '목표', v: '첫 기록', plain: true }];
+  const cells: RaceCell[] = [{ k: '목표', v: formatLapTime(info.targetMs) }];
+  if (info.gapMs !== undefined) {
+    const now: RaceCell = { k: '지금', v: formatDelta(info.gapMs) };
+    const sign = deltaSign(info.gapMs);
+    if (sign !== 0) now.tone = sign < 0 ? 'ahead' : 'behind';
+    cells.push(now);
+  }
+  return cells;
+}
+
+/**
+ * 멈춘 순간의 레이스 맥락: 순위(P3 / 8) · 랩(1 / 3) · 이번 레이스의 내 최고 랩. 기록 도전이면 목표 · 지금 차이.
  * 랩은 1 ~ 전체 랩 안으로 맞춘다(출발 전이나 결승선을 넘은 직후에도 어색한 숫자가 나오지 않게).
  */
 export function raceCells(info: RaceInfo): RaceCell[] {
+  if (info.kind === 'challenge') return challengeCells(info);
   const lap = Math.min(Math.max(1, info.lap), Math.max(1, info.laps));
   const best: RaceCell = { k: '최고 랩', v: formatLapTime(info.bestLapMs) };
   if (info.bestLapMs === undefined) best.empty = true;
   return [{ k: '순위', v: `P${info.position} / ${info.total}` }, { k: '랩', v: `${lap} / ${info.laps}` }, best];
 }
 
-export type PauseAction = 'resume' | 'restart' | 'menu';
+/** setup = 트랙·차 바꾸기(기록 도전 설정으로 — 기록 도전에서만). */
+export type PauseAction = 'resume' | 'restart' | 'setup' | 'menu';
 
 /** 진행 중인 레이스를 버리는 행동인가(한 번 더 눌러야 한다). */
 export function discardsRace(action: PauseAction): boolean {

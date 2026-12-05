@@ -29,6 +29,13 @@
 .mn-pause__race .k-cell {
   min-width: calc(88 * var(--u));
 }
+/* 기록 도전의 지금 차이: 앞서면 초록, 뒤지면 노랑(빨강이 아니다 — HUD 타워와 같은 색). */
+.mn-pause__race .k-cell__v.is-ahead {
+  color: var(--gain);
+}
+.mn-pause__race .k-cell__v.is-behind {
+  color: var(--caution);
+}
 /* 빈 시간: 줄표가 서로 붙어 한 줄로 보이지 않게 띄운다(기록 화면과 같다). */
 .mn-pause__race .k-cell__v.is-empty {
   font-weight: 500;
