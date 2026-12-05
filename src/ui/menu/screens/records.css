@@ -19,10 +19,15 @@
   min-height: 0;
 }
 
-/* 트랙이 늘어 넘치면 이 안에서만 스크롤한다(방향키·휠). 막대는 감춘다 — 조작 안내 줄이 알려 준다. */
+/*
+ * 트랙이 늘어 넘치면 이 안에서만 스크롤한다(방향키로 줄을 옮기면 따라간다·휠). 막대는 감춘다.
+ * 좌우로 16u 넓혀 두고 안쪽 여백으로 되돌린다: 글자 자리는 그대로이고, 기록 도전 줄의 흰 판이 글자 바깥으로 나와도 잘리지 않는다.
+ */
 .mn-rec__list {
   flex: 0 1 auto;
   min-height: 0;
+  margin-inline: calc(-1 * var(--s-16));
+  padding-inline: var(--s-16);
   scrollbar-width: none;
 }
 .mn-rec__list.is-more {
@@ -149,6 +154,66 @@
 }
 .mn-record__invite .k-btn {
   flex: none;
+}
+
+/*
+ * 기록 도전 줄(트랙 칸의 맨 아래, 헤어라인 아래): 이름표 + 노면 세 칸(시각 + 그 차). 포커스할 수 있는 줄이라
+ * 흰 판이 받친다 — 판이 글자 바깥으로 16u 나오도록 줄을 그만큼 넓히고 안쪽 여백으로 글자 자리를 되돌린다.
+ */
+.mn-record__chalwrap {
+  margin-top: var(--s-16);
+  padding-top: calc(4 * var(--u));
+  border-top: 1px solid var(--hair);
+}
+.mn-record__chal {
+  position: relative;
+  display: grid;
+  grid-template-columns: max-content repeat(3, minmax(0, 1fr));
+  align-items: start;
+  column-gap: var(--s-24);
+  width: calc(100% + 2 * var(--s-16));
+  margin-inline: calc(-1 * var(--s-16));
+  padding: var(--s-12) var(--s-16);
+  border-radius: var(--r-plate);
+}
+.mn-record__chal-k {
+  padding-top: calc(2 * var(--u));
+  font-weight: 600;
+  color: var(--paper);
+}
+.mn-record__chal-cell {
+  display: grid;
+  gap: calc(2 * var(--u));
+  min-width: 0;
+}
+.mn-record__chal-s {
+  font-size: var(--fs-12);
+  color: var(--mute);
+}
+.mn-record__chal-v {
+  font-size: var(--fs-20);
+  line-height: 1.1;
+  white-space: nowrap;
+  color: var(--best);
+}
+.mn-record__chal-v.is-empty {
+  font-weight: 500;
+  letter-spacing: 0.07em;
+  color: rgba(var(--paper-rgb), 0.5);
+}
+.mn-record__chal-car {
+  overflow: hidden;
+  font-size: var(--fs-12);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: rgba(var(--paper-rgb), 0.86);
+}
+/* 포커스되면 판 위의 검은 글자(킷 규칙): 칸마다 준 색을 걷는다. */
+.mn-record__chal.is-focus .mn-record__chal-k,
+.mn-record__chal.is-focus .mn-record__chal-s,
+.mn-record__chal.is-focus .mn-record__chal-v,
+.mn-record__chal.is-focus .mn-record__chal-car {
+  color: inherit;
 }
 
 /* ── 통산 통계(기록지의 맨 아래 줄: 위아래 헤어라인 사이) ─────────────── */

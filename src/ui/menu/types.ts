@@ -118,8 +118,11 @@ export interface MenuContext {
 export interface ScreenHandle {
   /** 조작 안내 줄에 보일 키(이 화면에서 쓸 수 있는 것만). */
   prompts: readonly Prompt[];
-  /** 처음 포커스할 항목(없으면 화면의 첫 포커스 가능 항목). 뒤로 가기로 돌아온 화면이면 떠날 때의 자리가 먼저다. */
-  focus?: HTMLElement | null;
+  /**
+   * 처음 포커스할 항목(없으면 화면의 첫 포커스 가능 항목, false면 아무 항목에도 두지 않는다 — 읽는 화면).
+   * 뒤로 가기로 돌아온 화면이면 떠날 때의 자리가 먼저다.
+   */
+  focus?: HTMLElement | null | false;
   /** 공통 처리(포커스 이동·선택·뒤로)보다 먼저 키를 받는다. 처리했으면 true. */
   onKey?(e: KeyboardEvent): boolean;
   /** 화면이 치워질 때(타이머·관찰자 정리). DOM은 메뉴가 지운다. */
