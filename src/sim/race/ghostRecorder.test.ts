@@ -96,4 +96,16 @@ describe('GhostRecorder', () => {
     run.tick(gas());
     expect(() => new GhostRecorder().begin(run)).toThrow();
   });
+
+  it('틱마다 한 번만 알린다: 같은 틱을 두 번 알리거나 틱을 건너뛰면 멈춘다', () => {
+    const run = makeRun();
+    const rec = new GhostRecorder();
+    rec.begin(run);
+    const r = run.tick(gas());
+    rec.onTick(run, gas(), r);
+    expect(() => rec.onTick(run, gas(), r)).toThrow();
+    run.tick(gas());
+    const skipped = run.tick(gas());
+    expect(() => rec.onTick(run, gas(), skipped)).toThrow();
+  });
 });

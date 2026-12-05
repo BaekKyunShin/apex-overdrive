@@ -50,8 +50,9 @@ export class GhostRecorder {
     this.ticks = 0;
   }
 
-  /** run.tick(input) → r 바로 뒤에 부른다. */
+  /** run.tick(input) → r 바로 뒤에 틱마다 한 번 부른다(두 번 알리거나 건너뛰면 멈춘다). */
   onTick(run: SoloRun, input: DriverInput, r: SoloTick): void {
+    if (run.ticks !== this.ticks + 1) throw new Error('기록기는 틱마다 한 번, tick 바로 뒤에 알린다');
     const tick = run.ticks - 1;
     const last = this.changes[this.changes.length - 1];
     if (!last || !same(last, input)) {
