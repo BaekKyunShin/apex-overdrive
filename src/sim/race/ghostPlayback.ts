@@ -1,4 +1,4 @@
-import { MARK_M, SIM_STEP } from '../step';
+import { SIM_STEP } from '../step';
 import { MOTION_EVERY, type MotionFrame } from './ghostTypes';
 
 const PERIOD_MS = MOTION_EVERY * SIM_STEP * 1000;
@@ -31,7 +31,7 @@ export function createGhostPose(): GhostPose {
 
 const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
 
-/** 저장된 기록 하나의 재생: 출발 신호 뒤 시각 → 자세, 출발선 기준 거리 → 그 거리를 지난 시각. */
+/** 저장된 기록 하나의 재생: 출발 신호 뒤 시각 → 자세(반투명한 차), k번째 10m 표지 → 그 표지를 지난 시각(시간 차). */
 export class GhostPlayback {
   readonly lapMs: number;
   private readonly frames: readonly MotionFrame[];
@@ -91,18 +91,8 @@ export class GhostPlayback {
     return f >= 1 ? 1 : f > 0 ? f : 0;
   }
 
-  /** 출발선 기준 거리 d(m)를 처음 지난 시각(ms). 표지 밖이면 undefined. */
-  timeAt(d: number): number | undefined {
-    const k = d / MARK_M;
-    const n = this.marks.length;
-    if (!(k >= 0) || k > n - 1) return undefined;
-    const i = Math.min(n - 1, Math.floor(k));
-    const j = Math.min(n - 1, i + 1);
-    return lerp(this.marks[i]!, this.marks[j]!, k - i);
-  }
-
   /**
-   * 출발선에서 k번째 10m 표지(k × MARK_M)를 처음 지난 시각(ms). 없는 표지면 undefined.
+   * 출발선에서 k번째 10m 표지(k × `MARK_M`)를 처음 지난 시각(ms). 없는 표지면 undefined.
    * 시간 차는 같은 SoloRun 코드가 남긴 표지끼리 견준다 — 똑같이 달리면 표지마다 정확히 0.
    */
   markAt(k: number): number | undefined {

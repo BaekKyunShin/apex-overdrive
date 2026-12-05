@@ -63,13 +63,6 @@ describe('GhostPlayback', () => {
     expect(pose.ny).toBeCloseTo(0.8, 6);
   });
 
-  it('거리 d를 처음 지난 시각: 10m 표지 사이를 보간한다', () => {
-    const p = new GhostPlayback([f(0)], [600, 800, 1000], 3000);
-    expect(p.timeAt(15)).toBeCloseTo(900, 9);
-    expect(p.timeAt(-1)).toBeUndefined();
-    expect(p.timeAt(25)).toBeUndefined();
-  });
-
   it('k번째 10m 표지를 지난 시각을 그대로 돌려준다(시간 차는 표지끼리 견준다), 없는 표지는 undefined', () => {
     const p = new GhostPlayback([f(0)], [600, 800, 1000], 3000);
     expect(p.markAt(0)).toBe(600);
