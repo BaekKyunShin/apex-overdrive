@@ -102,14 +102,22 @@ describe('lampLevels(램프 밝기)', () => {
 
 describe('isLampLens(램프 렌즈 알아보기 — 반투명한 차가 렌즈를 빼고 램프 속을 빛낸다)', () => {
   const tuned = (kind: 'tailLens' | 'headLens' | 'glass') => tuneMaterial(new MeshPhysicalMaterial({ transparent: true, opacity: 0.3 }), kind, { metersPerUnit: 1, lamp: createLampUniforms() });
+  it('tuneMaterial이 렌즈에 표시(userData.apexLens)를 남기고, 복제(AI 차 램프 재질)에도 따라간다', () => {
+    expect(tuned('tailLens').userData['apexLens']).toBe('tail');
+    expect(tuned('headLens').userData['apexLens']).toBe('head');
+    expect(tuned('glass').userData['apexLens']).toBeUndefined();
+    expect(isLampLens(tuned('tailLens').clone())).toBe(true);
+  });
   it('미등·전조등 렌즈는 렌즈, 창유리는 아니다', () => {
     expect(isLampLens(tuned('tailLens'))).toBe(true);
     expect(isLampLens(tuned('headLens'))).toBe(true);
     expect(isLampLens(tuned('glass'))).toBe(false);
   });
-  it('원래 모델이 흰 발광색을 둔 반투명 재질(AMG 실내)은 렌즈가 아니다', () => {
-    const interior = new MeshPhysicalMaterial({ transparent: true, emissive: 0xffffff });
-    expect(isLampLens(interior)).toBe(false);
+  it('발광색이 같아도 표시가 없으면 렌즈가 아니다(원래 모델의 흰 발광 실내 등)', () => {
+    expect(isLampLens(new MeshPhysicalMaterial({ transparent: true, emissive: 0xffffff }))).toBe(false);
+    const look = new MeshPhysicalMaterial({ transparent: true });
+    look.emissive.copy((tuned('tailLens') as MeshPhysicalMaterial).emissive);
+    expect(isLampLens(look)).toBe(false);
     expect(isLampLens(new MeshPhysicalMaterial())).toBe(false);
   });
 });
