@@ -1029,9 +1029,10 @@ export function replayLog(run: SoloRun, log: InputLog): SoloRun {
 
 **Step 6: 물리 기준값 시험(코드 리뷰 반영)** — `src/sim/race/soloGolden.slow.test.ts` + `src/sim/race/soloGolden.json`
 
-- 세 트랙(coast·city·proving) × `porsche-911-gt3-rs` × 마른 노면 × `FULL_ASSISTS`, `AiDriver({ pace: 0.97, seed: 3 })`로 `SoloRun` 한 바퀴 → `{ lapMs, x, z }`를 저장값과 `toBe`로 비교.
-- `UPDATE_SOLO_GOLDEN=1 npx vitest run --project slow src/sim/race/soloGolden.slow.test.ts`면 다시 쓴다(핸들링 스탯 시험 방식).
-- 실패 메시지: 「물리·트랙·차 데이터가 바뀌어 기록 도전 기준값이 달라졌다 → src/sim/version.ts의 SIM_VERSION을 올리고 다시 만든다: <명령>(AI만 바꿨으면 다시 만들기만)」. `version.ts` 주석에도 트랙·차 데이터 변경을 적는다.
+- 기준 조작 기록은 **키보드처럼 0/±1만 쓰는 각본 운전자**(순수 추종 조향을 데드존·히스테리시스로 −1/0/1로, 가속은 목표 속도로 0/1, `steerMode: 'keyboard'`)가 만든다 → 바뀌는 틱이 적어 기록이 작다. 트랙(coast·city·proving)마다 출발 신호부터 30초(3600틱), `porsche-911-gt3-rs` × 마른 노면 × `FULL_ASSISTS`. 완주할 필요는 없다(벽에 닿아도 결정론적이다).
+- JSON에는 트랙마다 `{ inputs: base64(encodeInputs(log)), end: { x, z, yaw, speed, nitro, marks: run.marks.length } }`를 둔다. 시험은 저장된 조작을 `replayLog`로 새 `SoloRun`에서 다시 돌려 끝 상태를 `toBe`로 비교한다 — AI를 고쳐도 깨지지 않고, 1-b 검증과 같은 길이다.
+- `UPDATE_SOLO_GOLDEN=1 npx vitest run --project slow src/sim/race/soloGolden.slow.test.ts`면 각본 운전자로 조작을 새로 만들어 다시 쓴다(핸들링 스탯 시험 방식).
+- 실패 메시지: 「물리·트랙·차 데이터가 바뀌어 기록 도전 기준값이 달라졌다 → src/sim/version.ts의 SIM_VERSION을 올리고 다시 만든다: <명령>」. `version.ts` 주석에도 트랙·차 데이터 변경을 적는다.
 - 커밋 — `test(sim): 기록 도전 물리 기준값 시험`
 
 ---
