@@ -818,9 +818,10 @@ export class Game {
     this.ghostReachLat = (mine.width + spec.dims.width) / 2;
     if (spec.id !== this.ghostCarId) this.ghostReady = false;
     this.ghostCarId = spec.id;
-    ghost
-      .show(spec, this.devModel)
-      .then(() => (ghost.root ? this.precompile(ghost.root) : undefined))
+    // 같은 차가 이미 준비돼 있으면(다시 시작) show는 그 모델을 그대로 다시 보이기만 하므로 셰이더 컴파일을 건너뛴다.
+    const shown = ghost.show(spec, this.devModel);
+    const ready = this.ghostReady ? shown : shown.then(() => (ghost.root ? this.precompile(ghost.root) : undefined));
+    ready
       .then(() => {
         if (token === this.ghostToken) this.ghostReady = true;
       })
