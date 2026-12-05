@@ -16,6 +16,14 @@ import { Vehicle } from '../sim/vehicle/vehicle';
 import { LoadGate, ModelSwap, reusePlan } from './carSwap';
 import type { RivalEntry, Team } from './lineup';
 
+/**
+ * 상대 실력(목표 속도 배수, u = 0~1 난수): 한계의 82~92%로 조금씩 다르게 — 매번 같은 순서로 끝나지 않게.
+ * 사용자 피드백(2026-12-05) "상대가 다소 어렵다"로 90~99%에서 낮췄다.
+ */
+export function rivalPace(u: number): number {
+  return 0.82 + u * 0.1;
+}
+
 export interface Rival {
   id: string;
   spec: CarSpec;
@@ -159,8 +167,7 @@ export class Rivals {
       const slot = slots[i]!;
       const vehicle = new Vehicle(calibrate(spec));
       vehicle.placeAt(this.track, slot.s, slot.lateral);
-      // 실력은 조금씩 다르게(0.9 ~ 0.99): 매번 같은 순서로 끝나지 않게.
-      const pace = 0.9 + rng.next() * 0.09;
+      const pace = rivalPace(rng.next());
       const ai = new AiDriver(this.track, this.line, vehicle, { pace, seed: i, gripScale });
       const prev = { x: vehicle.x, y: vehicle.y, z: vehicle.z, yaw: vehicle.yaw };
       const kept = plan[i]! >= 0 ? old[plan[i]!] : undefined;
