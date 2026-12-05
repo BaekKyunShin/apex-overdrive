@@ -1,4 +1,5 @@
 import { purePursuitSteer } from '../ai/purePursuit';
+import { SIM_STEP } from '../step';
 import { buildTrack, type Track } from '../track/track';
 import { SKIDPAD_RADIUS } from './calibrate';
 import { emptyInput, type Assists, type VehicleParams } from './types';
@@ -8,7 +9,7 @@ import { Vehicle } from './vehicle';
  * 동적 스키드패드: 반지름 SKIDPAD_RADIUS 원을 AI 조향(purePursuit)으로 돌며 버티는 최고 속도로 게임 안 선회 한계 G를 잰다.
  * 시험과 핸들링 스탯 생성(`src/data/handlingMeta.json`)에만 쓴다(게임 실행 중에는 재지 않는다). 결정론적이다.
  */
-const DT = 1 / 120;
+const DT = SIM_STEP;
 /** 안정성·트랙션 보조는 켜고 드리프트 보조는 끈다. */
 export const SKIDPAD_ASSISTS: Assists = { stability: true, traction: true, abs: true, drift: false, autoGear: true };
 

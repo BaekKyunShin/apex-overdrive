@@ -1,12 +1,13 @@
 import { CARS } from '../../data/cars';
 import { createContact, resolveWalls } from '../collision/collision';
+import { SIM_STEP } from '../step';
 import type { Track } from '../track/track';
 import { calibrate, steadyStateLateralG } from '../vehicle/calibrate';
 import { FULL_ASSISTS, emptyInput } from '../vehicle/types';
 import { Vehicle } from '../vehicle/vehicle';
 import { purePursuitSteer } from './purePursuit';
 
-const DT = 1 / 120;
+const DT = SIM_STEP;
 
 export interface LapResult {
   time: number;
