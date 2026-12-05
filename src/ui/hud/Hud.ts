@@ -124,7 +124,7 @@ export class Hud {
     this.lap.setNote(text);
   }
 
-  /** 반투명한 차 이름표 「최고 기록」: HUD 안 화면 좌표(px, 꼬리 끝)·크기(`tagPlacement`). null이면 숨김. 매 프레임 불러도 된다. */
+  /** 반투명한 차 이름표 「내 최고 기록」: HUD 안 화면 좌표(px, 꼬리 끝)·크기(`tagPlacement`). null이면 숨김. 매 프레임 불러도 된다. */
   setGhostTag(p: GhostTagPlacement | null): void {
     this.ghostTag.set(p);
   }

@@ -5,13 +5,13 @@ import type { GhostTagPlacement } from './types';
 export const TAG_NEAR_M = 15;
 /** 이보다 멀면 숨긴다(점처럼 작은 차에 글자만 떠 있지 않게). */
 export const TAG_FAR_M = 120;
-/** TAG_FAR_M에서의 크기(TAG_NEAR_M에서 1). */
-export const TAG_FAR_SCALE = 0.6;
+/** TAG_FAR_M에서의 크기(TAG_NEAR_M에서 1). 멀어도 글자가 12px 안팎으로 읽히게 조금만 줄인다. */
+export const TAG_FAR_SCALE = 0.92;
 
 /**
  * 반투명한 차 이름표 자리. ndc = 차 지붕 위 한 점의 정규화 장치 좌표(Vector3.project 결과), distance = 카메라에서 그 차까지(m),
  * viewport = HUD 크기(px). 화면 밖(|x| > 1, |y| > 1, 깊이가 (−1, 1) 밖 — 카메라 뒤는 z > 1)·15 m 안·120 m 밖이면 null.
- * 15 → 120 m 사이 크기는 1 → 0.6으로 고르게 줄어든다.
+ * 15 → 120 m 사이 크기는 1 → 0.92로 고르게 줄어든다.
  */
 export function tagPlacement(
   ndc: { x: number; y: number; z: number },
@@ -31,9 +31,8 @@ export function tagPlacement(
 }
 
 /**
- * 반투명한 차 위에 뜨는 「최고 기록」 이름표(시간은 쓰지 않는다 — 시간은 타워에). 작은 흑연 딱지 + 가는 꼬리,
- * 꼬리 끝이 받은 화면 좌표에 닿는다. 앞의 속 빈 고리는 미니맵의 반투명한 차 표식과 같은 모양이다.
- * 매 프레임 불러도 바뀐 값만 DOM에 쓴다.
+ * 반투명한 차 위에 뜨는 「내 최고 기록」 이름표(안내 카드 첫 줄과 같은 낱말, 시간은 쓰지 않는다 — 시간은 타워에).
+ * 작은 흑연 딱지 + 가는 꼬리, 꼬리 끝이 받은 화면 좌표에 닿는다. 매 프레임 불러도 바뀐 값만 DOM에 쓴다.
  */
 export class GhostTag {
   private readonly root: HTMLDivElement;
@@ -45,9 +44,7 @@ export class GhostTag {
     this.root.hidden = true;
     this.root.setAttribute('aria-hidden', 'true');
     this.hidden = new HiddenSlot(this.root);
-    const tag = h('span', 'hud-ghost__tag', this.root);
-    h('i', 'hud-ghost__ring', tag);
-    tag.append('최고 기록');
+    h('span', 'hud-ghost__tag', this.root, '내 최고 기록');
     h('i', 'hud-ghost__stem', this.root);
   }
 

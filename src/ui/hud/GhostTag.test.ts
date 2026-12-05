@@ -28,11 +28,11 @@ describe('tagPlacement(반투명한 차 이름표 자리)', () => {
     expect(tagPlacement(at(0, 0), 15, VP)?.scale).toBe(1);
   });
 
-  it('15 → 120 m 사이 크기가 1 → 0.6으로 고르게 줄고, 120 m를 넘으면 숨긴다', () => {
+  it('15 → 120 m 사이 크기가 1 → 0.92로 고르게 줄고(멀어도 글자 12px 안팎), 120 m를 넘으면 숨긴다', () => {
     expect(TAG_FAR_M).toBe(120);
-    expect(TAG_FAR_SCALE).toBe(0.6);
-    expect(tagPlacement(at(0, 0), 67.5, VP)?.scale).toBeCloseTo(0.8, 9);
-    expect(tagPlacement(at(0, 0), 120, VP)?.scale).toBeCloseTo(0.6, 9);
+    expect(TAG_FAR_SCALE).toBe(0.92);
+    expect(tagPlacement(at(0, 0), 67.5, VP)?.scale).toBeCloseTo(0.96, 9);
+    expect(tagPlacement(at(0, 0), 120, VP)?.scale).toBeCloseTo(0.92, 9);
     expect(tagPlacement(at(0, 0), 120.01, VP)).toBeNull();
   });
 

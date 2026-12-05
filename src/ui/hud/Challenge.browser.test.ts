@@ -219,10 +219,11 @@ describe('기록 도전 타워: 차이는 랩 시간 오른쪽에 크게(시안 
 });
 
 describe('반투명한 차 이름표(setGhostTag)', () => {
-  it('「최고 기록」을 준 화면 좌표 위에 띄우고, null이면 숨긴다', () => {
+  it('「내 최고 기록」(앞 고리 없이)을 준 화면 좌표 위에 띄우고, null이면 숨긴다', () => {
     hud.setGhostTag({ x: 640, y: 300, scale: 1 });
     expect(shown('.hud-ghost')).toBe(true);
-    expect(text('.hud-ghost')).toBe('최고 기록');
+    expect(text('.hud-ghost')).toBe('내 최고 기록');
+    expect(host.querySelector('.hud-ghost__ring')).toBeNull();
     const box = host.getBoundingClientRect();
     const r = q('.hud-ghost').getBoundingClientRect();
     // 이름표 아래 가운데(가는 꼬리 끝)가 그 좌표에 닿는다.
