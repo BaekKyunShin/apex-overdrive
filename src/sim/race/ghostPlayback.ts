@@ -79,6 +79,15 @@ export class GhostPlayback {
     return out;
   }
 
+  /**
+   * 반투명한 차의 불투명도 배수: 끝 프레임까지 1, 위치를 이어 가는 1초 동안 1 → 0으로 줄고 그 뒤 0.
+   * 결승선 너머에 멈춰 선 채로 남지 않고 사라진다.
+   */
+  fadeAt(tMs: number): number {
+    const over = tMs - (this.frames.length - 1) * PERIOD_MS;
+    return Math.max(0, Math.min(1, 1 - over / EXTRAPOLATE_MS));
+  }
+
   /** 출발선 기준 거리 d(m)를 처음 지난 시각(ms). 표지 밖이면 undefined. */
   timeAt(d: number): number | undefined {
     const k = d / MARK_M;

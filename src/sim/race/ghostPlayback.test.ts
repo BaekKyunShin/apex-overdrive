@@ -38,6 +38,18 @@ describe('GhostPlayback', () => {
     expect(p.poseAt(1e9, createGhostPose()).x).toBeCloseTo(far, 9);
   });
 
+  it('불투명도 배수: 끝 프레임까지 1, 위치를 이어 가는 1초 동안 1 → 0, 그 뒤 0', () => {
+    const end = 2 * PERIOD;
+    const p = new GhostPlayback([f(0), f(10), f(20)], [0], 100);
+    expect(p.fadeAt(-5)).toBe(1);
+    expect(p.fadeAt(0)).toBe(1);
+    expect(p.fadeAt(end)).toBe(1);
+    expect(p.fadeAt(end + 250)).toBeCloseTo(0.75, 9);
+    expect(p.fadeAt(end + 500)).toBeCloseTo(0.5, 9);
+    expect(p.fadeAt(end + 1000)).toBe(0);
+    expect(p.fadeAt(1e9)).toBe(0);
+  });
+
   it('프레임이 하나뿐이면 끝 뒤에도 그 자세', () => {
     const p = new GhostPlayback([f(7)], [0], 100);
     expect(p.poseAt(1e9, createGhostPose()).x).toBe(7);
