@@ -401,14 +401,25 @@ describe('다시 놓기(placeAt): 새 차와 같은 상태', () => {
   const track = flatTrack();
   const params = calibrate(CARS.find((c) => c.id === 'porsche-911-gt3-rs')!);
 
-  /** 가속하다 핸드브레이크로 미끄러지며 변속 중인 순간까지 몬 차. */
+  /** 후진으로 물러났다가, 가속하다 핸드브레이크로 미끄러지며 변속 중인 순간까지 몬 차. */
   function busyCar(): Vehicle {
     const v = new Vehicle(params);
     v.placeAt(track, 0);
-    run(v, track, 2.5, { throttle: 1, nitro: true });
+    // 정지에서 제동을 누르고 있으면 후진 기어로 들어가 물러난다. 가속하면 멈춰 서서 다시 1단.
+    const env = { track, gripScale: 1, assists: FULL_ASSISTS };
+    const back = { ...emptyInput(), brake: 1 };
+    for (let i = 0; i < 120 && v.gearbox.gear !== -1; i++) v.step(DT, back, env);
+    expect(v.gearbox.gear).toBe(-1);
+    run(v, track, 0.5, { brake: 1 });
+    expect(v.speed).toBeLessThan(-1);
+    const gas = { ...emptyInput(), throttle: 1 };
+    for (let i = 0; i < 240 && v.gearbox.gear === -1; i++) v.step(DT, gas, env);
+    expect(v.gearbox.gear).toBe(1);
+    const boost = { ...emptyInput(), throttle: 1, nitro: true };
+    for (let i = 0; i < 600 && v.speed < 27; i++) v.step(DT, boost, env);
     run(v, track, 0.3, { throttle: 1, steer: -1, handbrake: true });
     const inp = { ...emptyInput(), throttle: 1, steer: -1 };
-    for (let i = 0; i < 1200 && !(v.gearbox.shifting && (v.drifting || v.driftMode)); i++) v.step(DT, inp, { track, gripScale: 1, assists: FULL_ASSISTS });
+    for (let i = 0; i < 1200 && !(v.gearbox.shifting && (v.drifting || v.driftMode)); i++) v.step(DT, inp, env);
     return v;
   }
 
@@ -443,16 +454,35 @@ describe('다시 놓기(placeAt): 새 차와 같은 상태', () => {
     expect(a.nitro).toBe(b.nitro);
   });
 
+  /** 정지에서 제동을 잠깐 눌러 후진 타이머가 도는 중인 차(후진 기어로 들어가면 타이머는 0으로 돌아간다). */
+  function aboutToReverse(): Vehicle {
+    const v = new Vehicle(params);
+    v.placeAt(track, 0);
+    run(v, track, 0.1, { brake: 1 });
+    return v;
+  }
+
+  const state = (v: Vehicle): Record<string, unknown> => {
+    const { scratch: _s, force: _f, ...rest } = v as unknown as Record<string, unknown>;
+    return rest;
+  };
+
   it('다시 놓은 차의 상태 값이 모두 새 차와 같다(스텝마다 덮어쓰는 계산용 버퍼 빼고)', () => {
     const a = busyCar();
     a.placeAt(track, 0);
     const b = new Vehicle(params);
     b.placeAt(track, 0);
     b.nitro = a.nitro;
-    const state = (v: Vehicle): Record<string, unknown> => {
-      const { scratch: _s, force: _f, ...rest } = v as unknown as Record<string, unknown>;
-      return rest;
-    };
+    expect(state(a)).toEqual(state(b));
+  });
+
+  it('후진으로 들어가기 직전에 다시 놓아도 상태 값이 새 차와 같다', () => {
+    const a = aboutToReverse();
+    expect(a.gearbox.gear).toBe(1);
+    expect(state(a).reverseTimer).toBeGreaterThan(0);
+    a.placeAt(track, 0);
+    const b = new Vehicle(params);
+    b.placeAt(track, 0);
     expect(state(a)).toEqual(state(b));
   });
 });
