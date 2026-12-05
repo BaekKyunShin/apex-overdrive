@@ -217,4 +217,28 @@ describe('bodyBox', () => {
     expect(b.min.y).toBeCloseTo(0.05, 5);
     expect(b.max.y).toBeCloseTo(1.3, 5);
   });
+
+  it('투명해도 userData.treatAsOpaque인 메시(깊이를 쓰는 반투명한 차)는 상자에 넣는다', () => {
+    const root = new Group();
+    const ghost = new Mesh(new BoxGeometry(2, 1.2, 4.4), new MeshBasicMaterial({ transparent: true }));
+    ghost.position.set(0, 0.6, 0);
+    ghost.userData['treatAsOpaque'] = true;
+    // 표시가 없는 투명 판(접지 그림자 등)은 여전히 뺀다.
+    const shadow = new Mesh(new BoxGeometry(6, 0.01, 9), new MeshBasicMaterial({ transparent: true }));
+    root.add(ghost, shadow);
+    root.updateMatrixWorld(true);
+    const b = bodyBox(root, 0.1, 0.05);
+    expect(b.isEmpty()).toBe(false);
+    expect(b.min.x).toBeCloseTo(-1.1, 5);
+    expect(b.max.x).toBeCloseTo(1.1, 5);
+    expect(b.max.z).toBeCloseTo(2.3, 5);
+    expect(b.max.y).toBeCloseTo(1.3, 5);
+  });
+
+  it('표시 없는 투명 메시만 있으면 빈 상자', () => {
+    const root = new Group();
+    root.add(new Mesh(new BoxGeometry(2, 1, 4), new MeshBasicMaterial({ transparent: true })));
+    root.updateMatrixWorld(true);
+    expect(bodyBox(root).isEmpty()).toBe(true);
+  });
 });
