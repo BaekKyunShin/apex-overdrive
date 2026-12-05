@@ -1,6 +1,6 @@
-// README 스크린샷: 배포 빌드를 실제로 띄워 메뉴·차고·레이스 설정·시네마틱·조작 안내·주행·결과 화면을 찍어 docs/images/*.jpg로 저장한다.
+// README 스크린샷: 배포 빌드를 실제로 띄워 차고·레이스 설정·시네마틱·조작 안내·주행·결과 화면을 찍어 docs/images/*.jpg로 저장한다.
 // 실행: 배포 빌드를 띄운 뒤(npx vite build && npx vite preview --port 4182 --strictPort)
-//   node scripts/docs/readme-shots.mjs [--url http://localhost:4182] [--only menu,hero] [--at 30,40,50]
+//   node scripts/docs/readme-shots.mjs [--url http://localhost:4182] [--only garage,hero] [--at 30,40,50]
 // 맥에서는 헤드리스 크로미움을 GPU(Metal)로 돌린다(playwright.config.ts와 같은 플래그). 화면은 1280×720을 2배 밀도로 찍어 1600×900으로 줄인다.
 // 주행 장면은 실시간이라 찍을 때마다 조금씩 다르다 — 마음에 안 들면 다시 돌리거나 SHOTS의 초(at)를 바꾼다.
 import { chromium } from '@playwright/test';
@@ -67,15 +67,13 @@ async function save(page, name) {
 const phase = (page, p) => page.waitForFunction((want) => document.documentElement.dataset.phase === want, p, { timeout: 120_000 });
 
 // ── 메뉴 흐름: 타이틀 → 메인 → 차고 → 레이스 설정 → 출발 시네마틱 → 카운트다운(조작 안내) ──
-if (['title', 'menu', 'garage', 'setup', 'cinematic', 'controls'].some(want)) {
+if (['garage', 'setup', 'cinematic', 'controls'].some(want)) {
   const page = await open(BASE);
   await page.locator('.mn-title').waitFor();
   await page.waitForTimeout(7000); // 첫 화면: 가림막이 걷히고 카메라가 다가오는 연출
-  if (want('title')) await save(page, 'title');
   await page.keyboard.press('Enter');
   await page.getByRole('button', { name: '레이스 시작' }).waitFor();
   await page.waitForTimeout(2500);
-  if (want('menu')) await save(page, 'menu');
   await page.getByRole('button', { name: '차고' }).click();
   await page.waitForTimeout(4000);
   if (want('garage')) await save(page, 'garage');
