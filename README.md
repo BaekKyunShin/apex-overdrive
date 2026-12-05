@@ -1,6 +1,9 @@
 <div align="center">
 
-<img src="public/assets/brand/logo-horizontal-dark.svg" alt="APEX OVERDRIVE" width="420">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="public/assets/brand/logo-horizontal-dark.svg">
+  <img src="public/assets/brand/logo-horizontal-light.svg" alt="APEX OVERDRIVE" width="420">
+</picture>
 
 ### 브라우저에서 바로 달리는 실사 3D 레이싱
 
