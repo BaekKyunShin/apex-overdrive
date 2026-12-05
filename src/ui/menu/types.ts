@@ -56,6 +56,12 @@ export interface RaceInfo {
   laps: number;
   /** 이번 레이스에서 낸 내 최고 랩(ms). */
   bestLapMs?: number;
+  /** 기록 도전이면 'challenge'(일시정지 한 줄은 목표 · 지금 차이). 없으면 레이스. */
+  kind?: 'race' | 'challenge';
+  /** 기록 도전: 이번 판이 겨루는 기록(ms). 첫 판이면 없음. */
+  targetMs?: number;
+  /** 기록 도전: 지금 시간 차(ms, 음수 = 앞섬). 출발 전·첫 판이면 없음. */
+  gapMs?: number;
 }
 
 /** 화면 모듈이 메뉴에게서 받는 것: 저장 데이터·고른 차·화면 전환·게임 동작. */

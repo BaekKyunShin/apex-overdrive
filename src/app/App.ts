@@ -1,4 +1,5 @@
 import type { QualityLevel } from '../render/core/quality';
+import { GhostStore } from '../save/ghostStore';
 import { SaveStore, browserStorage, type SaveData } from '../save/store';
 import { LoadingNote } from '../ui/loadingNote';
 import { Menu } from '../ui/menu/Menu';
@@ -39,6 +40,8 @@ export class App {
   readonly game: Game;
   readonly menu: Menu;
   readonly save: SaveStore;
+  /** 기록 도전 기록(메인 저장과 나눈 키 — 크기·손상을 격리). 저장소가 없으면 메모리에만(persistent 거짓). */
+  readonly ghosts: GhostStore;
   private readonly params: LaunchParams;
   /** 메뉴로 시작했다(주소로 바로 달리거나 '바로 출발'로 다시 열린 실행이 아니다). */
   private readonly menuStart: boolean;
@@ -62,7 +65,17 @@ export class App {
     this.menuStart = !direct && !quick;
     const launch = launchFor(params, direct, this.save.data);
     this.quality = launch.quality ?? 'high';
+    // 키 리스너 순서: Game이 만드는 KeyboardInput(window keydown)이 아래 Menu 것보다 먼저 등록돼야 한다.
+    // 그래야 한 번의 keydown이 키 기록 → 메뉴 처리(출발·계속하기·다시 시작) → Game.leaveMenu·setPaused(false)의 눌림 지우기 순서로 돈다.
+    // 순서가 바뀌면 메뉴에서 누른 Enter·⌫가 첫 주행 프레임에 기록 도전 안내 카드 닫기·다시 시작으로 샌다(App.browser.slow.test.ts).
     this.game = new Game(canvas, uiRoot, launch);
+    this.ghosts = new GhostStore(storage);
+    this.game.ghosts = this.ghosts;
+    this.game.introSeen = this.save.data.seen.challengeIntro;
+    this.game.onIntroSeen = () =>
+      this.save.update((d) => {
+        d.seen.challengeIntro = true;
+      });
     this.fullscreen = new FullscreenControl(document, (navigator as Navigator & { keyboard?: KeyboardLock }).keyboard);
     this.listenFullscreenKeys();
     // 설정의 소리 크기·주행 보조: 지금 값을 적용하고, 설정 화면에서 바꾸면 그 즉시 따라간다.
@@ -92,6 +105,8 @@ export class App {
       this.save.recordRace({ position: r.position, distanceM: r.distanceM });
       this.menu.show('results');
     };
+    // 기록 도전은 Game이 기록을 저장하고 결과 판을 띄운 뒤 부른다: 결과 화면(다시 시작 · 메뉴) 키를 받는다.
+    this.game.onChallengeFinished = () => this.menu.show('results');
     if (!direct) {
       // 첫 화면: 차·하늘이 자리 잡을 때까지 장면을 가렸다가 서서히 밝힌다(바뀌는 장면을 보이지 않는다).
       this.game.revealFirst();

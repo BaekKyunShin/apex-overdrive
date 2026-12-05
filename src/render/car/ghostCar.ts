@@ -264,7 +264,7 @@ export class GhostCar {
 
   constructor(scene: Scene, opts: GhostCarOptions = {}) {
     this.scene = scene;
-    this.load = opts.load ?? loadModel;
+    this.load = opts.load ?? loadGhostModel;
     const m = createGhostMaterials();
     this.color = m.color;
     this.depth = m.depth;
@@ -385,8 +385,11 @@ export class GhostCar {
   }
 }
 
-/** 가벼운 실사 모델(AI 차와 같은 원본), 실사 모델이 없거나 못 받으면 직접 만든 차. */
-async function loadModel(spec: CarSpec, devModel: boolean): Promise<CarModel> {
+/**
+ * 반투명한 차의 기본 모델 받기: 가벼운 실사 모델(AI 차와 같은 원본), 실사 모델이 없거나 못 받으면 직접 만든 차.
+ * Game은 받는 순서(플레이어 차 먼저)를 지키려고 이것을 상대 차 받기 문(LoadGate)에 넣어 쓴다.
+ */
+export async function loadGhostModel(spec: CarSpec, devModel: boolean): Promise<CarModel> {
   const fit = modelFitFor(spec, devModel);
   if (fit) {
     try {
