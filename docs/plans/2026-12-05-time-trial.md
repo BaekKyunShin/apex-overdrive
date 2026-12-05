@@ -1,5 +1,7 @@
 # 기록 도전 구현 계획
 
+> 현재 상태(2026-12-05): Task 1~7 완료(코드 리뷰 반영으로 API가 계획 코드와 달라짐 — `GhostRecorder.begin(run)`/`onTick(run, input, r)`, `SIM_STEP`/`MARK_M`(`src/sim/step.ts`), `SoloRun`이 드리프트 점수·부스트 충전, `placeAt`이 새 차 상태로 초기화, 결정론·기준값 시험은 unit 프로젝트, 기준값 6경우(보조 0·1·2, 핸드브레이크, 평지 펄스)). 이후 Task는 실제 코드를 기준으로 한다.
+
 > **For Claude:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (또는 executing-plans) to implement this plan task-by-task.
 
 **Goal:** 혼자 정지 출발 한 바퀴를 내 최고 기록의 반투명한 차와 겨루는 「기록 도전」 모드(온라인화 1-a). 움직임·조작을 함께 기록해 1-b 온라인 기록판 검증의 바탕을 만든다.
@@ -924,12 +926,12 @@ export class GhostPlayback {
 
 **Files:**
 - Create: `src/sim/race/soloReplay.ts`
-- Test: `src/sim/race/soloReplay.slow.test.ts`
+- Test: `src/sim/race/soloReplay.test.ts`
 
 **Step 1: 실패하는 시험**
 
 ```ts
-// src/sim/race/soloReplay.slow.test.ts
+// src/sim/race/soloReplay.test.ts
 import { describe, expect, it } from 'vitest';
 import { CARS } from '../../data/cars';
 import { COAST_CIRCUIT } from '../../data/tracks/coast';
@@ -984,7 +986,7 @@ describe('조작 기록으로 다시 달리기', () => {
 });
 ```
 
-**Step 2:** `npx vitest run --project slow src/sim/race/soloReplay.slow.test.ts` → FAIL.
+**Step 2:** `npx vitest run --project unit src/sim/race/soloReplay.test.ts` → FAIL.
 
 **Step 3: 구현**
 
@@ -1027,11 +1029,11 @@ export function replayLog(run: SoloRun, log: InputLog): SoloRun {
 
 **Step 5: 커밋** — `test(sim): 조작 기록 다시 달리기 결정론 시험`
 
-**Step 6: 물리 기준값 시험(코드 리뷰 반영)** — `src/sim/race/soloGolden.slow.test.ts` + `src/sim/race/soloGolden.json`
+**Step 6: 물리 기준값 시험(코드 리뷰 반영)** — `src/sim/race/soloGolden.test.ts` + `src/sim/race/soloGolden.json`
 
 - 기준 조작 기록은 **키보드처럼 0/±1만 쓰는 각본 운전자**(순수 추종 조향을 데드존·히스테리시스로 −1/0/1로, 가속은 목표 속도로 0/1, `steerMode: 'keyboard'`)가 만든다 → 바뀌는 틱이 적어 기록이 작다. 트랙(coast·city·proving)마다 출발 신호부터 30초(3600틱), `porsche-911-gt3-rs` × 마른 노면 × `FULL_ASSISTS`. 완주할 필요는 없다(벽에 닿아도 결정론적이다).
 - JSON에는 트랙마다 `{ inputs: base64(encodeInputs(log)), end: { x, z, yaw, speed, nitro, marks: run.marks.length } }`를 둔다. 시험은 저장된 조작을 `replayLog`로 새 `SoloRun`에서 다시 돌려 끝 상태를 `toBe`로 비교한다 — AI를 고쳐도 깨지지 않고, 1-b 검증과 같은 길이다.
-- `UPDATE_SOLO_GOLDEN=1 npx vitest run --project slow src/sim/race/soloGolden.slow.test.ts`면 각본 운전자로 조작을 새로 만들어 다시 쓴다(핸들링 스탯 시험 방식).
+- `UPDATE_SOLO_GOLDEN=1 npx vitest run --project unit src/sim/race/soloGolden.test.ts`면 각본 운전자로 조작을 새로 만들어 다시 쓴다(핸들링 스탯 시험 방식).
 - 실패 메시지: 「물리·트랙·차 데이터가 바뀌어 기록 도전 기준값이 달라졌다 → src/sim/version.ts의 SIM_VERSION을 올리고 다시 만든다: <명령>」. `version.ts` 주석에도 트랙·차 데이터 변경을 적는다.
 - 커밋 — `test(sim): 기록 도전 물리 기준값 시험`
 
@@ -1552,7 +1554,7 @@ export class ChallengeSession {
 - 생성자: `store.slot(trackId, surfaceOf(weather))?.best`가 있으면 `targetEntry`로 두고 `fromBase64` → `decodeMotion`·`decodeMarks`로 `GhostPlayback`을 만든다. 디코드가 던지면 목표 없음으로 둔다(손상).
 - `reset()`: `vehicle.placeAt(track, start.s, start.lateral)`(부스트 게이지 빼고 새 차 상태로 되돌린다 — 211624a), `vehicle.nitro = 1`, 새 `SoloRun`, `recorder.begin(run)`(`run.ticks`가 0일 때만).
 - `tick`: `const r = run.tick(input); recorder.onTick(run, input, r); return r;`(돌려준 `SoloTick`은 다음 틱이 덮어쓴다)
-- `finish`: `GhostEntry`를 만든다(`format: 1`, `sim: SIM_VERSION`, setup 값, `surface: surfaceOf(weather)`, `lapMs: run.lapMs!`, `date: new Date().toISOString()`, `startS/lateral: start`, `motion: toBase64(encodeMotion(recorder.motion))`, `inputs: keepInputs ? toBase64(encodeInputs(recorder.log())) : ''`(자동 주행 판은 매 틱 조작이 바뀌어 한 바퀴 30만 자가 넘는다 → 생성자 옵션 `keepInputs = !autopilot`, 빈 문자열 = 검증 불가 기록), `marks: toBase64(encodeMarks(run.marks))`) → `store.submit` → `outcomeView`. 신기록이면 `target = new GhostPlayback(recorder.motion.slice(), run.marks.slice(), lapMs)`, `targetEntry = entry`. `previousMs = lapMs`, `attempts++`.
+- `finish`: (`store.submit`은 잘못된 기록이면 예외 — 잡아서 「저장 안 됨」으로 처리하고 결과 판은 그대로 보인다) `GhostEntry`를 만든다(`format: 1`, `sim: SIM_VERSION`, setup 값, `surface: surfaceOf(weather)`, `lapMs: run.lapMs!`, `date: new Date().toISOString()`, `startS/lateral: start`, `motion: toBase64(encodeMotion(recorder.motion))`, `inputs: keepInputs ? toBase64(encodeInputs(recorder.log())) : ''`(자동 주행 판은 매 틱 조작이 바뀌어 한 바퀴 30만 자가 넘는다 → 생성자 옵션 `keepInputs = !autopilot`, 빈 문자열 = 검증 불가 기록), `marks: toBase64(encodeMarks(run.marks))`) → `store.submit` → `outcomeView`. 신기록이면 `target = new GhostPlayback(recorder.motion.slice(), run.marks.slice(), lapMs)`, `targetEntry = entry`. `previousMs = lapMs`, `attempts++`.
 
 **Step 1: 시험**(proving 트랙, `MemStorage`는 Task 7과 같은 것을 시험 파일 안에 둔다):
 1. 목표 없음 → `gapMs()` undefined, `target` undefined.
