@@ -79,7 +79,7 @@ import { FixedStepper } from './fixedStep';
 import { PeriodSampler } from './framePeriod';
 import type { LaunchParams } from './launchParams';
 import { rivalLineup, type RivalEntry } from './lineup';
-import { MenuStage, STAGE, Settled, inCameraZone, openSide, stageCar, stageFocus, stageFor, stageShowsRivals, stageToWorld, type StageFocus, type StageRoom } from './menuStage';
+import { MenuStage, STAGE, Settled, inCameraZone, openSide, stageCar, stageFocus, stageFor, stageRivalsAfter, stageToWorld, type StageFocus, type StageRoom } from './menuStage';
 import { PerfProbe, type PerfReading } from './perfProbe';
 import { raceInfo } from './raceInfo';
 import { Rivals } from './Rivals';
@@ -245,6 +245,8 @@ export class Game {
   private paused = false;
   /** 메뉴가 지금 보여 주는 화면(배경 카메라 구도를 고르는 데 쓴다). */
   private menuStage: MenuScreen = 'title';
+  /** 메뉴 배경에 상대 차(출발 그리드)를 세우는가: 구도가 있는 화면으로 옮길 때만 바뀐다(stageRivalsAfter). */
+  private stageRivals = true;
   /** 메뉴 배경 카메라: 화면별 구도·전환·숨쉬기(menuStage.ts). */
   private readonly stage = new MenuStage('title');
   /** 그리드에서 카메라가 설 수 있는 쪽(벽까지 더 먼 쪽)과 거리. */
@@ -1371,6 +1373,7 @@ export class Game {
   /** 메뉴 화면이 바뀌었다: 배경 카메라 구도를 그 화면에 맞춘다(일시정지·결과는 레이스 장면 위라 해당 없음). */
   setMenuStage(screen: MenuScreen): void {
     this.menuStage = screen;
+    this.stageRivals = stageRivalsAfter(screen, this.stageRivals);
     // 차고에 들어올 때 타던 차는 보관함에서 밀려나지 않게 한다: 여러 대를 둘러보다 되돌아가도 바로 나온다.
     if (screen === 'garage') this.carModels.pin(this.carKey());
     const shot = stageFor(screen);
@@ -1685,7 +1688,7 @@ export class Game {
 
   /**
    * 메뉴 배경: 카메라가 다니는 자리(열린 쪽 옆줄의 바로 앞뒤 칸)와 구도 가장자리에 걸리는 자리(같은 줄 바로 뒤)에 선 AI 차를 숨긴다.
-   * 상대 차를 세우지 않는 화면(기록 도전 설정 — stageShowsRivals)이면 모두 숨긴다.
+   * 상대 차를 세우지 않는 화면(기록 도전 설정 — stageShowsRivals, 거기서 넘어간 품질 안내도)이면 모두 숨긴다.
    * 앞쪽 그리드는 남아 뒤에서 보는 숏의 배경이 된다(규칙은 menuStage.ts inCameraZone).
    * 실사 모델이 도착하면 차 뿌리가 바뀌므로 매 프레임 맞춘다. 레이스를 시작하면 AI 차를 새로 세우므로 되돌릴 것은 없다.
    */
@@ -1695,7 +1698,7 @@ export class Game {
     const shown = this.stageProbeCars;
     shown.length = 0;
     const list = this.rivals.list;
-    const rivals = stageShowsRivals(this.menuStage);
+    const rivals = this.stageRivals;
     for (let i = 0; i < list.length; i++) {
       const at = list[i]!.view.model.root;
       const dx = at.position.x - car.x;

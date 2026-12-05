@@ -13,6 +13,7 @@ import {
   isStageScreen,
   newStagePose,
   stageFor,
+  stageRivalsAfter,
   stageShowsRivals,
   openSide,
   screenBox,
@@ -826,6 +827,16 @@ describe('메뉴 배경 좌표·보조', () => {
   it('기록 도전 설정 배경에는 상대 차를 세우지 않는다(혼자 달리는 모드 — 상대와 겨루는 줄로 읽히지 않게)', () => {
     expect(stageShowsRivals('challenge')).toBe(false);
     for (const s of STAGE_SCREENS) expect(stageShowsRivals(s), s).toBe(true);
+  });
+
+  it('구도가 없는 화면(품질 안내·일시정지·결과)은 상대 차 보이기를 바꾸지 않는다 — 기록 도전 설정에서 품질 안내로 가도 숨긴 채', () => {
+    let shown = stageRivalsAfter('setup', true);
+    expect(shown).toBe(true);
+    shown = stageRivalsAfter('challenge', shown);
+    expect(shown).toBe(false);
+    for (const s of ['quality', 'pause', 'results']) expect(stageRivalsAfter(s, shown), s).toBe(false);
+    expect(stageRivalsAfter('quality', true)).toBe(true);
+    expect(stageRivalsAfter('main', false)).toBe(true);
   });
 
   it('열린 쪽: 벽까지 더 먼 쪽을 고르고, 벽 앞 여유를 뺀 거리까지만 나간다', () => {

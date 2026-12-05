@@ -35,6 +35,14 @@ export function stageShowsRivals(screen: string): boolean {
   return screen !== 'challenge';
 }
 
+/**
+ * 그 화면으로 옮긴 뒤 배경에 상대 차를 세우는가. 구도가 없는 화면(품질 안내·일시정지·결과)은 카메라도 그대로라
+ * 지금 값(shown)을 그대로 둔다 — 기록 도전 설정에서 품질 안내로 넘어가도 뒤에 숨겨 둔 그리드가 튀어나오지 않게.
+ */
+export function stageRivalsAfter(screen: string, shown: boolean): boolean {
+  return stageFor(screen) ? stageShowsRivals(screen) : shown;
+}
+
 export const STAGE = {
   /** 화면 전환 시간(초). */
   move: 0.9,
