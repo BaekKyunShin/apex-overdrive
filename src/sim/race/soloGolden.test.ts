@@ -22,7 +22,7 @@ import { replayLog } from './soloReplay';
  * 물리·충돌·진행 판정·트랙·차 데이터가 바뀌면 깨진다 → 아래 명령으로 다시 만들고 SIM_VERSION을 올린다.
  * 조작은 각본 운전자가 만들어 JSON에 저장하므로 AI를 고쳐도 깨지지 않는다(온라인 기록판 검증과 같은 길).
  */
-const REGEN = 'UPDATE_SOLO_GOLDEN=1 npx vitest run --project slow src/sim/race/soloGolden.slow.test.ts';
+const REGEN = 'UPDATE_SOLO_GOLDEN=1 npx vitest run --project unit src/sim/race/soloGolden.test.ts';
 const CHANGED = `물리·트랙·차 데이터가 바뀌어 기록 도전 기준값이 달라졌다 → src/sim/version.ts의 SIM_VERSION을 올리고 다시 만든다: ${REGEN}`;
 const FILE = fileURLToPath(new URL('./soloGolden.json', import.meta.url));
 const TICKS = 3600;
