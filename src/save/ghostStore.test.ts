@@ -81,6 +81,34 @@ describe('GhostStore', () => {
     expect(store.dropped).toBe(true);
   });
 
+  it('칸 이름과 기록의 트랙·노면이 다르면 그 칸을 버린다', () => {
+    const mem = new MemStorage();
+    mem.setItem(GHOST_KEY, JSON.stringify({ version: 1, slots: { 'city:dry': { best: entry(90000), carBest: { 'mazda-rx7': 90000 } }, 'coast:wet': { best: entry(91000), carBest: {} } } }));
+    const store = new GhostStore(mem);
+    expect(store.slot('city', 'dry')).toBeUndefined();
+    expect(store.slot('coast', 'wet')).toBeUndefined();
+    expect(store.dropped).toBe(true);
+  });
+
+  it('차별 최고 시각이 최고 기록보다 느리거나 없으면 최고 기록에 맞춘다', () => {
+    const mem = new MemStorage();
+    mem.setItem(GHOST_KEY, JSON.stringify({ version: 1, slots: { 'coast:dry': { best: entry(90000, 'mazda-rx7'), carBest: { 'mazda-rx7': 95000, 'audi-r8-v10': 93000 } }, 'city:dry': { best: { ...entry(80000, 'audi-r8-v10'), trackId: 'city' }, carBest: {} } } }));
+    const store = new GhostStore(mem);
+    expect(store.slot('coast', 'dry')?.carBest).toEqual({ 'mazda-rx7': 90000, 'audi-r8-v10': 93000 });
+    expect(store.slot('city', 'dry')?.carBest).toEqual({ 'audi-r8-v10': 80000 });
+    expect(store.dropped).toBe(false);
+  });
+
+  it('잘못된 기록(시각 NaN 등)은 받지 않고 칸도 그대로 둔다', () => {
+    const mem = new MemStorage();
+    const store = new GhostStore(mem);
+    store.submit(entry(90000));
+    expect(() => store.submit(entry(Number.NaN))).toThrow();
+    expect(() => store.submit({ ...entry(85000), surface: 'mud' as never })).toThrow();
+    expect(store.slot('coast', 'dry')?.best?.lapMs).toBe(90000);
+    expect(new GhostStore(mem).slot('coast', 'dry')?.best?.lapMs).toBe(90000);
+  });
+
   it('쓰기에 실패하면 메모리에 두고 persistent = false', () => {
     const mem = new MemStorage();
     mem.failWrites = true;

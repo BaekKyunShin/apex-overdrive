@@ -67,15 +67,20 @@ function isEntry(v: unknown): v is GhostEntry {
   );
 }
 
-function readSlot(v: unknown): ChallengeSlot | undefined {
+/** 저장된 칸 하나를 읽는다. 기록이 깨졌거나 칸 이름(`key`)과 트랙·노면이 다르면 undefined(그 칸을 버린다). */
+function readSlot(v: unknown, key: string): ChallengeSlot | undefined {
   if (!v || typeof v !== 'object') return undefined;
   const s = v as Record<string, unknown>;
   if (s.best !== undefined && !isEntry(s.best)) return undefined;
+  const best = s.best as GhostEntry | undefined;
+  if (best && slotKey(best.trackId, best.surface) !== key) return undefined;
   const carBest: Record<string, number> = {};
   if (s.carBest && typeof s.carBest === 'object') {
     for (const [id, ms] of Object.entries(s.carBest as Record<string, unknown>)) if (num(ms) && ms > 0) carBest[id] = ms;
   }
-  return { best: s.best as GhostEntry | undefined, carBest };
+  // 최고 기록을 낸 차의 시각은 그 기록보다 느릴 수 없다(없거나 느리면 맞춘다).
+  if (best) carBest[best.carId] = Math.min(carBest[best.carId] ?? Infinity, best.lapMs);
+  return { best, carBest };
 }
 
 /**
@@ -101,7 +106,9 @@ export class GhostStore {
     return this.slots[slotKey(trackId, surface)];
   }
 
+  /** 한 판의 기록을 낸다. 모양이 틀린 기록(시각 NaN 등)은 받지 않는다 — 저장하면 다음에 읽을 때 칸이 통째로 버려진다. */
   submit(e: GhostEntry): SubmitResult {
+    if (!isEntry(e)) throw new Error('기록 도전 기록의 모양이 틀렸다');
     const k = slotKey(e.trackId, e.surface);
     const slot = (this.slots[k] ??= { carBest: {} });
     const prevBestMs = slot.best?.lapMs;
@@ -137,7 +144,7 @@ export class GhostStore {
     }
     let bad = false;
     for (const [k, v] of Object.entries(slots as Record<string, unknown>)) {
-      const s = readSlot(v);
+      const s = readSlot(v, k);
       if (s) this.slots[k] = s;
       else bad = true;
     }
