@@ -101,9 +101,11 @@ export class GhostPlayback {
     return lerp(this.marks[i]!, this.marks[j]!, k - i);
   }
 
-  /** 시간 차(ms) = 지금 시각 − 이 기록이 같은 거리를 지난 시각. 음수 = 앞섬. */
-  gapMs(distance: number, nowMs: number): number | undefined {
-    const at = this.timeAt(distance);
-    return at === undefined ? undefined : nowMs - at;
+  /**
+   * 출발선에서 k번째 10m 표지(k × MARK_M)를 처음 지난 시각(ms). 없는 표지면 undefined.
+   * 시간 차는 같은 SoloRun 코드가 남긴 표지끼리 견준다 — 똑같이 달리면 표지마다 정확히 0.
+   */
+  markAt(k: number): number | undefined {
+    return Number.isInteger(k) && k >= 0 && k < this.marks.length ? this.marks[k] : undefined;
   }
 }

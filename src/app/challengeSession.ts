@@ -119,15 +119,20 @@ export class ChallengeSession {
   }
 
   /**
-   * 지금 시간 차(ms, 음수 = 앞섬) — 목표가 없거나 출발선 전이면 undefined.
-   * 결승선을 지난 뒤로는 이번 판이 겨룬 기록과의 최종 차(진행 거리가 멈춰 같은 거리 비교가 안 된다).
+   * 지금 시간 차(ms, 음수 = 앞섬): 마지막으로 지난 10m 표지에서 이번 판과 목표의 시각 차.
+   * 양쪽 다 같은 SoloRun 코드가 남긴 표지라 똑같이 달리면 정확히 0이다(표지 사이를 보간하면 정지 출발 직후 수십 ms 어긋난다).
+   * 표지마다 바뀌어(빠를 때 1초에 여러 번) 숫자가 튀지 않는다. 목표가 없거나, 출발선(첫 표지) 전이거나, 목표에 그 표지가 없으면 undefined.
+   * 결승선을 지난 뒤로는 이번 판이 겨룬 기록과의 최종 차.
    */
   gapMs(): number | undefined {
     const t = this.against;
     if (!t) return undefined;
     const run = this.run;
     if (run.lapMs !== undefined) return run.lapMs - t.lapMs;
-    return t.gapMs(run.progress.distance, run.timeMs);
+    const k = run.marks.length - 1;
+    if (k < 0) return undefined;
+    const at = t.markAt(k);
+    return at === undefined ? undefined : run.marks[k]! - at;
   }
 
   /**

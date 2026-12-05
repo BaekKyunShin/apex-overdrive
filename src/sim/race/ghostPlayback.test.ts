@@ -70,10 +70,12 @@ describe('GhostPlayback', () => {
     expect(p.timeAt(25)).toBeUndefined();
   });
 
-  it('시간 차 = 지금 시각 − 같은 거리를 지난 시각(음수 = 앞섬)', () => {
+  it('k번째 10m 표지를 지난 시각을 그대로 돌려준다(시간 차는 표지끼리 견준다), 없는 표지는 undefined', () => {
     const p = new GhostPlayback([f(0)], [600, 800, 1000], 3000);
-    expect(p.gapMs(10, 750)).toBeCloseTo(-50, 9);
-    expect(p.gapMs(10, 900)).toBeCloseTo(100, 9);
-    expect(p.gapMs(-3, 100)).toBeUndefined();
+    expect(p.markAt(0)).toBe(600);
+    expect(p.markAt(2)).toBe(1000);
+    expect(p.markAt(3)).toBeUndefined();
+    expect(p.markAt(-1)).toBeUndefined();
+    expect(p.markAt(0.5)).toBeUndefined();
   });
 });

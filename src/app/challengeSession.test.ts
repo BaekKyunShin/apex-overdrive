@@ -9,7 +9,6 @@ import { decodeInputs, decodeMarks, decodeMotion } from '../sim/race/ghostCodec'
 import { gridSlots } from '../sim/race/session';
 import { SoloRun, type SoloRunEnv } from '../sim/race/soloRun';
 import { replayLog } from '../sim/race/soloReplay';
-import { MARK_M } from '../sim/step';
 import { buildTrack } from '../sim/track/track';
 import { assistsFor } from '../sim/vehicle/assistLevels';
 import { calibrate, steadyStateLateralG } from '../sim/vehicle/calibrate';
@@ -126,7 +125,7 @@ describe('ChallengeSession', () => {
     expect(decodeInputs(fromBase64(entry.inputs)).ticks).toBe(ticks);
   });
 
-  it('다시 시작하면 출발 자리에 새 차 상태로 서고, 같은 조작이면 시간 차가 0 근처다', () => {
+  it('다시 시작하면 출발 자리에 새 차 상태로 서고, 같은 조작이면 출발선부터 표지마다 시간 차가 정확히 0이다', () => {
     const s = session(new GhostStore(new MemStorage()));
     const first = lap(s);
     s.finish();
@@ -135,30 +134,54 @@ describe('ChallengeSession', () => {
     expect(s.run.ticks).toBe(0);
     expect(s.run.vehicle.speed).toBe(0);
     expect(s.run.vehicle.nitro).toBe(1);
-    // 출발선 뒤(그리드)에서는 시간 차가 없다.
+    // 출발선(첫 표지) 전에는 시간 차가 없다.
     expect(s.run.progress.distance).toBeLessThan(0);
     expect(s.gapMs()).toBeUndefined();
     const input = emptyInput();
     let compared = 0;
-    for (let t = 0; t < 120 * 8; t++) {
+    while (!s.run.finished) {
       s.tick(drive(s.run.vehicle, input));
+      if (s.run.finished) break;
       const gap = s.gapMs();
-      const d = s.run.progress.distance;
-      if (d < 0) continue;
-      expect(gap).toBeDefined();
-      // 10m 표지 사이를 직선으로 보간하므로, 정지 출발 직후 세게 가속하는 30m 안은 같은 주행이어도 수십 ms 어긋난다.
-      expect(Math.abs(gap!)).toBeLessThan(d < 30 ? 60 : 20);
+      if (s.run.marks.length === 0) {
+        expect(gap).toBeUndefined();
+        continue;
+      }
+      expect(gap).toBe(0);
       compared++;
     }
-    expect(compared).toBeGreaterThan(120 * 5);
-    // 끝까지 같은 랩(다시 시작이 차를 새것과 같게 되돌린다): 표지마다 목표와 같은 시각, 같은 시각은 신기록이 아니다.
-    expect(lap(s)).toBe(first);
-    expect(s.run.marks.every((m, k) => m === s.target!.timeAt(k * MARK_M))).toBe(true);
+    expect(compared).toBeGreaterThan(120 * 60);
+    // 끝까지 같은 랩(다시 시작이 차를 새것과 같게 되돌린다) → 같은 시각은 신기록이 아니다.
+    expect(s.run.lapMs).toBe(first);
     expect(s.gapMs()).toBe(0);
     const f = s.finish();
     expect(f.result.newBest).toBe(false);
     expect(f.view.kind).toBe('close');
     expect(s.attempts).toBe(2);
+  });
+
+  it('시간 차는 마지막으로 지난 표지에서 잰 값이라 표지 사이에서는 바뀌지 않는다', () => {
+    const s = session(new GhostStore(new MemStorage()));
+    lap(s, 0.85);
+    s.finish();
+    s.reset();
+    const input = emptyInput();
+    let prevMarks = 0;
+    let prevGap: number | undefined;
+    let changes = 0;
+    for (let t = 0; t < 120 * 20; t++) {
+      s.tick(drive(s.run.vehicle, input));
+      const gap = s.gapMs();
+      const k = s.run.marks.length - 1;
+      if (k >= 0) expect(gap).toBe(s.run.marks[k]! - s.target!.markAt(k)!);
+      if (s.run.marks.length === prevMarks) expect(gap).toBe(prevGap);
+      else changes++;
+      prevMarks = s.run.marks.length;
+      prevGap = gap;
+    }
+    expect(changes).toBeGreaterThan(20);
+    // 더 빠른 조작이라 앞선다(음수).
+    expect(prevGap!).toBeLessThan(0);
   });
 
   it('신기록이면 다음 판의 목표가 이번 주행이 되고, 끝난 판의 시간 차는 겨룬 기록과의 최종 차로 남는다', () => {
