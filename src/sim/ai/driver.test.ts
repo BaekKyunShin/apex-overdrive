@@ -57,6 +57,25 @@ function run(me: Vehicle, ai: AiDriver, others: Other[], seconds: number, until?
 
 const parked = (): DriverInput => ({ ...emptyInput(), handbrake: true });
 
+// 같은 쪽으로 달리는 앞차의 속도를 방향 성분으로 재면 코너에 먼저 들어가 꺾인 앞차가 각도만큼 느려 보여
+// 뒤차가 괜히 브레이크를 밟고 물러나 앞지르지 못했다.
+describe('AiDriver: 앞차 따라가기', () => {
+  it('먼저 꺾여 들어간 앞차를 같은 속도로 따라갈 때 브레이크를 밟지 않는다', () => {
+    const s0 = STRAIGHT + 200;
+    const me = car('audi-r8-v10');
+    me.placeAt(track, s0, 0);
+    me.setSpeed(40);
+    const ahead = car('nissan-gtr-nismo');
+    ahead.placeAt(track, s0 + 12, 0);
+    ahead.yaw += (20 * Math.PI) / 180;
+    ahead.setSpeed(40);
+    const ai = new AiDriver(track, line, me, { pace: 0.95 });
+    const input = emptyInput();
+    ai.update(DT, [me, ahead], input);
+    expect(input.brake).toBe(0);
+  });
+});
+
 describe('AiDriver: 길을 막은 차', () => {
   it('주행선 위에 멈춘 차 뒤에서 기다리지 않고 돌아서 지나간다', () => {
     const s0 = STRAIGHT + 100;
