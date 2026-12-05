@@ -1,18 +1,18 @@
 import { fromBase64, toBase64 } from '../core/base64';
 import { surfaceOf } from '../data/challenge';
-import type { TimeOfDay, Weather } from '../data/conditions';
+import { resolveConditions, type TimeOfDay, type Weather } from '../data/conditions';
 import type { GhostEntry, GhostStore, SubmitResult } from '../save/ghostStore';
 import { decodeMarks, decodeMotion, encodeInputs, encodeMarks, encodeMotion } from '../sim/race/ghostCodec';
 import { GhostPlayback } from '../sim/race/ghostPlayback';
 import { GhostRecorder } from '../sim/race/ghostRecorder';
 import { SoloRun, type SoloRunEnv, type SoloTick } from '../sim/race/soloRun';
-import type { AssistLevel } from '../sim/vehicle/assistLevels';
+import { assistsFor, type AssistLevel } from '../sim/vehicle/assistLevels';
 import type { DriverInput } from '../sim/vehicle/types';
 import type { Vehicle } from '../sim/vehicle/vehicle';
 import { SIM_VERSION } from '../sim/version';
 import { outcomeView, type OutcomeView } from './challengeOutcome';
 
-/** 기록 도전 한 판의 조건(기록에 그대로 남는다). env의 그립·보조는 이 날씨·보조 단계와 맞춰 넘긴다. */
+/** 기록 도전 한 판의 조건(기록에 그대로 남는다). 물리의 그립·보조도 이것(날씨·보조 단계)에서 정한다. */
 export interface ChallengeSetup {
   carId: string;
   paint: number;
@@ -21,6 +21,9 @@ export interface ChallengeSetup {
   weather: Weather;
   assists: AssistLevel;
 }
+
+/** 코스: 트랙과 출발선(진행거리). */
+export type ChallengeCourse = Pick<SoloRunEnv, 'track' | 'startS'>;
 
 /** 출발 자리: 트랙 진행거리 s·횡오프셋(그리드 첫 칸). */
 export interface ChallengeStart {
@@ -53,8 +56,8 @@ export class ChallengeSession {
   /** 이번 판(다시 시작마다 새로). */
   run: SoloRun;
   /**
-   * 겨루는 기록(없으면 첫 판). 신기록을 내면 finish가 바로 이번 주행으로 바꾼다 →
-   * 반투명한 차는 판을 준비할 때(생성·reset 뒤) 이것으로 바꿔 그린다(끝난 판의 감속 주행 동안에는 겨룬 차를 그대로 둔다).
+   * 다음 판의 목표(지금까지의 최고 기록, 없으면 첫 판). 신기록을 내면 finish가 바로 이번 주행으로 바꾼다.
+   * 이번 판(달리는 중·결승 뒤 감속 주행)의 반투명한 차·타워 「목표」·일시정지 줄은 opponent를 읽는다.
    */
   target: GhostPlayback | undefined;
   targetEntry: GhostEntry | undefined;
@@ -62,6 +65,8 @@ export class ChallengeSession {
   previousMs: number | undefined;
   /** 이 페이지에서 끝낸 판 수(큰 조작 안내는 0일 때만). */
   attempts = 0;
+  /** 시작한 판 수: 생성 때 첫 판 1, 다시 시작마다 +1. 1보다 크면 다시 시작한 판이다. */
+  starts = 0;
   private readonly store: GhostStore;
   private readonly setup: ChallengeSetup;
   private readonly env: SoloRunEnv;
@@ -69,33 +74,52 @@ export class ChallengeSession {
   private readonly start: ChallengeStart;
   private readonly keepInputs: boolean;
   private readonly recorder = new GhostRecorder();
-  /** 이번 판이 겨루는 기록(판을 준비할 때의 target): finish가 target을 바꿔도 끝난 판의 시간 차는 이것으로 잰다. */
+  /** 이번 판이 겨루는 기록(판을 준비할 때의 target). finish가 target을 바꿔도 끝난 판은 이것과 견준다. */
   private against: GhostPlayback | undefined;
+  private againstEntry: GhostEntry | undefined;
   /** 이번 판을 낸 결과(같은 판에 두 번 내지 않는다). */
   private outcome: ChallengeFinish | undefined;
 
-  /** 저장소에서 칸(트랙 × 노면)의 최고 기록을 목표로 풀고, 첫 판을 준비한다(차를 출발 자리에 세운다). */
-  constructor(store: GhostStore, setup: ChallengeSetup, env: SoloRunEnv, vehicle: Vehicle, start: ChallengeStart, options: ChallengeOptions = {}) {
+  /**
+   * 저장소에서 칸(트랙 × 노면)의 최고 기록을 목표로 풀고, 첫 판을 준비한다(차를 출발 자리에 세운다).
+   * 그립은 날씨, 보조는 보조 단계에서 정해 기록 조건과 물리가 어긋날 수 없다.
+   */
+  constructor(store: GhostStore, setup: ChallengeSetup, course: ChallengeCourse, vehicle: Vehicle, start: ChallengeStart, options: ChallengeOptions = {}) {
     this.store = store;
     this.setup = { ...setup };
-    this.env = { ...env, assists: { ...env.assists } };
+    this.env = { track: course.track, startS: course.startS, gripScale: resolveConditions(setup.timeOfDay, setup.weather).grip, assists: { ...assistsFor(setup.assists) } };
     this.vehicle = vehicle;
     this.start = { ...start };
     this.keepInputs = options.keepInputs ?? true;
-    const best = store.slot(setup.trackId, surfaceOf(setup.weather))?.best;
+    const surface = surfaceOf(setup.weather);
+    const best = store.slot(setup.trackId, surface)?.best;
     if (best) {
       try {
         this.target = playbackOf(best);
         this.targetEntry = best;
       } catch {
-        // 손상된 기록(모양은 맞는데 바이트가 깨졌다): 목표 없이 겨룬다.
+        // 모양은 맞는데 바이트가 깨진 기록: 저장소에서도 버리고(차별 최고 시각은 남는다) 목표 없이 겨룬다.
+        store.discardBest(setup.trackId, surface);
       }
     }
     this.run = this.prepare();
   }
 
-  /** 차를 출발 자리에 세우고 새 판을 준비한다(다시 시작). 부스트 게이지까지 새 차와 같게 되돌린다. */
+  /** 이번 판이 겨루는 기록(반투명한 차·타워 「목표」·일시정지 줄): 달리는 중에도, 결승 뒤 감속 주행 동안에도 판을 준비할 때의 것. */
+  get opponent(): GhostPlayback | undefined {
+    return this.against;
+  }
+
+  get opponentEntry(): GhostEntry | undefined {
+    return this.againstEntry;
+  }
+
+  /**
+   * 다시 시작: 차를 출발 자리에 세우고 새 판을 준비한다. 부스트 게이지까지 새 차와 같게 되돌린다.
+   * 결승선을 지났는데 아직 결과를 내지 않은 판이면 먼저 낸다(바로 다시 시작해도 기록을 잃지 않게).
+   */
   reset(): void {
+    if (this.run.finished && !this.outcome) this.finish();
     this.run = this.prepare();
   }
 
@@ -105,7 +129,9 @@ export class ChallengeSession {
     const run = new SoloRun(this.vehicle, this.env);
     this.recorder.begin(run);
     this.against = this.target;
+    this.againstEntry = this.targetEntry;
     this.outcome = undefined;
+    this.starts++;
     return run;
   }
 
@@ -119,10 +145,11 @@ export class ChallengeSession {
   }
 
   /**
-   * 지금 시간 차(ms, 음수 = 앞섬): 마지막으로 지난 10m 표지에서 이번 판과 목표의 시각 차.
-   * 양쪽 다 같은 SoloRun 코드가 남긴 표지라 똑같이 달리면 정확히 0이다(표지 사이를 보간하면 정지 출발 직후 수십 ms 어긋난다).
-   * 표지마다 바뀌어(빠를 때 1초에 여러 번) 숫자가 튀지 않는다. 목표가 없거나, 출발선(첫 표지) 전이거나, 목표에 그 표지가 없으면 undefined.
-   * 결승선을 지난 뒤로는 이번 판이 겨룬 기록과의 최종 차.
+   * 지금 시간 차(ms, 음수 = 앞섬): 마지막으로 지난 10m 표지에서 이번 판과 상대(opponent)의 시각 차.
+   * 양쪽 다 같은 SoloRun 코드가 남긴 표지라, 이 페이지에서 기록한 상대와 똑같이 달리면 정확히 0이다
+   * (저장소에서 푼 상대는 표지가 Float32라 2분 안쪽 시각에서 0.004ms 안팎 어긋날 수 있다). 표지 사이를 보간하면 정지 출발 직후 수십 ms 어긋난다.
+   * 표지마다 바뀌어(빠를 때 1초에 여러 번) 숫자가 튀지 않는다. 상대가 없거나, 출발선(첫 표지) 전이거나, 상대에 그 표지가 없으면 undefined.
+   * 결승선을 지난 뒤로는 상대와의 최종 차.
    */
   gapMs(): number | undefined {
     const t = this.against;
@@ -132,7 +159,11 @@ export class ChallengeSession {
     const k = run.marks.length - 1;
     if (k < 0) return undefined;
     const at = t.markAt(k);
-    return at === undefined ? undefined : run.marks[k]! - at;
+    if (at === undefined) return undefined;
+    const gap = run.marks[k]! - at;
+    // 상대는 다음 표지를 이미 지났는데 나는 아직이면 적어도 그만큼은 뒤져 있다(멈추거나 돌아도 숫자가 굳지 않게).
+    const next = t.markAt(k + 1);
+    return next === undefined ? gap : Math.max(gap, run.timeMs - next);
   }
 
   /**

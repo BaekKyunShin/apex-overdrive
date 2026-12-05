@@ -93,7 +93,8 @@ export class GhostPlayback {
 
   /**
    * 출발선에서 k번째 10m 표지(k × `MARK_M`)를 처음 지난 시각(ms). 없는 표지면 undefined.
-   * 시간 차는 같은 SoloRun 코드가 남긴 표지끼리 견준다 — 똑같이 달리면 표지마다 정확히 0.
+   * 시간 차는 같은 SoloRun 코드가 남긴 표지끼리 견준다 — 같은 페이지에서 기록한 주행과 똑같이 달리면 표지마다 정확히 0
+   * (저장소에서 푼 표지는 Float32라 2분 안쪽 시각에서 0.004ms 안팎 어긋날 수 있다).
    */
   markAt(k: number): number | undefined {
     return Number.isInteger(k) && k >= 0 && k < this.marks.length ? this.marks[k] : undefined;
