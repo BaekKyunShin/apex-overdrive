@@ -18,10 +18,29 @@ describe('GhostPlayback', () => {
     expect(Math.abs(Math.abs(yaw) - Math.PI)).toBeLessThan(1e-6);
   });
 
-  it('끝을 넘으면 마지막 자세, 0 전이면 첫 자세', () => {
+  it('0 전이면 첫 자세', () => {
     const p = new GhostPlayback([f(0), f(10), f(20)], [0], 100);
-    expect(p.poseAt(1e9, createGhostPose()).x).toBe(20);
     expect(p.poseAt(-5, createGhostPose()).x).toBe(0);
+  });
+
+  it('끝을 넘으면 위치만 마지막 두 프레임의 속도로 1초까지 이어 가고(결승선에 못 미쳐 서지 않게), 그 뒤 멈춘다', () => {
+    const end = 2 * PERIOD;
+    const p = new GhostPlayback([f(0), { ...f(10), z: 4, yaw: 0.1 }, { ...f(20), z: 8, y: 1, yaw: 0.2, speed: 30 }], [0], 100);
+    const half = p.poseAt(end + PERIOD / 2, createGhostPose());
+    expect(half.x).toBeCloseTo(25, 9);
+    expect(half.z).toBeCloseTo(10, 9);
+    expect(half.y).toBeCloseTo(1.5, 9);
+    // 방향·속도 같은 나머지는 마지막 프레임 그대로
+    expect(half.yaw).toBe(0.2);
+    expect(half.speed).toBe(30);
+    const far = 20 + (10 / PERIOD) * 1000;
+    expect(p.poseAt(end + 1000, createGhostPose()).x).toBeCloseTo(far, 9);
+    expect(p.poseAt(1e9, createGhostPose()).x).toBeCloseTo(far, 9);
+  });
+
+  it('프레임이 하나뿐이면 끝 뒤에도 그 자세', () => {
+    const p = new GhostPlayback([f(7)], [0], 100);
+    expect(p.poseAt(1e9, createGhostPose()).x).toBe(7);
   });
 
   it('노면 법선 y를 되살린다', () => {

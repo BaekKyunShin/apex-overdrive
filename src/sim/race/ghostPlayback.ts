@@ -2,6 +2,11 @@ import { MARK_M, SIM_STEP } from '../step';
 import { MOTION_EVERY, type MotionFrame } from './ghostTypes';
 
 const PERIOD_MS = MOTION_EVERY * SIM_STEP * 1000;
+/**
+ * 끝 프레임 뒤로 위치를 이어 가는 최대 시간(ms). 움직임은 4틱마다라 마지막 프레임이 결승선 2m쯤 앞일 수 있다 —
+ * 그대로 세우면 결승선 앞에서 멈춘 것처럼 보인다.
+ */
+const EXTRAPOLATE_MS = 1000;
 const TAU = Math.PI * 2;
 
 export interface GhostPose {
@@ -39,6 +44,7 @@ export class GhostPlayback {
     this.lapMs = lapMs;
   }
 
+  /** 출발 신호 뒤 tMs(ms)의 자세. 0 전이면 첫 자세, 끝 뒤 1초까지는 위치만 이어 가고 그 뒤로는 멈춘다. */
   poseAt(tMs: number, out: GhostPose): GhostPose {
     const last = this.frames.length - 1;
     const k = Math.max(0, Math.min(last, tMs / PERIOD_MS));
@@ -62,6 +68,14 @@ export class GhostPlayback {
     out.speed = lerp(a.speed, b.speed, t);
     out.brake = t < 0.5 ? a.brake : b.brake;
     out.reverse = t < 0.5 ? a.reverse : b.reverse;
+    // 끝을 넘으면(위에서 마지막 프레임 그대로) 위치만 마지막 두 프레임의 속도로 잠깐 이어 간다.
+    const over = Math.min(tMs - last * PERIOD_MS, EXTRAPOLATE_MS) / PERIOD_MS;
+    if (over > 0 && last > 0) {
+      const p = this.frames[last - 1]!;
+      out.x += (b.x - p.x) * over;
+      out.y += (b.y - p.y) * over;
+      out.z += (b.z - p.z) * over;
+    }
     return out;
   }
 
