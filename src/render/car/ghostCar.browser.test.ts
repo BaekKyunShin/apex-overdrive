@@ -135,7 +135,8 @@ describe('GhostCar(반투명한 차)', () => {
   }, 60_000);
 
   // 겹친 면이 많은 차(맥라렌·AMG)와 정점 색이 RGBA인 유리(BMW)까지. 깊이 버퍼 방식(로그·뒤집힌 깊이)은 마쓰다로.
-  it.each([
+  // it.for: 시험 맥락(ctx)을 받아 건너뛸 때 「건너뜀」으로 보고한다(그냥 return하면 통과로 센다).
+  it.for([
     ['mazda-rx7', 'standard'],
     ['mclaren-720s', 'standard'],
     ['mercedes-amg-gt-black-series', 'standard'],
@@ -144,14 +145,15 @@ describe('GhostCar(반투명한 차)', () => {
     ['mazda-rx7', 'reversed'],
   ] as const)(
     '%s(%s 깊이): 앞면만 보인다 — 반투명한 면 한 겹보다 밝은 픽셀이 거의 없다(깊이 짝을 빼면 겹친 면이 비쳐 많아진다)',
-    async (id, mode) => {
+    { timeout: 60_000 },
+    async ([id, mode], ctx) => {
       const W = 320;
       const H = 160;
       const { r, errors } = renderer(W, H, mode);
       // 뒤집힌 깊이는 EXT_clip_control이 있어야 켜진다(없으면 three가 표준으로 돌린다 — 그때는 건너뛴다).
       if (mode === 'reversed' && !r.capabilities.reversedDepthBuffer) {
         r.dispose();
-        return;
+        ctx.skip('EXT_clip_control 없음 — 뒤집힌 깊이를 켤 수 없다');
       }
       r.outputColorSpace = LinearSRGBColorSpace;
       const cam = sideCamera();
@@ -207,7 +209,6 @@ describe('GhostCar(반투명한 차)', () => {
       ghost.dispose();
       r.dispose();
     },
-    60_000,
   );
 
   it('접지 그림자 판과 램프 렌즈는 재질만 바꾸지 않고 떼어 낸다(렌즈 뒤 램프 속이 맨 앞 면이 된다)', async () => {
