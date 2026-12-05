@@ -43,6 +43,10 @@
 .mn-record:first-of-type {
   padding-top: 0;
 }
+/* 마지막 칸 아래는 통산 줄의 헤어라인이 바로 받는다: 기록 도전 줄의 판 여백(12u)이 있어 조금만 띄운다(1080p에서 두 트랙이 다 들어가게). */
+.mn-record:last-of-type {
+  padding-bottom: var(--s-8);
+}
 .mn-record + .mn-record {
   border-top: 1px solid var(--hair);
 }
@@ -128,28 +132,21 @@
   color: var(--mute);
 }
 
-/* 기록이 없는 트랙: 빈 시간 + 무엇을 하면 채워지는지 + 그리로 가는 버튼. */
+/* 레이스 기록이 없는 트랙: 큰 빈 시간 없이 한 줄 + 그리로 가는 버튼(트랙 머리 바로 아래). */
 .mn-record__invite {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--s-24);
-  margin-top: calc(28 * var(--u));
-  padding-top: var(--s-16);
+  margin-top: var(--s-16);
+  padding-top: var(--s-12);
   border-top: 1px solid var(--hair);
 }
-.mn-record__copy {
-  display: grid;
-  gap: var(--s-4);
-  margin: 0;
-  font-size: var(--fs-14);
-  line-height: 1.5;
-  text-wrap: balance;
-  color: var(--mute);
-}
 .mn-record__lead {
+  margin: 0;
   font-size: var(--fs-16);
   font-weight: 600;
+  line-height: 1.4;
   color: var(--paper);
 }
 .mn-record__invite .k-btn {

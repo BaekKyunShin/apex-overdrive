@@ -50,7 +50,8 @@ function challengeRow(parent: Element, track: string, list: readonly ChallengeCe
 
 /**
  * 트랙 한 칸: 지도·이름 → 최고 랩(가장 큰 숫자) + 그 기록을 낸 차 → 조건·평균 속도·날짜 → 기록 도전 줄.
- * 기록이 없으면 빈 시간과, 무엇을 하면 채워지는지 + 그리로 가는 버튼(race).
+ * 레이스 기록이 없으면 큰 빈 시간 대신 한 줄(「아직 레이스 기록이 없습니다」) + 그리로 가는 버튼(race) — 칸이 짧아
+ * 1080p에서도 둘째 트랙까지 한 화면에 들어간다.
  */
 function recordSection(parent: Element, e: RecordEntry, race: () => void, challenge: (sec: HTMLElement) => void): void {
   const sec = h('section', `mn-record k-enter${e.has ? '' : ' is-empty'}`, parent);
@@ -68,21 +69,19 @@ function recordSection(parent: Element, e: RecordEntry, race: () => void, challe
     h('span', 'mn-record__model k-wide', name, e.car.model);
   }
 
-  const hero = h('div', 'mn-record__hero', sec);
-  const lap = h('div', 'mn-record__lap', hero);
-  h('span', 'k-label', lap, '최고 랩');
-  h('span', `mn-record__v k-num${e.has ? '' : ' is-empty'}`, lap, e.time);
-
   if (!e.car) {
     const invite = h('div', 'mn-record__invite', sec);
-    const copy = h('p', 'mn-record__copy', invite);
     // 아래 기록 도전 줄에는 기록이 있을 수 있다: 비어 있는 것은 레이스 기록이라고 밝힌다.
-    h('strong', 'mn-record__lead', copy, '아직 레이스 기록이 없습니다');
-    h('span', '', copy, '레이스를 완주하면 가장 빠른 랩이 그때의 차·날씨와 함께 남습니다.');
+    h('p', 'mn-record__lead', invite, '아직 레이스 기록이 없습니다');
     button(invite, '레이스 설정으로', race);
     challenge(sec);
     return;
   }
+
+  const hero = h('div', 'mn-record__hero', sec);
+  const lap = h('div', 'mn-record__lap', hero);
+  h('span', 'k-label', lap, '최고 랩');
+  h('span', `mn-record__v k-num${e.has ? '' : ' is-empty'}`, lap, e.time);
 
   if (carThumbBox(e.car.id)) {
     const img = h('img', 'mn-record__thumb', hero);

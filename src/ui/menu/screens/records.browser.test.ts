@@ -34,20 +34,40 @@ const ghost = (over: Partial<GhostEntry> = {}): GhostEntry => ({
 });
 
 describe('기록 — 빈 상태', () => {
-  it('메뉴에서 고를 수 있는 트랙만, 빈 시간과 무엇을 하면 채워지는지를 보여 준다', () => {
+  it('메뉴에서 고를 수 있는 트랙만, 레이스 기록이 없으면 큰 빈 시간 대신 한 줄 + 그리로 가는 버튼', async () => {
     m.menu.show('records');
     // 트랙 머리는 킷 부품(메인·레이스 설정과 같은 모양): 지도 + 이름 + 영문·길이.
     expect(m.texts('.mn-record .k-track__name')).toEqual(['크레센트 베이 서킷', '네오 시티 서킷']);
     expect(m.texts('.mn-record .k-track__sub')).toEqual(['Crescent Bay Circuit · 3.5 km', 'Neo City Circuit · 3.3 km']);
     expect(m.$$('.mn-record .k-track__map')).toHaveLength(2);
-    const time = m.$('.mn-record__v')!;
-    expect(time.textContent).toBe('--:--.---');
-    expect(time.classList.contains('is-empty')).toBe(true);
-    expect(m.$('.mn-record__invite')!.textContent).toContain('완주하면');
-    // 아래 기록 도전 줄에 기록이 있을 수 있어 「레이스」 기록이 없다고 범위를 밝힌다.
+    expect(m.$('.mn-record__v')).toBeNull();
+    expect(m.$('.mn-record__hero')).toBeNull();
+    // 아래 기록 도전 줄에 기록이 있을 수 있어 「레이스」 기록이 없다고 범위를 밝힌다. 설명 문장은 없다.
     expect(m.$('.mn-record__lead')!.textContent).toBe('아직 레이스 기록이 없습니다');
+    expect(m.$('.mn-record__invite')!.textContent).toBe('아직 레이스 기록이 없습니다레이스 설정으로');
+    // 글과 버튼이 한 줄
+    await document.fonts.ready;
+    for (const a of document.getAnimations()) a.finish();
+    const mid = (el: Element): number => (el.getBoundingClientRect().top + el.getBoundingClientRect().bottom) / 2;
+    expect(Math.abs(mid(m.$('.mn-record__lead')!) - mid(m.$('.mn-record__invite .k-btn')!))).toBeLessThan(3);
     expect(m.$('.mn-record__thumb')).toBeNull();
     expect(m.$('.mn-record__cells')).toBeNull();
+  });
+
+  it('1920×1080: 한 트랙만 레이스 기록이 있어도 두 트랙 칸이 다 들어간다(목록 끝 흐림 없음)', async () => {
+    await page.viewport(1920, 1080);
+    m.save.recordLap('coast', 83184, lap);
+    m.save.recordRace({ position: 1, distanceM: 9900 });
+    m.ghosts.submit(ghost());
+    m.menu.show('records');
+    await document.fonts.ready;
+    for (const a of document.getAnimations()) a.finish();
+    const list = m.$('.mn-rec__list')!;
+    expect(list.scrollHeight).toBeLessThanOrEqual(list.clientHeight + 1);
+    expect(list.classList.contains('is-more')).toBe(false);
+    const rows = m.$$('.mn-record__chal');
+    expect(rows).toHaveLength(2);
+    expect(rows[1]!.getBoundingClientRect().bottom).toBeLessThanOrEqual(list.getBoundingClientRect().bottom + 1);
   });
 
   it('권하는 버튼이 포커스를 받고(흰 판 하나), Enter로 그 트랙을 고른 채 레이스 설정으로 간다', async () => {
