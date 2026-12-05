@@ -370,6 +370,16 @@ describe('GhostCar(반투명한 차)', () => {
     ghost.dispose();
   }, 60_000);
 
+  it('몸체는 차가운 흰빛 그대로, 테두리 빛만 아주 옅은 얼음빛 파랑', async () => {
+    const ghost = new GhostCar(new Scene());
+    await ghost.show(MAZDA, false);
+    const u = (colorMeshes(ghost.root!)[0]!.material as ShaderMaterial).uniforms;
+    expect((u['uColor']!.value as Color).getHex()).toBe(0xdfe9ff);
+    const rim = u['uRim']!.value as Color;
+    expect(rim.getHexString()).toBe('9ad7ff');
+    ghost.dispose();
+  }, 60_000);
+
   it('밤·안개: 테두리 빛은 몸체만큼 어두워지지 않고(윤곽이 남는다), 낮에는 그대로 — 셰이더는 그대로', async () => {
     const ghost = new GhostCar(new Scene());
     await ghost.show(MAZDA, false);
