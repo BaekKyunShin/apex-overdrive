@@ -19,15 +19,23 @@ export interface ChallengeSelection {
   assists: AssistLevel;
 }
 
+/** 목표 줄의 맥락 한 줄. 화면은 글을 견주지 않고 이 칸들로 모양(작게·이름만 줄이기)을 정한다. */
+export interface TargetNote {
+  /** 온전한 글(마우스를 올리면 보이는 글·읽어 주는 글). */
+  text: string;
+  /** 다른 차로 세운 기록: 차 이름(좁은 창에서 이것만 줄인다) + 뒷말(「로 세운 기록」, 늘 남긴다). name + rest = text. */
+  car?: { name: string; rest: string };
+  /** 플레이에 영향이 없는 맥락(「업데이트 전 기록」) — 작게. */
+  minor?: true;
+}
+
 export interface ChallengeTarget {
   /** 「목표 1:32.410」, 기록이 없으면 첫 기록이 된다는 한 줄. */
   goal: string;
   /** 목표 시각만(「1:32.410」 — 화면이 숫자 글꼴로 따로 찍는다). 기록이 없으면 없음. */
   time?: string;
   /** 그 기록의 맥락(차 → 보조 → 업데이트 순서). 지금 고른 것과 같으면 빈 배열. */
-  notes: string[];
-  /** 다른 차로 세운 기록이면 그 차의 표시 이름(첫 맥락의 앞부분 — 좁은 창에서 화면이 이름만 줄여 쓴다). */
-  recordCar?: string;
+  notes: TargetNote[];
 }
 
 const EMPTY_GOAL = '아직 기록 없음 — 이번 주행이 첫 기록이 됩니다';
@@ -93,16 +101,16 @@ export function challengeTarget(slot: ChallengeSlot | undefined, sel: ChallengeS
   const best = slot?.best;
   if (!best) return { goal: EMPTY_GOAL, notes: [] };
   const time = formatLapTime(best.lapMs);
-  const notes: string[] = [];
-  const target: ChallengeTarget = { goal: `목표 ${time}`, time, notes };
+  const notes: TargetNote[] = [];
   if (best.carId !== sel.carId) {
-    target.recordCar = carName(best.carId, cars);
-    notes.push(`${withRo(target.recordCar)} 세운 기록`);
+    const name = carName(best.carId, cars);
+    const rest = `${withRo(name).slice(name.length)} 세운 기록`;
+    notes.push({ text: name + rest, car: { name, rest } });
   }
   // 단계 이름(「드리프트만」 「끔」)이 문장에 섞이면 이름으로 읽히지 않는다 — ‘’로 묶는다.
-  if (best.assists !== sel.assists) notes.push(`주행 보조 ${quotedRo(assistName(best.assists))} 세운 기록`);
-  if (best.sim !== SIM_VERSION) notes.push('업데이트 전 기록');
-  return target;
+  if (best.assists !== sel.assists) notes.push({ text: `주행 보조 ${quotedRo(assistName(best.assists))} 세운 기록` });
+  if (best.sim !== SIM_VERSION) notes.push({ text: '업데이트 전 기록', minor: true });
+  return { goal: `목표 ${time}`, time, notes };
 }
 
 /** 날씨 줄 옆 한 문장: 어느 노면 기록과 겨루는지. 안개는 맑은 날과 같은 칸이라 그것까지 한 문장에. */

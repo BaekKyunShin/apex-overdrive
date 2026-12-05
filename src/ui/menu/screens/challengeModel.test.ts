@@ -39,6 +39,8 @@ const entry = (over: Partial<GhostEntry> = {}): GhostEntry => ({
 });
 
 const slotOf = (e: GhostEntry): ChallengeSlot => ({ best: e, carBest: { [e.carId]: e.lapMs } });
+/** 맥락의 온전한 글만. */
+const texts = (t: { notes: readonly { text: string }[] }): string[] => t.notes.map((n) => n.text);
 
 describe('challengeTarget — 설정 화면의 목표 줄', () => {
   it('기록이 없으면 첫 기록이 된다고 알린다(맥락 없음)', () => {
@@ -56,30 +58,31 @@ describe('challengeTarget — 설정 화면의 목표 줄', () => {
     expect(challengeTarget(slotOf(entry()), { carId: 'porsche-911-gt3-rs', assists: 0 })).toEqual({ goal: '목표 1:32.410', time: '1:32.410', notes: [] });
   });
 
-  it('차가 다르면 그 기록의 차(표시 이름 = 브랜드 + 모델) — 화면이 이름만 줄여 쓸 수 있게 이름을 따로 준다', () => {
+  it('차가 다르면 그 기록의 차(표시 이름 = 브랜드 + 모델) — 화면이 이름만 줄여 쓸 수 있게 이름과 뒷말을 나눠 준다', () => {
     const t = challengeTarget(slotOf(entry()), { carId: 'mazda-rx7', assists: 0 });
-    expect(t.notes).toEqual(['Porsche 911 GT3 RS로 세운 기록']);
-    expect(t.recordCar).toBe('Porsche 911 GT3 RS');
-    expect(challengeTarget(slotOf(entry()), { carId: 'porsche-911-gt3-rs', assists: 0 }).recordCar).toBeUndefined();
+    expect(t.notes).toEqual([{ text: 'Porsche 911 GT3 RS로 세운 기록', car: { name: 'Porsche 911 GT3 RS', rest: '로 세운 기록' } }]);
+    const mustang = challengeTarget(slotOf(entry({ carId: 'ford-mustang-gt500' })), { carId: 'mazda-rx7', assists: 0 }).notes[0]!;
+    expect(mustang.car).toEqual({ name: 'Ford Mustang Shelby GT500', rest: '으로 세운 기록' });
+    expect(mustang.car!.name + mustang.car!.rest).toBe(mustang.text);
   });
 
   it('주행 보조가 다르면 그 단계 이름(설정 화면과 같은 이름 — 이름으로 읽히게 ‘’로 묶고, 조사는 이름 끝 소리대로)', () => {
-    expect(challengeTarget(slotOf(entry({ assists: 2 })), { carId: 'porsche-911-gt3-rs', assists: 0 }).notes).toEqual(['주행 보조 ‘끔’으로 세운 기록']);
-    expect(challengeTarget(slotOf(entry({ assists: 0 })), { carId: 'porsche-911-gt3-rs', assists: 2 }).notes).toEqual(['주행 보조 ‘전체’로 세운 기록']);
-    expect(challengeTarget(slotOf(entry({ assists: 1 })), { carId: 'porsche-911-gt3-rs', assists: 0 }).notes).toEqual(['주행 보조 ‘드리프트만’으로 세운 기록']);
+    expect(challengeTarget(slotOf(entry({ assists: 2 })), { carId: 'porsche-911-gt3-rs', assists: 0 }).notes).toEqual([{ text: '주행 보조 ‘끔’으로 세운 기록' }]);
+    expect(texts(challengeTarget(slotOf(entry({ assists: 0 })), { carId: 'porsche-911-gt3-rs', assists: 2 }))).toEqual(['주행 보조 ‘전체’로 세운 기록']);
+    expect(texts(challengeTarget(slotOf(entry({ assists: 1 })), { carId: 'porsche-911-gt3-rs', assists: 0 }))).toEqual(['주행 보조 ‘드리프트만’으로 세운 기록']);
   });
 
-  it('물리 버전이 다르면 「업데이트 전 기록」(버전 숫자는 쓰지 않는다)', () => {
-    expect(challengeTarget(slotOf(entry({ sim: SIM_VERSION - 1 })), { carId: 'porsche-911-gt3-rs', assists: 0 }).notes).toEqual(['업데이트 전 기록']);
+  it('물리 버전이 다르면 「업데이트 전 기록」(버전 숫자는 쓰지 않는다) — 플레이에 영향 없는 맥락이라 작게(minor)', () => {
+    expect(challengeTarget(slotOf(entry({ sim: SIM_VERSION - 1 })), { carId: 'porsche-911-gt3-rs', assists: 0 }).notes).toEqual([{ text: '업데이트 전 기록', minor: true }]);
   });
 
   it('맥락은 차 → 보조 → 업데이트 순서', () => {
     const t = challengeTarget(slotOf(entry({ carId: 'ford-mustang-gt500', assists: 2, sim: SIM_VERSION + 1 })), { carId: 'mazda-rx7', assists: 1 });
-    expect(t.notes).toEqual(['Ford Mustang Shelby GT500으로 세운 기록', '주행 보조 ‘끔’으로 세운 기록', '업데이트 전 기록']);
+    expect(texts(t)).toEqual(['Ford Mustang Shelby GT500으로 세운 기록', '주행 보조 ‘끔’으로 세운 기록', '업데이트 전 기록']);
   });
 
   it('지금은 없는 차의 기록이면 id를 그대로 쓴다', () => {
-    expect(challengeTarget(slotOf(entry({ carId: 'old-car' })), { carId: 'mazda-rx7', assists: 0 }).notes).toEqual(['old-car로 세운 기록']);
+    expect(texts(challengeTarget(slotOf(entry({ carId: 'old-car' })), { carId: 'mazda-rx7', assists: 0 }))).toEqual(['old-car로 세운 기록']);
   });
 });
 
