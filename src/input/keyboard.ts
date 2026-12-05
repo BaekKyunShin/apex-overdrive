@@ -44,6 +44,16 @@ interface KeyEventLike extends Event {
   repeat: boolean;
 }
 
+/**
+ * 글을 쓰는 칸(개발용 조절판의 입력칸 등)인가: 거기서 친 키는 게임이 가로채지 않는다.
+ * 단추는 넣지 않는다 — 메뉴가 실제 포커스를 단추에 두므로, 넣으면 레이스 중 방향키가 먹지 않는다.
+ */
+function isEditable(target: EventTarget | null): boolean {
+  if (!target || typeof target !== 'object') return false;
+  const el = target as { tagName?: unknown; isContentEditable?: unknown };
+  return el.isContentEditable === true || el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT';
+}
+
 export class KeyboardInput {
   private readonly down = new Set<string>();
   private readonly pressed = new Set<string>();
@@ -61,6 +71,7 @@ export class KeyboardInput {
   }
 
   private readonly onDown = (e: Event): void => {
+    if (isEditable(e.target)) return;
     const k = e as KeyEventLike;
     if (this.gameCodes.has(k.code)) e.preventDefault?.();
     if (!k.repeat && !this.down.has(k.code)) this.pressed.add(k.code);
@@ -86,6 +97,14 @@ export class KeyboardInput {
 
   /** 한 프레임이 끝나면 호출: 이번 프레임의 '눌림' 기록을 지운다. */
   endFrame(): void {
+    this.clearPresses();
+  }
+
+  /**
+   * 쌓인 한 번 눌림만 지운다(누르고 있는 키는 그대로). 메뉴·일시정지에서 레이스로 돌아올 때 불러
+   * 메뉴에서 누른 Enter·Backspace가 첫 프레임에 확인·다시 시작으로 새지 않게 한다.
+   */
+  clearPresses(): void {
     this.pressed.clear();
   }
 
