@@ -1,0 +1,155 @@
+import { describe, expect, it } from 'vitest';
+import { CARS } from '../../../data/cars';
+import { GhostStore, type ChallengeSlot, type GhostEntry } from '../../../save/ghostStore';
+import type { StorageLike } from '../../../save/store';
+import { SIM_VERSION } from '../../../sim/version';
+import { challengeCells, challengeTarget, surfaceLine, withRo } from './challengeModel';
+
+class MemStorage implements StorageLike {
+  map = new Map<string, string>();
+  getItem(k: string): string | null {
+    return this.map.get(k) ?? null;
+  }
+  setItem(k: string, v: string): void {
+    this.map.set(k, v);
+  }
+  removeItem(k: string): void {
+    this.map.delete(k);
+  }
+}
+
+const entry = (over: Partial<GhostEntry> = {}): GhostEntry => ({
+  format: 1,
+  sim: SIM_VERSION,
+  trackId: 'coast',
+  surface: 'dry',
+  carId: 'porsche-911-gt3-rs',
+  paint: -1,
+  timeOfDay: 'day',
+  weather: 'clear',
+  assists: 0,
+  lapMs: 92410,
+  date: '2026-12-05T00:00:00.000Z',
+  startS: 374,
+  lateral: -3,
+  motion: 'AAAA',
+  inputs: 'AAAA',
+  marks: '',
+  ...over,
+});
+
+const slotOf = (e: GhostEntry): ChallengeSlot => ({ best: e, carBest: { [e.carId]: e.lapMs } });
+
+describe('challengeTarget — 설정 화면의 목표 줄', () => {
+  it('기록이 없으면 첫 기록이 된다고 알린다(맥락 없음)', () => {
+    expect(challengeTarget(undefined, { carId: 'porsche-911-gt3-rs', assists: 0 })).toEqual({
+      goal: '아직 기록 없음 — 이번 주행이 첫 기록이 됩니다',
+      notes: [],
+    });
+  });
+
+  it('최고 기록이 버려진 칸(차별 시각만 남음)도 기록 없음이다', () => {
+    expect(challengeTarget({ carBest: { 'mazda-rx7': 90000 } }, { carId: 'mazda-rx7', assists: 0 }).goal).toBe('아직 기록 없음 — 이번 주행이 첫 기록이 됩니다');
+  });
+
+  it('같은 차·같은 보조·같은 물리 버전이면 목표 시각만(게임 표기, 소수 세 자리)', () => {
+    expect(challengeTarget(slotOf(entry()), { carId: 'porsche-911-gt3-rs', assists: 0 })).toEqual({ goal: '목표 1:32.410', time: '1:32.410', notes: [] });
+  });
+
+  it('차가 다르면 그 기록의 차(표시 이름 = 브랜드 + 모델)', () => {
+    const t = challengeTarget(slotOf(entry()), { carId: 'mazda-rx7', assists: 0 });
+    expect(t.notes).toEqual(['Porsche 911 GT3 RS로 세운 기록']);
+  });
+
+  it('주행 보조가 다르면 그 단계 이름(설정 화면과 같은 이름)', () => {
+    expect(challengeTarget(slotOf(entry({ assists: 2 })), { carId: 'porsche-911-gt3-rs', assists: 0 }).notes).toEqual(['주행 보조 끔으로 세운 기록']);
+    expect(challengeTarget(slotOf(entry({ assists: 0 })), { carId: 'porsche-911-gt3-rs', assists: 2 }).notes).toEqual(['주행 보조 전체로 세운 기록']);
+    expect(challengeTarget(slotOf(entry({ assists: 1 })), { carId: 'porsche-911-gt3-rs', assists: 0 }).notes).toEqual(['주행 보조 드리프트만으로 세운 기록']);
+  });
+
+  it('물리 버전이 다르면 「업데이트 전 기록」(버전 숫자는 쓰지 않는다)', () => {
+    expect(challengeTarget(slotOf(entry({ sim: SIM_VERSION - 1 })), { carId: 'porsche-911-gt3-rs', assists: 0 }).notes).toEqual(['업데이트 전 기록']);
+  });
+
+  it('맥락은 차 → 보조 → 업데이트 순서', () => {
+    const t = challengeTarget(slotOf(entry({ carId: 'ford-mustang-gt500', assists: 2, sim: SIM_VERSION + 1 })), { carId: 'mazda-rx7', assists: 1 });
+    expect(t.notes).toEqual(['Ford Mustang Shelby GT500으로 세운 기록', '주행 보조 끔으로 세운 기록', '업데이트 전 기록']);
+  });
+
+  it('지금은 없는 차의 기록이면 id를 그대로 쓴다', () => {
+    expect(challengeTarget(slotOf(entry({ carId: 'old-car' })), { carId: 'mazda-rx7', assists: 0 }).notes).toEqual(['old-car로 세운 기록']);
+  });
+});
+
+describe('withRo — 이름 뒤 「로/으로」(받침이 있으면 으로, ㄹ 받침은 로)', () => {
+  it('한글: 받침 없음·ㄹ 받침은 로, 그 밖의 받침은 으로', () => {
+    expect(withRo('전체')).toBe('전체로');
+    expect(withRo('서울')).toBe('서울로');
+    expect(withRo('끔')).toBe('끔으로');
+    expect(withRo('드리프트만')).toBe('드리프트만으로');
+  });
+
+  it('숫자로 끝나면 읽는 소리대로(0·3·6 = 십·백·삼·육 → 으로)', () => {
+    expect(withRo('GT500')).toBe('GT500으로');
+    expect(withRo('M3')).toBe('M3으로');
+    expect(withRo('Model 6')).toBe('Model 6으로');
+    expect(withRo('R8')).toBe('R8로');
+    expect(withRo('911')).toBe('911로');
+  });
+
+  it('라틴 글자: 대문자(머리글자)는 글자 이름(M·N만 으로), 소문자 낱말은 n·m·ng로 끝나면 으로', () => {
+    expect(withRo('SVJ')).toBe('SVJ로');
+    expect(withRo('M4 CSL')).toBe('M4 CSL로');
+    expect(withRo('GT-R NISMO')).toBe('GT-R NISMO로');
+    expect(withRo('Taycan Turbo GTN')).toBe('Taycan Turbo GTN으로');
+    expect(withRo('Black Series')).toBe('Black Series로');
+    expect(withRo('Super Sport')).toBe('Super Sport로');
+    expect(withRo('Mustang')).toBe('Mustang으로');
+    expect(withRo('Edition')).toBe('Edition으로');
+  });
+
+  it('지금 차 열두 대의 표시 이름: 머스탱(GT500)만 으로', () => {
+    const ro = CARS.filter((c) => withRo(`${c.brand} ${c.model}`).endsWith('으로')).map((c) => c.id);
+    expect(ro).toEqual(['ford-mustang-gt500']);
+  });
+});
+
+describe('surfaceLine — 날씨 줄 옆: 어느 기록과 겨루는지', () => {
+  it('맑음·비·눈은 노면 하나', () => {
+    expect(surfaceLine('clear')).toEqual(['마른 노면 기록']);
+    expect(surfaceLine('rain')).toEqual(['젖은 노면 기록']);
+    expect(surfaceLine('snow')).toEqual(['눈 덮인 노면 기록']);
+  });
+
+  it('안개는 마른 노면 기록과 겨룬다는 설명이 붙는다', () => {
+    expect(surfaceLine('fog')).toEqual(['마른 노면 기록', '안개는 맑은 날과 같은 기록으로 겨룹니다']);
+  });
+});
+
+describe('challengeCells — 기록 화면의 「기록 도전」 줄', () => {
+  it('기록이 하나도 없으면 노면 세 칸 모두 빈 시간', () => {
+    const cells = challengeCells(new GhostStore(new MemStorage()), 'coast');
+    expect(cells).toEqual([
+      { k: '마른 노면', v: '--:--.---', empty: true },
+      { k: '젖은 노면', v: '--:--.---', empty: true },
+      { k: '눈 덮인 노면', v: '--:--.---', empty: true },
+    ]);
+  });
+
+  it('있는 칸만 시각과 차(모델 이름), 다른 트랙의 기록은 섞이지 않는다', () => {
+    const store = new GhostStore(new MemStorage());
+    store.submit(entry({ surface: 'wet', weather: 'rain', lapMs: 95120 }));
+    store.submit(entry({ trackId: 'city', lapMs: 80000 }));
+    expect(challengeCells(store, 'coast')).toEqual([
+      { k: '마른 노면', v: '--:--.---', empty: true },
+      { k: '젖은 노면', v: '1:35.120', car: '911 GT3 RS' },
+      { k: '눈 덮인 노면', v: '--:--.---', empty: true },
+    ]);
+  });
+
+  it('지금은 없는 차의 기록이면 id를 차 이름으로 쓴다', () => {
+    const store = new GhostStore(new MemStorage());
+    store.submit(entry({ carId: 'old-car' }));
+    expect(challengeCells(store, 'coast')[0]).toEqual({ k: '마른 노면', v: '1:32.410', car: 'old-car' });
+  });
+});
