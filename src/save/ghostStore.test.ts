@@ -118,6 +118,28 @@ describe('GhostStore', () => {
     expect(store.slot('coast', 'dry')?.best?.lapMs).toBe(90000);
   });
 
+  it('discardBest: 풀 수 없는 최고 기록만 버리고(원문은 백업) 차별 최고 시각은 남긴다', () => {
+    const mem = new MemStorage();
+    const store = new GhostStore(mem);
+    store.submit(entry(90000, 'mazda-rx7'));
+    store.submit(entry(93000, 'audi-r8-v10'));
+    store.discardBest('coast', 'dry');
+    expect(store.slot('coast', 'dry')).toEqual({ carBest: { 'mazda-rx7': 90000, 'audi-r8-v10': 93000 } });
+    expect(store.dropped).toBe(true);
+    expect(JSON.parse(mem.getItem(`${GHOST_KEY}:backup`)!).slots['coast:dry'].best.lapMs).toBe(90000);
+    const again = new GhostStore(mem);
+    expect(again.slot('coast', 'dry')).toEqual({ carBest: { 'mazda-rx7': 90000, 'audi-r8-v10': 93000 } });
+    expect(again.dropped).toBe(false);
+  });
+
+  it('discardBest: 버릴 기록이 없으면 아무것도 하지 않는다', () => {
+    const mem = new MemStorage();
+    const store = new GhostStore(mem);
+    store.discardBest('coast', 'dry');
+    expect(store.dropped).toBe(false);
+    expect(mem.getItem(`${GHOST_KEY}:backup`)).toBeNull();
+  });
+
   it('저장소가 없으면 처음부터 persistent = false', () => {
     expect(new GhostStore(null).persistent).toBe(false);
   });

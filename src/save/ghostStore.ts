@@ -121,6 +121,18 @@ export class GhostStore {
     return { newBest, carBest, prevBestMs, prevCarBestMs };
   }
 
+  /**
+   * 칸의 최고 기록이 모양은 맞는데 풀 수 없을 때(바이트가 깨짐) 그 기록만 버린다. 차별 최고 시각은 남긴다.
+   * 버리기 전 원문은 백업 키로 옮기고 `dropped`를 세운다(설정 화면이 한 번 알린다).
+   */
+  discardBest(trackId: string, surface: Surface): void {
+    const slot = this.slots[slotKey(trackId, surface)];
+    if (!slot?.best) return;
+    const raw = this.serialize();
+    delete slot.best;
+    this.backup(raw);
+  }
+
   private load(): void {
     let raw: string | null = null;
     try {
@@ -162,10 +174,14 @@ export class GhostStore {
     this.save();
   }
 
+  private serialize(): string {
+    return JSON.stringify({ version: 1, slots: this.slots });
+  }
+
   private save(): void {
     if (!this.storage || !this.persistent) return;
     try {
-      this.storage.setItem(this.key, JSON.stringify({ version: 1, slots: this.slots }));
+      this.storage.setItem(this.key, this.serialize());
     } catch {
       this.persistent = false;
     }
