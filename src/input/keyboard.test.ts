@@ -99,6 +99,26 @@ describe('KeyboardInput', () => {
       for (const code of ['KeyP', 'KeyB', 'KeyQ', 'KeyE', 'KeyN', 'KeyW', 'KeyA', 'KeyS', 'KeyD']) expect(codes).not.toContain(code);
     });
 
+    it('Backspace = 다시 시작(retry), Enter·숫자판 Enter = 확인(confirm): 한 번 눌림으로 알리고 브라우저 기본 동작은 막는다', () => {
+      const t = new EventTarget();
+      const kb = new KeyboardInput(t);
+      const down = (code: string): Event => {
+        const e = Object.assign(new Event('keydown', { cancelable: true }), { code, repeat: false });
+        t.dispatchEvent(e);
+        return e;
+      };
+      expect(down('Backspace').defaultPrevented).toBe(true);
+      expect(kb.wasPressed('retry')).toBe(true);
+      expect(kb.wasPressed('confirm')).toBe(false);
+      kb.endFrame();
+      expect(down('Enter').defaultPrevented).toBe(true);
+      expect(kb.wasPressed('confirm')).toBe(true);
+      expect(kb.wasPressed('retry')).toBe(false);
+      kb.endFrame();
+      expect(down('NumpadEnter').defaultPrevented).toBe(true);
+      expect(kb.wasPressed('confirm')).toBe(true);
+    });
+
     it('게임 키가 아닌 WASD는 브라우저 기본 동작을 막지 않는다', () => {
       const t = new EventTarget();
       new KeyboardInput(t);

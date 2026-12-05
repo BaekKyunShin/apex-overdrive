@@ -10,6 +10,8 @@ export type Action =
   | 'camera'
   | 'reset'
   | 'pause'
+  | 'retry'
+  | 'confirm'
   | 'devCarPrev'
   | 'devCarNext'
   | 'devAssist';
@@ -28,6 +30,10 @@ export const DEFAULT_BINDINGS: Readonly<Record<Action, readonly string[]>> = {
   camera: ['KeyC'],
   reset: ['KeyR'],
   pause: ['Escape'],
+  /** 기록 도전 다시 시작(맥 자판에는 'delete'라고 적힌 키). */
+  retry: ['Backspace'],
+  /** 기록 도전 안내 카드 닫기. */
+  confirm: ['Enter', 'NumpadEnter'],
   devCarPrev: ['BracketLeft'],
   devCarNext: ['BracketRight'],
   devAssist: ['KeyT'],
