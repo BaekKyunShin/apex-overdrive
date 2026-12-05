@@ -7,6 +7,7 @@ import { buildTrack } from '../track/track';
 import { calibrate } from '../vehicle/calibrate';
 import { FULL_ASSISTS, emptyInput, type DriverInput } from '../vehicle/types';
 import { Vehicle } from '../vehicle/vehicle';
+import { driftNitro } from './drift';
 import { gridSlots } from './session';
 import { SoloRun, type SoloRunEnv } from './soloRun';
 
@@ -119,12 +120,12 @@ describe('SoloRun', () => {
       return { run, banked, nitroBefore, nitroAfter, walls };
     }
 
-    it('핸드브레이크 드리프트가 확정되면 그 틱에 점수 ÷ 5000만큼 부스트가 찬다', () => {
+    it('핸드브레이크 드리프트가 확정되면 그 틱에 driftNitro(점수)만큼 부스트가 찬다', () => {
       const { run, banked, nitroBefore, nitroAfter, walls } = driftRun();
       expect(walls).toBe(0);
       expect(banked).toBeGreaterThan(0);
       expect(run.drift.total).toBe(banked);
-      expect(nitroAfter).toBe(Math.min(1, nitroBefore + banked / 5000));
+      expect(nitroAfter).toBe(Math.min(1, nitroBefore + driftNitro(banked)));
       expect(run.vehicle.nitro).toBe(nitroAfter);
     });
 
