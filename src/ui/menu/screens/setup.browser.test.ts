@@ -567,19 +567,19 @@ describe('기록 도전 설정 — 레이스 설정과 같은 부품, 랩·상�
     expect(row.querySelector('.mn-setup__aside')?.textContent).toBe('시간대는 기록에 영향 없음');
   });
 
-  it('날씨 옆: 접지력 줄 대신 어느 노면 기록과 겨루는지 — 값을 옮기면 바로 바뀐다(안개는 설명 한 줄 더)', async () => {
+  it('날씨 옆: 접지력 줄 대신 어느 노면 기록과 겨루는지 한 문장 — 값을 옮기면 바로 바뀐다(안개도 한 줄)', async () => {
     const { save } = openChallenge();
     expect(root().querySelector('.mn-setup__effect')).toBeNull();
     const surface = (): string[] => all('.mn-setup__surface > span').map((e) => e.textContent ?? '');
-    expect(surface()).toEqual(['마른 노면 기록']);
+    expect(surface()).toEqual(['마른 노면 기록과 겨룹니다']);
     await userEvent.click(option('날씨', '맑음'));
     await press('{ArrowRight}');
     expect(save.data.last.weather).toBe('rain');
-    expect(surface()).toEqual(['젖은 노면 기록']);
+    expect(surface()).toEqual(['젖은 노면 기록과 겨룹니다']);
     await press('{ArrowRight}');
-    expect(surface()).toEqual(['마른 노면 기록', '안개는 맑은 날과 같은 기록으로 겨룹니다']);
+    expect(surface()).toEqual(['안개는 맑은 날의 마른 노면 기록과 겨룹니다']);
     await press('{ArrowRight}');
-    expect(surface()).toEqual(['눈 덮인 노면 기록']);
+    expect(surface()).toEqual(['눈 덮인 노면 기록과 겨룹니다']);
   });
 
   it('↑↓는 항목: 출발에서 위로 날씨 → 시간대 → 트랙 → 출발(목표 줄은 읽기만 한다)', async () => {
@@ -632,7 +632,7 @@ describe('기록 도전 설정 — 목표 줄', () => {
     const ghosts = new GhostStore(memoryStorage());
     ghosts.submit(ghostEntry({ carId: 'mazda-rx7', assists: 2, sim: SIM_VERSION + 1 }));
     openChallenge(undefined, ghosts);
-    expect(notes()).toEqual(['주행 보조 끔으로 세운 기록', '업데이트 전 기록']);
+    expect(notes()).toEqual(['주행 보조 ‘끔’으로 세운 기록', '업데이트 전 기록']);
     expect(q('.mn-setup__goal-note.is-minor').textContent).toBe('업데이트 전 기록');
   });
 

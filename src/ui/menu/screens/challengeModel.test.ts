@@ -63,10 +63,10 @@ describe('challengeTarget — 설정 화면의 목표 줄', () => {
     expect(challengeTarget(slotOf(entry()), { carId: 'porsche-911-gt3-rs', assists: 0 }).recordCar).toBeUndefined();
   });
 
-  it('주행 보조가 다르면 그 단계 이름(설정 화면과 같은 이름)', () => {
-    expect(challengeTarget(slotOf(entry({ assists: 2 })), { carId: 'porsche-911-gt3-rs', assists: 0 }).notes).toEqual(['주행 보조 끔으로 세운 기록']);
-    expect(challengeTarget(slotOf(entry({ assists: 0 })), { carId: 'porsche-911-gt3-rs', assists: 2 }).notes).toEqual(['주행 보조 전체로 세운 기록']);
-    expect(challengeTarget(slotOf(entry({ assists: 1 })), { carId: 'porsche-911-gt3-rs', assists: 0 }).notes).toEqual(['주행 보조 드리프트만으로 세운 기록']);
+  it('주행 보조가 다르면 그 단계 이름(설정 화면과 같은 이름 — 이름으로 읽히게 ‘’로 묶고, 조사는 이름 끝 소리대로)', () => {
+    expect(challengeTarget(slotOf(entry({ assists: 2 })), { carId: 'porsche-911-gt3-rs', assists: 0 }).notes).toEqual(['주행 보조 ‘끔’으로 세운 기록']);
+    expect(challengeTarget(slotOf(entry({ assists: 0 })), { carId: 'porsche-911-gt3-rs', assists: 2 }).notes).toEqual(['주행 보조 ‘전체’로 세운 기록']);
+    expect(challengeTarget(slotOf(entry({ assists: 1 })), { carId: 'porsche-911-gt3-rs', assists: 0 }).notes).toEqual(['주행 보조 ‘드리프트만’으로 세운 기록']);
   });
 
   it('물리 버전이 다르면 「업데이트 전 기록」(버전 숫자는 쓰지 않는다)', () => {
@@ -75,7 +75,7 @@ describe('challengeTarget — 설정 화면의 목표 줄', () => {
 
   it('맥락은 차 → 보조 → 업데이트 순서', () => {
     const t = challengeTarget(slotOf(entry({ carId: 'ford-mustang-gt500', assists: 2, sim: SIM_VERSION + 1 })), { carId: 'mazda-rx7', assists: 1 });
-    expect(t.notes).toEqual(['Ford Mustang Shelby GT500으로 세운 기록', '주행 보조 끔으로 세운 기록', '업데이트 전 기록']);
+    expect(t.notes).toEqual(['Ford Mustang Shelby GT500으로 세운 기록', '주행 보조 ‘끔’으로 세운 기록', '업데이트 전 기록']);
   });
 
   it('지금은 없는 차의 기록이면 id를 그대로 쓴다', () => {
@@ -116,15 +116,15 @@ describe('withRo — 이름 뒤 「로/으로」(받침이 있으면 으로, ㄹ
   });
 });
 
-describe('surfaceLine — 날씨 줄 옆: 어느 기록과 겨루는지', () => {
-  it('맑음·비·눈은 노면 하나', () => {
-    expect(surfaceLine('clear')).toEqual(['마른 노면 기록']);
-    expect(surfaceLine('rain')).toEqual(['젖은 노면 기록']);
-    expect(surfaceLine('snow')).toEqual(['눈 덮인 노면 기록']);
+describe('surfaceLine — 날씨 줄 옆: 어느 기록과 겨루는지(한 문장)', () => {
+  it('맑음·비·눈은 그 노면 기록과 겨룬다', () => {
+    expect(surfaceLine('clear')).toBe('마른 노면 기록과 겨룹니다');
+    expect(surfaceLine('rain')).toBe('젖은 노면 기록과 겨룹니다');
+    expect(surfaceLine('snow')).toBe('눈 덮인 노면 기록과 겨룹니다');
   });
 
-  it('안개는 마른 노면 기록과 겨룬다는 설명이 붙는다', () => {
-    expect(surfaceLine('fog')).toEqual(['마른 노면 기록', '안개는 맑은 날과 같은 기록으로 겨룹니다']);
+  it('안개도 한 줄: 맑은 날의 마른 노면 기록과 겨룬다', () => {
+    expect(surfaceLine('fog')).toBe('안개는 맑은 날의 마른 노면 기록과 겨룹니다');
   });
 });
 

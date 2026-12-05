@@ -65,6 +65,11 @@ export function withRo(word: string): string {
   return `${word}${takesEuro(word) ? '으로' : '로'}`;
 }
 
+/** 이름을 ‘’로 묶고 「로/으로」를 붙인다 — 조사는 묶기 전 이름의 끝소리로(「‘끔’으로」, 「‘전체’로」). */
+function quotedRo(word: string): string {
+  return `‘${word}’${takesEuro(word) ? '으로' : '로'}`;
+}
+
 /** 차 표시 이름(브랜드 + 모델). 지금은 없는 차면 id. */
 function carName(carId: string, cars: readonly CarSpec[]): string {
   const car = cars.find((c) => c.id === carId);
@@ -94,15 +99,16 @@ export function challengeTarget(slot: ChallengeSlot | undefined, sel: ChallengeS
     target.recordCar = carName(best.carId, cars);
     notes.push(`${withRo(target.recordCar)} 세운 기록`);
   }
-  if (best.assists !== sel.assists) notes.push(`주행 보조 ${withRo(assistName(best.assists))} 세운 기록`);
+  // 단계 이름(「드리프트만」 「끔」)이 문장에 섞이면 이름으로 읽히지 않는다 — ‘’로 묶는다.
+  if (best.assists !== sel.assists) notes.push(`주행 보조 ${quotedRo(assistName(best.assists))} 세운 기록`);
   if (best.sim !== SIM_VERSION) notes.push('업데이트 전 기록');
   return target;
 }
 
-/** 날씨 줄 옆: 어느 노면 기록과 겨루는지. 안개는 맑은 날과 같은 칸이라 그 까닭을 한 줄 더. */
-export function surfaceLine(weather: Weather): string[] {
-  const line = SURFACE_RECORD_LABEL[surfaceOf(weather)];
-  return weather === 'fog' ? [line, '안개는 맑은 날과 같은 기록으로 겨룹니다'] : [line];
+/** 날씨 줄 옆 한 문장: 어느 노면 기록과 겨루는지. 안개는 맑은 날과 같은 칸이라 그것까지 한 문장에. */
+export function surfaceLine(weather: Weather): string {
+  const label = SURFACE_RECORD_LABEL[surfaceOf(weather)];
+  return weather === 'fog' ? `안개는 맑은 날의 ${label}과 겨룹니다` : `${label}과 겨룹니다`;
 }
 
 /** 기록 화면 칸의 노면 이름(「기록」을 뺀 것 — 줄 이름이 「기록 도전」이다). */

@@ -266,7 +266,7 @@ export function createSetup(tracks: readonly TrackDef[], kind: RaceKind = 'race'
       for (const warn of storageWarnings(ctx)) h('p', 'mn-warn mn-setup__warn', goalBody, warn);
 
       function drawSurface(): void {
-        surface.replaceChildren(...surfaceLine(last.weather).map((line) => h('span', '', undefined, line)));
+        surface.replaceChildren(h('span', '', undefined, surfaceLine(last.weather)));
       }
       function drawGoal(): void {
         const slot = track ? ctx.on.ghosts?.slot(track.id, surfaceOf(last.weather)) : undefined;
