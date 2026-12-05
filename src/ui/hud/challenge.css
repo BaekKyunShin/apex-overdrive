@@ -29,6 +29,15 @@
   color: var(--mute);
 }
 
+/*
+ * 결과 판이 떠 있는 동안: 미니맵·속도계를 걷는다(노트북 크기 창에서 판이 계기를 덮고, 메뉴 결과 화면의 안내 줄이 미니맵 자리에 놓인다).
+ * 다른 HUD 걷기(is-cinema)와 같은 0.25초 투명도 전환. 다시 시작하면 되돌아온다.
+ */
+.hud.is-result :is(.hud-map, .hud-cluster) {
+  opacity: 0;
+  transition: opacity 0.25s;
+}
+
 /* ── 미니맵: 반투명한 차 = 속 빈 고리(먹색 테 위 흰 고리, 플레이어 화살 아래 층) ── */
 .hud-map__ghost-edge,
 .hud-map__ghost-ring {
@@ -295,8 +304,12 @@
   }
 }
 
-/* 움직임 줄이기: 미끄러짐·크게 뜨기 없이 투명도만 */
+/* 움직임 줄이기: 미끄러짐·크게 뜨기 없이 투명도만(미니맵·계기는 전환 없이 바로 걷는다) */
 @media (prefers-reduced-motion: reduce) {
+  .hud.is-result :is(.hud-map, .hud-cluster) {
+    transition: none;
+  }
+
   .hud-ci,
   .hud-cr,
   .hud-cr__row {

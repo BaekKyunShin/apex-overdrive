@@ -69,10 +69,13 @@ export class Hud {
   private readonly challengeIntro: ChallengeIntro;
   private readonly challengeResult: ChallengeResult;
   private readonly solo: ClassSlot;
+  /** 기록 도전 결과 판이 떠 있다(미니맵·계기를 걷는다). */
+  private readonly resultShown: ClassSlot;
 
   constructor(parent: HTMLElement) {
     this.root = h('div', 'hud', parent);
     this.solo = new ClassSlot(this.root, 'is-solo');
+    this.resultShown = new ClassSlot(this.root, 'is-result');
     // 니어미스 가장자리 번쩍임은 다른 판보다 아래에 깔리도록 먼저 붙인다.
     this.edges = new EdgeFlash(this.root);
     // 반투명한 차 이름표도 장면 위 글자라 다른 판들보다 아래에 깐다(타워·알림·결과가 덮는다).
@@ -110,6 +113,7 @@ export class Hud {
     this.ghostTag.set(null);
     this.challengeIntro.hide();
     this.challengeResult.hide();
+    this.resultShown.set(false);
   }
 
   /**
@@ -140,10 +144,13 @@ export class Hud {
 
   /**
    * 기록 도전 결과 판(`outcomeView`의 결과를 그대로). 연출 중(setCinema)에도 남고 hideResults()가 같이 숨긴다.
-   * 아래 키 안내는 메뉴 결과 화면이 그린다.
+   * 아래 키 안내는 메뉴 결과 화면이 그린다. 떠 있는 동안 미니맵·속도계를 걷는다(루트 클래스 is-result):
+   * 노트북 크기 창(1366×657·1280×650)에서는 --u가 더 줄지 않아 판이 계기를 덮고, 메뉴 결과 화면의 안내 줄이 미니맵 자리에 놓인다.
+   * 타워는 남는다.
    */
   showChallengeResult(view: ChallengeResultView): void {
     this.challengeResult.show(view);
+    this.resultShown.set(true);
   }
 
   /** 순위표와 이번 랩 섹터 색. */
@@ -174,6 +181,7 @@ export class Hud {
   hideResults(): void {
     this.results.hide();
     this.challengeResult.hide();
+    this.resultShown.set(false);
   }
 
   /** 트랙 중심선을 미니맵에 한 번 그린다. startIndex = 출발선 점 번호. */

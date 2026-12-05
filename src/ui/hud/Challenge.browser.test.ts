@@ -1,5 +1,5 @@
 import '../styles/fonts';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { outcomeView } from '../../app/challengeOutcome';
 import type { SubmitResult } from '../../save/ghostStore';
@@ -305,6 +305,64 @@ describe('결과 판(showChallengeResult)', () => {
     expect(getComputedStyle(q('.hud-cr')).opacity).toBe('1');
     expect(getComputedStyle(q('.hud-tower')).opacity).toBe('0');
   });
+});
+
+describe('결과 판이 뜨면 미니맵·속도계를 걷는다', () => {
+  const initialViewport = { width: window.innerWidth, height: window.innerHeight };
+  afterAll(() => page.viewport(initialViewport.width, initialViewport.height));
+  /** 화면 전체의 움직임(들어오는 연출·투명도 전환)을 끝까지 돌린다. */
+  const settle = (): void => {
+    for (const a of document.getAnimations()) a.finish();
+  };
+  /** 조상까지 곱한 투명도(host 안). */
+  const opacity = (el: Element): number => {
+    let o = 1;
+    for (let p: Element | null = el; p && p !== host; p = p.parentElement) o *= Number(getComputedStyle(p).opacity);
+    return o;
+  };
+  /** 미니맵·계기에서 실제로 보이는 요소(크기가 있고 투명하지 않다)의 사각형. */
+  const visibleParts = (): DOMRect[] =>
+    [...host.querySelectorAll('.hud-map, .hud-map *, .hud-cluster, .hud-cluster *')]
+      .filter((el) => getComputedStyle(el).visibility !== 'hidden' && opacity(el) > 0.01)
+      .map((el) => el.getBoundingClientRect())
+      .filter((r) => r.width > 0 && r.height > 0);
+  const overlap = (a: DOMRect, b: DOMRect): boolean => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+
+  // 노트북 크기 창: --u가 0.75px에서 더 줄지 않아 결과 판이 계기를 최대 35px 덮었다(2026-12-05 HUD 재검토).
+  for (const [w, h] of [
+    [1366, 657],
+    [1280, 650],
+  ] as const) {
+    it(`${w}×${h}: 결과 판이 보이는 미니맵·계기와 겹치지 않고, hideResults·setSolo(false)로 돌아온다`, async () => {
+      await page.viewport(w, h);
+      host.style.cssText = 'position:fixed;inset:0';
+      hud.setSolo(true);
+      hud.update(state({ speedKmh: 287, gear: 6, rpm: 7600, nitro: 0.6 }), [], DT);
+      hud.showChallengeResult(outcomeView(submit({ newBest: true, carBest: true, prevBestMs: 92410 }), 91990));
+      await document.fonts.ready;
+      settle();
+      const panel = q('.hud-cr').getBoundingClientRect();
+      expect(panel.width).toBeGreaterThan(0);
+      expect(q('.hud').classList.contains('is-result')).toBe(true);
+      expect(visibleParts().filter((r) => overlap(r, panel))).toEqual([]);
+      expect(opacity(q('.hud-map'))).toBe(0);
+      expect(opacity(q('.hud-cluster'))).toBe(0);
+      // 타워는 남는다(기록 도전 결승은 연출이 없다).
+      expect(opacity(q('.hud-tower'))).toBe(1);
+
+      hud.hideResults();
+      settle();
+      expect(q('.hud').classList.contains('is-result')).toBe(false);
+      expect(opacity(q('.hud-map'))).toBe(1);
+      expect(opacity(q('.hud-cluster'))).toBe(1);
+
+      hud.showChallengeResult(outcomeView(submit({ prevBestMs: 90000 }), 95000));
+      hud.setSolo(false);
+      settle();
+      expect(q('.hud').classList.contains('is-result')).toBe(false);
+      expect(opacity(q('.hud-cluster'))).toBe(1);
+    });
+  }
 });
 
 describe('조작 안내: 다시 시작 키(setRetryKey)', () => {
