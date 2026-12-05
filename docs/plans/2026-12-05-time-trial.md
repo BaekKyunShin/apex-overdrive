@@ -1027,6 +1027,13 @@ export function replayLog(run: SoloRun, log: InputLog): SoloRun {
 
 **Step 5: 커밋** — `test(sim): 조작 기록 다시 달리기 결정론 시험`
 
+**Step 6: 물리 기준값 시험(코드 리뷰 반영)** — `src/sim/race/soloGolden.slow.test.ts` + `src/sim/race/soloGolden.json`
+
+- 세 트랙(coast·city·proving) × `porsche-911-gt3-rs` × 마른 노면 × `FULL_ASSISTS`, `AiDriver({ pace: 0.97, seed: 3 })`로 `SoloRun` 한 바퀴 → `{ lapMs, x, z }`를 저장값과 `toBe`로 비교.
+- `UPDATE_SOLO_GOLDEN=1 npx vitest run --project slow src/sim/race/soloGolden.slow.test.ts`면 다시 쓴다(핸들링 스탯 시험 방식).
+- 실패 메시지: 「물리·트랙·차 데이터가 바뀌어 기록 도전 기준값이 달라졌다 → src/sim/version.ts의 SIM_VERSION을 올리고 다시 만든다: <명령>(AI만 바꿨으면 다시 만들기만)」. `version.ts` 주석에도 트랙·차 데이터 변경을 적는다.
+- 커밋 — `test(sim): 기록 도전 물리 기준값 시험`
+
 ---
 
 ### Task 7: 기록 저장소 `GhostStore`
@@ -1108,7 +1115,9 @@ describe('GhostStore', () => {
     const store = new GhostStore(mem);
     expect(store.slot('coast', 'dry')).toBeUndefined();
     expect(store.dropped).toBe(true);
-    expect([...mem.map.keys()].some((k) => k.startsWith(`${GHOST_KEY}:backup-`))).toBe(true);
+    expect(mem.map.has(`${GHOST_KEY}:backup`)).toBe(true);
+    // 정리된 상태를 바로 저장해 다시 열어도 또 백업하지 않는다.
+    expect(new GhostStore(mem).dropped).toBe(false);
   });
 
   it('칸 하나가 깨지면 그 칸만 버린다', () => {
@@ -1287,13 +1296,15 @@ export class GhostStore {
     if (bad) this.backup(raw);
   }
 
+  /** 깨진 원문을 백업 키 하나에 덮어쓰고(새로 고침마다 쌓이지 않게) 정리된 칸을 바로 저장한다. */
   private backup(raw: string): void {
     this.dropped = true;
     try {
-      this.storage?.setItem(`${this.key}:backup-${Date.now()}`, raw);
+      this.storage?.setItem(`${this.key}:backup`, raw);
     } catch {
       // 백업도 못 하면 버린다.
     }
+    this.save();
   }
 
   private save(): void {
@@ -1538,8 +1549,8 @@ export class ChallengeSession {
 ```
 
 - 생성자: `store.slot(trackId, surfaceOf(weather))?.best`가 있으면 `targetEntry`로 두고 `fromBase64` → `decodeMotion`·`decodeMarks`로 `GhostPlayback`을 만든다. 디코드가 던지면 목표 없음으로 둔다(손상).
-- `reset()`: `vehicle.placeAt(track, start.s, start.lateral)`, `vehicle.nitro = 1`, 새 `SoloRun`, `recorder.begin(vehicle)`.
-- `tick`: `const r = run.tick(input); recorder.onTick(run.ticks - 1, input, r.recovered, run.vehicle); return r;`
+- `reset()`: `vehicle.placeAt(track, start.s, start.lateral)`(부스트 게이지 빼고 새 차 상태로 되돌린다 — 211624a), `vehicle.nitro = 1`, 새 `SoloRun`, `recorder.begin(run)`(`run.ticks`가 0일 때만).
+- `tick`: `const r = run.tick(input); recorder.onTick(run, input, r); return r;`(돌려준 `SoloTick`은 다음 틱이 덮어쓴다)
 - `finish`: `GhostEntry`를 만든다(`format: 1`, `sim: SIM_VERSION`, setup 값, `surface: surfaceOf(weather)`, `lapMs: run.lapMs!`, `date: new Date().toISOString()`, `startS/lateral: start`, `motion: toBase64(encodeMotion(recorder.motion))`, `inputs: keepInputs ? toBase64(encodeInputs(recorder.log())) : ''`(자동 주행 판은 매 틱 조작이 바뀌어 한 바퀴 30만 자가 넘는다 → 생성자 옵션 `keepInputs = !autopilot`, 빈 문자열 = 검증 불가 기록), `marks: toBase64(encodeMarks(run.marks))`) → `store.submit` → `outcomeView`. 신기록이면 `target = new GhostPlayback(recorder.motion.slice(), run.marks.slice(), lapMs)`, `targetEntry = entry`. `previousMs = lapMs`, `attempts++`.
 
 **Step 1: 시험**(proving 트랙, `MemStorage`는 Task 7과 같은 것을 시험 파일 안에 둔다):
@@ -1680,7 +1691,8 @@ setRetryKey(label: string | undefined): void; // 조작 안내 줄에 「⌫ 다
 2. `beginRace(setup)`: `kind`를 기억. 기록 도전이면 상대 0대·랩 1(세션에는 `Infinity`로 넘겨 스스로 끝나지 않게), `show.setOptions({ intro: false, finish: false })`, 시네마틱 없이 `beginShow(false)`. 레이스면 `show.setOptions(showOptionsFor(params))`로 되돌린다.
 3. `startRace`: 기록 도전이면 그리드 자리(상대 0대면 0번 칸)로 `ChallengeSession`을(자동 주행이면 `keepInputs: false`) 만들거나(같은 설정이면 재사용) `reset()`. `this.ghosts`가 없으면 메모리 저장소(`new GhostStore(null)`). 목표가 있으면 `ghost.show(targetEntry의 차)`(받는 순서 `rivals.loads.run`), 없으면 `ghost.hide()`. 세션 `countdownSeconds`: 기록 도전 다시 시작이면 2, 아니면 4(무작위 대기는 그대로). 목표가 처음 생긴 판이고 `save.seen.challengeIntro`가 거짓이면 `introHold = true` + `hud.showChallengeIntro(retryKeyLabel(), close)`.
 4. 프레임: `introHold` 동안 `session.update`를 부르지 않는다(신호등이 켜지지 않는다). `keyboard.wasPressed('confirm')`이면 닫고 `seen.challengeIntro = true` 저장(App이 넘긴 저장 콜백 `onIntroSeen`).
-5. 스텝 루프: 기록 도전이면 `v.step`·벽 대신 `const r = this.challenge.tick(this.input)`(자동 주행은 그 앞에서 `autoDriver.update`). 벽 효과는 `this.challenge.run.contact`와 `r.wall`로 기존 `pick`·흔들림 코드를 그대로 탄다. 상대 차 관련 코드는 상대가 0대라 그대로 둬도 된다. `r.recovered`면 루프 뒤 카메라 `snap`.
+5. 스텝 루프: 기록 도전이면 `v.step`·벽 대신 `const r = this.challenge.tick(this.input)`(자동 주행은 그 앞에서 `autoDriver.update`). 벽 효과는 `this.challenge.run.contact`와 `r.wall`로 기존 `pick`·흔들림 코드를 그대로 탄다. 상대 차 관련 코드는 상대가 0대라 그대로 둬도 된다. **`SoloTick`은 다음 틱이 덮어쓰므로** 루프 안에서 `recovered ||= r.recovered`, `banked += r.banked`, `r.driftEvent`는 그 자리에서 HUD로 넘긴다 → 루프 뒤 `recovered`면 카메라 `snap`.
+   **원칙: 기록 도전에서 차 상태는 `SoloRun.tick`만 바꾼다.** 그래서 기록 도전에서는 프레임 단위 `this.drift.update`·`v.nitro += banked/5000`(Game.ts:1640-1641)을 건너뛰고(드리프트 점수·부스트 충전은 SoloRun이 틱마다 한다 — HUD 계기·차임·소리는 `r.banked`·`r.driftEvent`·`run.drift`로), 스킬 체인 보상 부스트(`chainNitro`, 1829)와 `addSkill`은 끈다(체인 HUD도 숨김 — 니어미스·추월이 없는 혼자 주행).
 6. `handleKeys`: 기록 도전에서 R은 `challenge.run.requestRecover()`(바로 `vehicle.recover` 하지 않는다 — 조작 기록과 맞추기 위해). `retry`가 눌렸고 `mode === 'race' && !paused && session.phase !== 'finished'`이면 `retryChallenge()`. 개발 키(차·보조·시간대·날씨)는 기록 도전에서 무시(`devKeysActive`에 kind를 넘긴다 — 기록이 그 판 조건과 어긋나지 않게).
 7. `retryChallenge()`: 0.2초 암전(기존 `dipOut` 부품을 0.2초로) → `startRace()` → `beginShow(false)`. `restartRace()`도 기록 도전이면 이것을 부른다(메뉴의 다시 시작·결과 판 ⌫가 같은 길).
 8. 결승: 스텝 루프 뒤 `challenge.run.finished`인데 아직 처리 안 했으면 `session.finishPlayer(run.lapMs)` → (Showtime이 finish → 바로 results 이벤트) → `showResults` 대신 `const { view } = challenge.finish()` → `hud.showChallengeResult(view, retryKeyLabel())`, `view.kind`가 `best`/`first`면 `hud.notify('NEW BEST', 'record')`(`first`는 알림 없음 — 결과 판 제목만)와 `rewardVoice.record()`, 신기록이면 `ghost.show(새 기록의 차)` → `onChallengeFinished(view)`. 결승 뒤 감속 주행(`cooldown`)은 레이스와 같다.
