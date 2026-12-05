@@ -264,22 +264,49 @@ describe('미니맵 반투명한 차 고리', () => {
 });
 
 describe('처음 안내 카드(showChallengeIntro)', () => {
-  it('설계 2-2의 네 줄 + 다시 시작 키캡(받은 글자) + 아래 「Enter 시작」', () => {
+  it('설계 2-2의 네 줄(숫자 예시 둘) + 다시 시작 키캡(받은 글자) + 아래 「Enter 시작」', () => {
     hud.showChallengeIntro('delete', () => {});
     expect(shown('.hud-ci')).toBe(true);
     const lines = [...host.querySelectorAll('.hud-ci__line')].map((e) => e.textContent);
     expect(lines).toEqual([
-      '반투명한 차 = 내 최고 기록의 주행',
-      '더 빨리 들어오면 이번 주행이 새 기록이 되어 다음부터 반투명한 차로 달립니다',
-      '초록 −0.42 = 그만큼 앞서는 중',
+      '반투명한 차 = 내 최고 기록',
+      '나와 같이 출발합니다. 이 차보다 먼저 들어오면 새 기록이 됩니다',
+      '왼쪽 위 숫자−0.42앞서는 중+0.31뒤지는 중',
       'delete언제든 다시 시작',
     ]);
     expect(text('.hud-ci__line:nth-child(4) kbd')).toBe('delete');
     expect(text('.hud-ci__line:nth-child(4) .hud-ci__label')).toBe('언제든 다시 시작');
     expect(text('.hud-ci__foot kbd')).toBe('Enter');
     expect(text('.hud-ci__foot .hud-ci__label')).toBe('시작');
-    // 예시 차이 숫자는 타워의 앞섬 딱지와 같은 초록
-    expect(getComputedStyle(q('.hud-ci .hud-delta')).color).toBe('rgb(47, 224, 122)'); // --gain
+    // 예시 숫자는 타워의 차이 딱지와 같은 모양·색(앞섬 초록 · 뒤짐 노랑)
+    const [ahead, behind] = [...host.querySelectorAll<HTMLElement>('.hud-ci .hud-delta')];
+    expect(ahead!.classList.contains('is-ahead')).toBe(true);
+    expect(getComputedStyle(ahead!).color).toBe('rgb(47, 224, 122)'); // --gain
+    expect(behind!.classList.contains('is-behind')).toBe(true);
+    expect(getComputedStyle(behind!).color).toBe('rgb(255, 210, 63)'); // --caution
+  });
+
+  it('1280×650: 카드가 화면 안에 들고, 숫자 예시 줄·다시 시작 줄은 한 줄', async () => {
+    const before = { width: window.innerWidth, height: window.innerHeight };
+    await page.viewport(1280, 650);
+    host.style.cssText = 'position:fixed;inset:0';
+    try {
+      hud.showChallengeIntro('Backspace', () => {});
+      await document.fonts.ready;
+      for (const a of q('.hud-ci').getAnimations()) a.finish();
+      const card = q('.hud-ci').getBoundingClientRect();
+      expect(card.top).toBeGreaterThanOrEqual(0);
+      expect(card.bottom).toBeLessThanOrEqual(650);
+      expect(card.left).toBeGreaterThanOrEqual(0);
+      expect(card.right).toBeLessThanOrEqual(1280);
+      for (const row of host.querySelectorAll<HTMLElement>('.hud-ci__row')) {
+        const tops = [...row.children].map((c) => Math.round((c.getBoundingClientRect().top + c.getBoundingClientRect().bottom) / 2));
+        expect(Math.max(...tops) - Math.min(...tops), row.textContent ?? '').toBeLessThanOrEqual(2);
+        expect(row.getBoundingClientRect().right).toBeLessThanOrEqual(card.right);
+      }
+    } finally {
+      await page.viewport(before.width, before.height);
+    }
   });
 
   it('화면 가운데에 뜬다', () => {

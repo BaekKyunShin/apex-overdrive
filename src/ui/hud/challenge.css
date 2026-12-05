@@ -178,7 +178,7 @@
   white-space: nowrap;
 }
 
-/* 아래 두 줄(초록 차이 · 다시 시작 키): 헤어라인 아래 같은 왼쪽 단에, 보기(딱지·키캡)가 먼저 오게 */
+/* 아래 두 줄(숫자 예시 · 다시 시작 키): 헤어라인 아래 같은 왼쪽 단에, 보기(딱지·키캡)가 먼저 오게 */
 .hud-ci__row {
   display: flex;
   align-items: center;
@@ -199,7 +199,7 @@
   margin-top: var(--s-12);
 }
 
-/* 예시 차이: 타워의 앞섬 딱지와 같은 모양(떠 있지 않고 글 줄 안에) */
+/* 예시 차이: 타워의 차이 딱지와 같은 모양(떠 있지 않고 글 줄 안에) */
 .hud-ci .hud-delta {
   position: static;
   min-width: 0;
@@ -208,6 +208,16 @@
 
 .hud-ci__label {
   margin-left: var(--s-4);
+}
+
+/* 「왼쪽 위 숫자」는 보조 글자, 두 예시(딱지 + 뜻) 사이는 넓게 */
+.hud-ci__where {
+  margin-right: var(--s-8);
+  color: var(--mute);
+}
+
+.hud-ci__samples .hud-ci__label + .hud-delta {
+  margin-left: var(--s-16);
 }
 
 /* 「Enter 시작」: 카드 아래 오른쪽, 헤어라인으로 나눈다 */
