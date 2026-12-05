@@ -72,6 +72,16 @@ describe('GhostStore', () => {
     expect(new GhostStore(mem).dropped).toBe(false);
   });
 
+  it('takeDropped: 비운 일이 있었는지 한 번만 알려 주고 내린다(읽기와 내리기를 한 번에 — 화면이 그리며 값을 바꾸지 않게)', () => {
+    const mem = new MemStorage();
+    mem.setItem(GHOST_KEY, '{not json');
+    const store = new GhostStore(mem);
+    expect(store.takeDropped()).toBe(true);
+    expect(store.dropped).toBe(false);
+    expect(store.takeDropped()).toBe(false);
+    expect(new GhostStore(new MemStorage()).takeDropped()).toBe(false);
+  });
+
   it('칸 하나가 깨지면 그 칸만 버린다', () => {
     const mem = new MemStorage();
     mem.setItem(GHOST_KEY, JSON.stringify({ version: 1, slots: { 'coast:dry': { best: entry(90000), carBest: { 'mazda-rx7': 90000 } }, 'city:wet': { best: { lapMs: 'x' }, carBest: {} } } }));

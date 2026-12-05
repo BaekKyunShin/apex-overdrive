@@ -89,7 +89,7 @@ function readSlot(v: unknown, key: string): ChallengeSlot | undefined {
  */
 export class GhostStore {
   persistent: boolean;
-  /** 읽다가 깨진 기록을 버렸는지(설정 화면이 한 번 알린다). */
+  /** 읽다가 깨진 기록을 버렸는지. 화면은 takeDropped()로 읽고 내린다(한 번만 알린다). */
   dropped = false;
   private readonly storage: StorageLike | null;
   private readonly key: string;
@@ -100,6 +100,13 @@ export class GhostStore {
     this.key = key;
     this.persistent = storage !== null;
     this.load();
+  }
+
+  /** 깨진 기록을 버린 일이 있었는지 한 번만 알려 주고 내린다(설정 화면이 한 번 알린다). */
+  takeDropped(): boolean {
+    const was = this.dropped;
+    this.dropped = false;
+    return was;
   }
 
   slot(trackId: string, surface: Surface): ChallengeSlot | undefined {

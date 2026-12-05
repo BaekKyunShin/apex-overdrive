@@ -62,10 +62,7 @@ function storageWarnings(ctx: MenuContext): string[] {
   if (!ghosts) return [];
   const out: string[] = [];
   if (!ghosts.persistent) out.push(CHALLENGE_TEXT.volatile);
-  if (ghosts.dropped) {
-    out.push(CHALLENGE_TEXT.dropped);
-    ghosts.dropped = false;
-  }
+  if (ghosts.takeDropped()) out.push(CHALLENGE_TEXT.dropped);
   return out;
 }
 
