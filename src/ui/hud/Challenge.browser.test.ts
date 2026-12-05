@@ -165,6 +165,59 @@ describe('기록 도전 타워(setSolo)', () => {
   });
 });
 
+describe('기록 도전 타워: 차이는 랩 시간 오른쪽에 크게(시안 B)', () => {
+  const initialViewport = { width: window.innerWidth, height: window.innerHeight };
+  afterAll(() => page.viewport(initialViewport.width, initialViewport.height));
+  const box = (sel: string): DOMRect => q(sel).getBoundingClientRect();
+
+  for (const [w, h] of [
+    [1280, 720],
+    [1280, 650],
+    [1366, 657],
+  ] as const) {
+    it(`${w}×${h}: 딱지가 랩 시간과 같은 줄 오른쪽(겹치지 않고 타워 안), 글자 약 24px, 나타나고 사라져도 타워 폭이 그대로`, async () => {
+      await page.viewport(w, h);
+      host.style.cssText = 'position:fixed;inset:0';
+      hud.setSolo(true);
+      hud.update(state({ lapTimeMs: 92410, bestLapMs: 92410, lastLapMs: 93105 }), [], DT);
+      await document.fonts.ready;
+      const before = box('.hud-tower').width;
+      hud.update(state({ lapTimeMs: 92410, bestLapMs: 92410, lastLapMs: 93105, deltaMs: -420 }), [], DT);
+      const delta = box('.hud-delta');
+      const time = box('.hud-lap__time');
+      const tower = box('.hud-tower');
+      expect(q('.hud-delta').parentElement).toBe(q('.hud-lap__main'));
+      expect(delta.left).toBeGreaterThan(time.right);
+      // 같은 줄: 딱지 가운데가 랩 시간 높이 안
+      expect((delta.top + delta.bottom) / 2).toBeGreaterThan(time.top);
+      expect((delta.top + delta.bottom) / 2).toBeLessThan(time.bottom);
+      expect(delta.right).toBeLessThanOrEqual(tower.right - 8);
+      expect(parseFloat(getComputedStyle(q('.hud-delta')).fontSize)).toBeCloseTo(24, 0);
+      expect(tower.width).toBeCloseTo(before, 0);
+      // 뒤질 때(+, 노랑)도 같은 자리
+      hud.update(state({ lapTimeMs: 92410, bestLapMs: 92410, lastLapMs: 93105, deltaMs: 310 }), [], DT);
+      expect(box('.hud-delta').left).toBeCloseTo(delta.left, 0);
+      expect(box('.hud-tower').width).toBeCloseTo(before, 0);
+    });
+  }
+
+  it('레이스 타워는 그대로: 딱지는 머리 줄(랩 1/3) 오른쪽 끝에 작게 떠 있다', async () => {
+    await page.viewport(1280, 720);
+    host.style.cssText = 'position:fixed;inset:0';
+    hud.update(state({ lap: 2, totalLaps: 3, lapTimeMs: 62410, deltaMs: -420 }), [], DT);
+    await document.fonts.ready;
+    const delta = box('.hud-delta');
+    const time = box('.hud-lap__time');
+    const tower = box('.hud-tower');
+    expect(getComputedStyle(q('.hud-delta')).position).toBe('absolute');
+    expect(delta.top).toBeLessThan(time.top);
+    // 위 13u · 오른쪽 20u(1280에서 u = 0.75px)
+    expect(delta.top - tower.top).toBeCloseTo(9.75, 0);
+    expect(tower.right - delta.right).toBeCloseTo(15, 0);
+    expect(parseFloat(getComputedStyle(q('.hud-delta')).fontSize)).toBe(15);
+  });
+});
+
 describe('반투명한 차 이름표(setGhostTag)', () => {
   it('「최고 기록」을 준 화면 좌표 위에 띄우고, null이면 숨긴다', () => {
     hud.setGhostTag({ x: 640, y: 300, scale: 1 });

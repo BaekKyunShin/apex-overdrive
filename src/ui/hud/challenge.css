@@ -13,10 +13,36 @@
   padding-bottom: calc(16 * var(--u));
 }
 
-/* 머리 줄: 랩 수(24u 숫자)가 빠져도 줄 높이를 지켜 차이 딱지가 랩 시간 쪽으로 내려앉지 않는다. */
+/* 머리 줄: 랩 수(24u 숫자)가 빠져도 레이스 타워와 같은 줄 높이(랩 시간 자리가 같다). */
 .hud-lap.is-challenge .hud-lap__head {
   align-items: center;
   min-height: max(16px, calc(24 * var(--u)));
+}
+
+/*
+ * 차이(시안 B): 이 모드의 주인공이라 랩 시간 오른쪽에 크게(1280에서 24px). 타워는 딱지 자리만큼 늘 넓어(min-width)
+ * 딱지가 나타나고 사라져도 폭이 그대로다. 목표·직전은 넓어진 폭의 양 끝으로 갈라선다.
+ */
+.hud.is-solo .hud-tower {
+  max-width: none;
+}
+
+.hud-lap.is-challenge {
+  min-width: calc(340 * var(--u));
+}
+
+.hud-lap.is-challenge .hud-lap__main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(16 * var(--u));
+}
+
+.hud-lap.is-challenge .hud-delta {
+  position: static;
+  min-width: calc(96 * var(--u));
+  padding: calc(5 * var(--u)) calc(10 * var(--u));
+  font-size: max(20px, calc(32 * var(--u)));
 }
 
 /* 첫 판 메모: 차이 딱지 자리(머리 줄 오른쪽 끝). 견줄 기록이 없다는 안내라 색 없이 보조 글자로. */

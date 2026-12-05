@@ -10,9 +10,9 @@ const LABELS = {
 
 /**
  * 타이밍 타워 윗부분: 랩 수(오른쪽에 최고 랩 대비 차이), 현재 랩 시간, 최고·직전 랩.
- * 차이 딱지는 머리 줄 오른쪽에 떠 있어 나타나고 사라져도 타워 폭·줄 자리가 바뀌지 않는다.
- * 기록 도전(setChallenge)에서는 머리 줄이 「기록 도전」(랩 수 없음), 「최고」가 「목표」가 되고,
- * 첫 판처럼 견줄 기록이 없으면 차이 딱지 자리에 메모(setNote)를 쓴다.
+ * 레이스에서 차이 딱지는 머리 줄 오른쪽에 떠 있어 나타나고 사라져도 타워 폭·줄 자리가 바뀌지 않는다.
+ * 기록 도전(setChallenge)에서는 머리 줄이 「기록 도전」(랩 수 없음), 「최고」가 「목표」가 되고, 차이가 이 모드의 주인공이라
+ * 랩 시간 오른쪽에 크게 선다(타워가 그 자리만큼 늘 넓다). 첫 판처럼 견줄 기록이 없으면 머리 줄 오른쪽에 메모(setNote)를 쓴다.
  */
 export class LapPanel {
   private readonly count: TextSlot;
@@ -47,8 +47,6 @@ export class LapPanel {
     this.total = new TextSlot(total);
     this.countHidden = new HiddenSlot(count);
     this.totalHidden = new HiddenSlot(total);
-    const delta = h('span', 'hud-delta hud-num', head);
-    delta.hidden = true;
     // 메모는 머리 줄 안에 자리를 차지한다(긴 한글이라 떠 있는 딱지처럼 두면 머리 글자와 겹친다).
     const note = h('span', 'hud-lap__note', head);
     note.hidden = true;
@@ -57,6 +55,9 @@ export class LapPanel {
 
     const main = h('div', 'hud-lap__main', root);
     this.time = new TextSlot(h('span', 'hud-lap__time hud-num', main));
+    // 차이 딱지는 랩 시간 줄에 둔다: 레이스에서는 머리 줄 오른쪽 끝에 떠 있고(hud.css), 기록 도전에서는 랩 시간 오른쪽에 크게(challenge.css).
+    const delta = h('span', 'hud-delta hud-num', main);
+    delta.hidden = true;
     this.delta = new TextSlot(delta);
     this.deltaHidden = new HiddenSlot(delta);
     this.ahead = new ClassSlot(delta, 'is-ahead');
