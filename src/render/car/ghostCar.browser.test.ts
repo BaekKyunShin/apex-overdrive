@@ -1,8 +1,10 @@
-import { Color, LinearSRGBColorSpace, PerspectiveCamera, Scene, Vector3, WebGLRenderer, type Mesh, type Object3D, type ShaderMaterial } from 'three';
+import { BoxGeometry, Color, LinearSRGBColorSpace, Mesh, MeshBasicMaterial, PerspectiveCamera, PlaneGeometry, Scene, Vector3, WebGLRenderer, type Material, type Object3D, type ShaderMaterial } from 'three';
 import { describe, expect, it } from 'vitest';
 import { CARS } from '../../data/cars';
 import { createGhostPose } from '../../sim/race/ghostPlayback';
 import type { CarSpec } from '../../sim/vehicle/types';
+import { buildCar } from './buildCar';
+import { isLampLens, lampLevels } from './carMaterials';
 import { CAR_MODEL_FITS } from './carModels';
 import { GHOST_OPACITY, GhostCar } from './ghostCar';
 import { createAiCar, loadCarTemplate } from './modelCar';
@@ -10,8 +12,16 @@ import { createAiCar, loadCarTemplate } from './modelCar';
 const specOf = (id: string): CarSpec => CARS.find((c) => c.id === id)!;
 const MAZDA = specOf('mazda-rx7');
 
-function renderer(w = 320, h = 160): { r: WebGLRenderer; errors: string[] } {
-  const r = new WebGLRenderer({ canvas: document.createElement('canvas'), antialias: false });
+/** 깊이 버퍼 방식: 게임은 표준. 로그·뒤집힌 깊이에서도 색 패스의 깊이 당김이 맞는 쪽으로 가는지 본다. */
+type DepthMode = 'standard' | 'log' | 'reversed';
+
+function renderer(w = 320, h = 160, depth: DepthMode = 'standard'): { r: WebGLRenderer; errors: string[] } {
+  const r = new WebGLRenderer({
+    canvas: document.createElement('canvas'),
+    antialias: false,
+    logarithmicDepthBuffer: depth === 'log',
+    reversedDepthBuffer: depth === 'reversed',
+  });
   r.setSize(w, h, false);
   const errors: string[] = [];
   r.debug.onShaderError = (gl, program, vs, fs) => {
@@ -124,17 +134,39 @@ describe('GhostCar(반투명한 차)', () => {
     r.dispose();
   }, 60_000);
 
-  // 겹친 면이 많은 차(맥라렌·AMG)와 정점 색이 RGBA인 유리(BMW)까지.
-  it.each(['mazda-rx7', 'mclaren-720s', 'mercedes-amg-gt-black-series', 'bmw-m4-csl'])(
-    '%s: 앞면만 보인다 — 반투명한 면 한 겹보다 밝은 픽셀이 거의 없다(깊이 짝을 빼면 겹친 면이 비쳐 많아진다)',
-    async (id) => {
+  // 겹친 면이 많은 차(맥라렌·AMG)와 정점 색이 RGBA인 유리(BMW)까지. 깊이 버퍼 방식(로그·뒤집힌 깊이)은 마쓰다로.
+  it.each([
+    ['mazda-rx7', 'standard'],
+    ['mclaren-720s', 'standard'],
+    ['mercedes-amg-gt-black-series', 'standard'],
+    ['bmw-m4-csl', 'standard'],
+    ['mazda-rx7', 'log'],
+    ['mazda-rx7', 'reversed'],
+  ] as const)(
+    '%s(%s 깊이): 앞면만 보인다 — 반투명한 면 한 겹보다 밝은 픽셀이 거의 없다(깊이 짝을 빼면 겹친 면이 비쳐 많아진다)',
+    async (id, mode) => {
       const W = 320;
       const H = 160;
-      const { r, errors } = renderer(W, H);
+      const { r, errors } = renderer(W, H, mode);
+      // 뒤집힌 깊이는 EXT_clip_control이 있어야 켜진다(없으면 three가 표준으로 돌린다 — 그때는 건너뛴다).
+      if (mode === 'reversed' && !r.capabilities.reversedDepthBuffer) {
+        r.dispose();
+        return;
+      }
       r.outputColorSpace = LinearSRGBColorSpace;
       const cam = sideCamera();
       const scene = new Scene();
       scene.background = new Color(0);
+      // 검은 불투명 벽(차 뒤)과 상자(차 앞 절반 가림): 반투명한 차 깊이가 다른 물체의 깊이와 같은 눈금인지 본다
+      // (눈금이 다르면 벽 뒤로 숨거나 앞 상자 위에 칠해진다).
+      const black = new MeshBasicMaterial({ color: 0 });
+      const wall = new Mesh(new PlaneGeometry(40, 20), black);
+      wall.position.set(-6, 0, -4);
+      wall.lookAt(cam.position);
+      const blocker = new Mesh(new BoxGeometry(0.1, 1.6, 2), black);
+      blocker.position.set(1.3, 0.8, 1.5);
+      blocker.visible = false;
+      scene.add(wall, blocker);
       const ghost = new GhostCar(scene);
       await ghost.show(specOf(id), false);
       ghost.update(createGhostPose(), cam.position, 1 / 60);
@@ -159,7 +191,12 @@ describe('GhostCar(반투명한 차)', () => {
         return { over, covered };
       };
       const front = measure();
-      expect(front.covered, '차가 화면에 그려진다').toBeGreaterThan(W * H * 0.04);
+      expect(front.covered, '차가 화면에 그려진다(벽 뒤로 숨지 않는다)').toBeGreaterThan(W * H * 0.04);
+      blocker.visible = true;
+      const blocked = measure().covered;
+      blocker.visible = false;
+      expect(blocked, `앞 상자에 가린다 ${blocked}/${front.covered}`).toBeLessThan(front.covered * 0.85);
+      expect(blocked).toBeGreaterThan(front.covered * 0.2);
       // 남는 것은 서로 꿰뚫는 부품의 교차선 몇 픽셀뿐(깊이 당김 0.15mm 안쪽).
       expect(front.over / front.covered, `한 겹보다 밝은 픽셀 ${front.over}/${front.covered}`).toBeLessThan(0.004);
       // 시험이 의미가 있는지: 깊이 짝을 빼면 겹친 면(안쪽·뒤쪽)이 비쳐 한 겹보다 밝은 픽셀이 많아진다.
@@ -172,6 +209,102 @@ describe('GhostCar(반투명한 차)', () => {
     },
     60_000,
   );
+
+  it('접지 그림자 판과 램프 렌즈는 재질만 바꾸지 않고 떼어 낸다(렌즈 뒤 램프 속이 맨 앞 면이 된다)', async () => {
+    const fit = CAR_MODEL_FITS[MAZDA.id]!;
+    const ref = createAiCar(await loadCarTemplate(MAZDA, fit), MAZDA, 0xffffff);
+    const refDrawn: Mesh[] = [];
+    ref.root.traverseVisible((o) => {
+      if ((o as Mesh).isMesh) refDrawn.push(o as Mesh);
+    });
+    const lenses = refDrawn.filter((m) => isLampLens(m.material as Material));
+    const plane = (m: Mesh) => m.geometry.type === 'PlaneGeometry';
+    expect(lenses.length, '마쓰다 렌즈(미등·전조등)').toBeGreaterThanOrEqual(2);
+    expect(refDrawn.filter(plane), '원래 차의 접지 그림자').toHaveLength(1);
+
+    const ghost = new GhostCar(new Scene());
+    await ghost.show(MAZDA, false);
+    const all = meshesOf(ghost.root!);
+    const geos = new Set(all.map((m) => m.geometry));
+    for (const l of lenses) expect(geos.has(l.geometry), '렌즈 지오메트리').toBe(false);
+    expect(all.filter(plane), '접지 그림자 판').toHaveLength(0);
+    // 남은 색 메시 = 그리던 메시 − 접지 그림자 − 렌즈
+    expect(colorMeshes(ghost.root!)).toHaveLength(refDrawn.length - 1 - lenses.length);
+    ghost.dispose();
+    ref.dispose();
+  }, 60_000);
+
+  it('램프: 브레이크를 밟으면 미등이 브레이크등 밝기로, 전조등을 켜면 앞 램프가 밝아진다', async () => {
+    const ghost = new GhostCar(new Scene());
+    await ghost.show(MAZDA, false);
+    const u = (colorMeshes(ghost.root!)[0]!.material as ShaderMaterial).uniforms;
+    const pose = createGhostPose();
+    const cam = new Vector3(0, 2, -9);
+    ghost.update(pose, cam, 1 / 60);
+    const day = lampLevels({ headlights: 0, brake: 0, drl: 1 });
+    expect(u['uLampTail']!.value).toBeCloseTo(day.tail, 6);
+    expect(u['uLampHead']!.value).toBeCloseTo(day.head, 6);
+    pose.brake = true;
+    ghost.update(pose, cam, 1 / 60);
+    expect(u['uLampTail']!.value).toBeCloseTo(lampLevels({ headlights: 0, brake: 1, drl: 1 }).tail, 6);
+    expect(u['uLampTail']!.value).toBeGreaterThan(8);
+    pose.brake = false;
+    ghost.headlights = 1;
+    ghost.update(pose, cam, 1 / 60);
+    const night = lampLevels({ headlights: 1, brake: 0, drl: 1 });
+    expect(u['uLampHead']!.value).toBeCloseTo(night.head, 6);
+    expect(u['uLampHead']!.value).toBeGreaterThan(day.head * 5);
+    expect(u['uLampTail']!.value).toBeCloseTo(night.tail, 6);
+    ghost.dispose();
+  }, 60_000);
+
+  it('모델 받기가 실패하면 show가 거부하고, 같은 차를 다시 보이면 다시 받는다', async () => {
+    const scene = new Scene();
+    let calls = 0;
+    const ghost = new GhostCar(scene, {
+      load: async (spec) => {
+        calls++;
+        if (calls === 1) throw new Error('받기 실패');
+        return buildCar(spec);
+      },
+    });
+    await expect(ghost.show(MAZDA, false)).rejects.toThrow('받기 실패');
+    expect(ghost.root).toBeUndefined();
+    await ghost.show(MAZDA, false);
+    expect(calls).toBe(2);
+    expect(ghost.root!.parent).toBe(scene);
+    ghost.dispose();
+  }, 60_000);
+
+  it('모습 바꾸기가 실패해도 받은 모델을 버리고, 같은 차를 다시 보이면 다시 받는다', async () => {
+    const scene = new Scene();
+    let calls = 0;
+    let disposed = 0;
+    const ghost = new GhostCar(scene, {
+      load: async (spec) => {
+        calls++;
+        const model = buildCar(spec);
+        if (calls === 1) {
+          // 재질이 없는 메시: 모습을 바꾸다 예외가 난다.
+          model.root.add(new Mesh(new BoxGeometry(), null as unknown as Material));
+          const dispose = model.dispose.bind(model);
+          model.dispose = () => {
+            disposed++;
+            dispose();
+          };
+        }
+        return model;
+      },
+    });
+    await expect(ghost.show(MAZDA, false)).rejects.toThrow();
+    expect(disposed, '실패한 모델을 버린다').toBe(1);
+    expect(ghost.root).toBeUndefined();
+    expect(scene.children.filter((o) => o.name.startsWith('car:'))).toHaveLength(0);
+    await ghost.show(MAZDA, false);
+    expect(calls).toBe(2);
+    expect(ghost.root!.parent).toBe(scene);
+    ghost.dispose();
+  }, 60_000);
 
   it('불투명도: 6m 밖 0.32, 카메라 2m 안이거나 기록이 끝나(fade 0) 사라지면 숨는다', async () => {
     const ghost = new GhostCar(new Scene());

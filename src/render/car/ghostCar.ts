@@ -27,7 +27,12 @@ export const GHOST_OPACITY = 0.32;
 /** 카메라 거리(m): 이 안에서는 사라지고, FAR 밖에서는 다 보인다. */
 const FADE_NEAR = 2;
 const FADE_FAR = 6;
-/** 깊이만 먼저 쓰고(20) 그 깊이와 같은 면만 색을 칠한다(21). 투명 물체 목록 안에서의 순서. */
+/**
+ * 깊이만 먼저 쓰고(20) 그 깊이와 같은 면만 색을 칠한다(21). 투명 물체 목록 안에서의 순서로,
+ * 깊이를 쓰지 않는 비·연기·공기 줄무늬·슬립스트림(9~12)보다 뒤에 그린다:
+ * 반투명한 차 뒤의 비·연기는 차 너머로 비쳐 보이고(먼저 그리면 차 깊이에 가려 사라진다),
+ * 대신 차 앞의 연기·빗줄기 위로는 반투명한 차가 한 겹(불투명도 0.32 이하) 덧칠된다 — 덜 거슬리는 쪽을 골랐다.
+ */
 const DEPTH_ORDER = 20;
 const COLOR_ORDER = 21;
 const TAU = Math.PI * 2;
@@ -53,6 +58,7 @@ varying vec3 vGhostColor;
 varying vec4 vGhostPbr;
 #include <common>
 #include <fog_pars_vertex>
+#include <logdepthbuf_pars_vertex>
 void main() {
   vec4 mvPosition = vec4(position, 1.0);
   vec3 objectNormal = normal;
@@ -70,6 +76,7 @@ void main() {
   #endif
   vGhostPbr = aPbr;
   gl_Position = projectionMatrix * mvPosition;
+  #include <logdepthbuf_vertex>
   #include <fog_vertex>
 }
 `;
@@ -77,6 +84,11 @@ void main() {
 /**
  * 조명을 받지 않는 차가운 흰빛(× 시간대 세기) + 면이 비스듬할수록 밝고 짙은 테두리(프레넬) — 밤·안개에서도 보인다.
  * 램프 속(가벼운 버전 정점 무늬 7, 렌즈는 뺐다)은 AI 차와 같은 규칙으로 빛나고, 그 빛은 불투명도와 상관없이 더한다.
+ * 직접 만든 차(실사 모델을 못 받았을 때)는 차체에 정점 무늬(aPbr)가 없어 램프가 빛나지 않는다.
+ *
+ * 깊이(gl_FragDepth): 표준 깊이(가까울수록 작다)면 uDepthBias만큼 빼고, 뒤집힌 깊이(가까울수록 크다 — three가 Less를
+ * Greater로 바꾼다)면 더한다. 로그 깊이는 three와 같은 식으로 쓴 뒤 뺀다. 게임은 표준 깊이(시험은 세 방식 모두).
+ * 로그 깊이와 뒤집힌 깊이를 함께 쓰는 경우는 따지지 않았다.
  */
 const FRAGMENT = /* glsl */ `
 uniform vec3 uColor;
@@ -92,6 +104,7 @@ varying vec3 vGhostColor;
 varying vec4 vGhostPbr;
 #include <common>
 #include <fog_pars_fragment>
+#include <logdepthbuf_pars_fragment>
 void main() {
   float nLen = length(vGhostNormal);
   float facing = nLen > 1e-5 ? abs(dot(vGhostNormal / nLen, normalize(vGhostView))) : 1.0;
@@ -109,7 +122,14 @@ void main() {
   #include <colorspace_fragment>
   #include <fog_fragment>
   // 색 칠은 맨 앞 깊이보다 조금 앞을 써(깊이 시험 Less) 같은 깊이의 겹친 면(모델의 뒤집힌 복제 면·붙인 장식)이 두 번 칠해지지 않는다.
-  gl_FragDepth = gl_FragCoord.z - uDepthBias;
+  #if defined( USE_LOGARITHMIC_DEPTH_BUFFER )
+    #include <logdepthbuf_fragment>
+    gl_FragDepth -= uDepthBias;
+  #elif defined( USE_REVERSED_DEPTH_BUFFER )
+    gl_FragDepth = gl_FragCoord.z + uDepthBias;
+  #else
+    gl_FragDepth = gl_FragCoord.z - uDepthBias;
+  #endif
 }
 `;
 
@@ -219,10 +239,16 @@ const ZERO = [0, 0, 0, 0] as const;
  * 기록의 반투명한 차: 기록을 낸 차의 가벼운 모델을 한 가지 차가운 흰빛으로, 앞면만 보이게 그린다.
  * 그림자·충돌 없음, 카메라가 가까이 오면 흐려지고, 기록이 끝나면(fade) 사라진다.
  */
+export interface GhostCarOptions {
+  /** 모델 받기. 기본은 AI 차와 같은 가벼운 실사 모델, 없거나 못 받으면 직접 만든 차(시험은 실패하는 받기를 넣는다). */
+  load?: (spec: CarSpec, devModel: boolean) => Promise<CarModel>;
+}
+
 export class GhostCar {
   /** 0~1: 전조등(밤·악천후). 미등도 같이 밝아진다. */
   headlights = 0;
   private readonly scene: Scene;
+  private readonly load: (spec: CarSpec, devModel: boolean) => Promise<CarModel>;
   private readonly color: ShaderMaterial;
   private readonly depth: ShaderMaterial;
   private model: CarModel | undefined;
@@ -236,8 +262,9 @@ export class GhostCar {
   private readonly spin = [0, 0, 0, 0];
   private readonly steer = [0, 0, 0, 0];
 
-  constructor(scene: Scene) {
+  constructor(scene: Scene, opts: GhostCarOptions = {}) {
     this.scene = scene;
+    this.load = opts.load ?? loadModel;
     const m = createGhostMaterials();
     this.color = m.color;
     this.depth = m.depth;
@@ -251,6 +278,7 @@ export class GhostCar {
   /**
    * 그 차로 보인다. 같은 차면 모델을 그대로 쓰고, 다른 차면 새로 받는다(가벼운 실사 모델, 못 받으면 직접 만든 차).
    * 받는 순서(플레이어 차 먼저)는 부르는 쪽이 정한다. 다음 update까지는 숨어 있다.
+   * 받기나 모습 바꾸기가 실패하면 거부하고(받은 모델은 버린다), 같은 차를 다시 보이면 처음부터 다시 받는다.
    */
   show(spec: CarSpec, devModel: boolean): Promise<void> {
     if (this.disposed) return Promise.resolve();
@@ -260,18 +288,30 @@ export class GhostCar {
     this.key = key;
     this.drop();
     const token = ++this.token;
-    this.loading = loadModel(spec, devModel).then((model) => {
+    const loading = this.load(spec, devModel).then((model) => {
       if (token !== this.token || this.disposed) {
         model.dispose();
         return;
       }
-      applyGhostLook(model, this.color, this.depth);
+      try {
+        applyGhostLook(model, this.color, this.depth);
+      } catch (e) {
+        model.dispose();
+        throw e;
+      }
       model.root.visible = false;
       this.model = model;
       this.spin.fill(0);
       this.scene.add(model.root);
     });
-    return this.loading;
+    this.loading = loading;
+    // 실패를 기억해 두지 않는다: 그사이 다른 show가 없었으면 같은 차도 다시 받게 비운다(거부는 부른 쪽이 받는다).
+    loading.catch(() => {
+      if (token !== this.token) return;
+      this.key = undefined;
+      this.loading = undefined;
+    });
+    return loading;
   }
 
   /** 시간대·날씨: 흰빛 세기와 전조등(셰이더는 그대로, 유니폼만). */
