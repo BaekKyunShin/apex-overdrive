@@ -44,6 +44,8 @@ describe('기록 — 빈 상태', () => {
     expect(time.textContent).toBe('--:--.---');
     expect(time.classList.contains('is-empty')).toBe(true);
     expect(m.$('.mn-record__invite')!.textContent).toContain('완주하면');
+    // 아래 기록 도전 줄에 기록이 있을 수 있어 「레이스」 기록이 없다고 범위를 밝힌다.
+    expect(m.$('.mn-record__lead')!.textContent).toBe('아직 레이스 기록이 없습니다');
     expect(m.$('.mn-record__thumb')).toBeNull();
     expect(m.$('.mn-record__cells')).toBeNull();
   });

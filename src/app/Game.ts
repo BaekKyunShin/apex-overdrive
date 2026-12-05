@@ -79,7 +79,7 @@ import { FixedStepper } from './fixedStep';
 import { PeriodSampler } from './framePeriod';
 import type { LaunchParams } from './launchParams';
 import { rivalLineup, type RivalEntry } from './lineup';
-import { MenuStage, STAGE, Settled, inCameraZone, openSide, stageCar, stageFocus, stageFor, stageToWorld, type StageFocus, type StageRoom } from './menuStage';
+import { MenuStage, STAGE, Settled, inCameraZone, openSide, stageCar, stageFocus, stageFor, stageShowsRivals, stageToWorld, type StageFocus, type StageRoom } from './menuStage';
 import { PerfProbe, type PerfReading } from './perfProbe';
 import { raceInfo } from './raceInfo';
 import { Rivals } from './Rivals';
@@ -1685,6 +1685,7 @@ export class Game {
 
   /**
    * 메뉴 배경: 카메라가 다니는 자리(열린 쪽 옆줄의 바로 앞뒤 칸)와 구도 가장자리에 걸리는 자리(같은 줄 바로 뒤)에 선 AI 차를 숨긴다.
+   * 상대 차를 세우지 않는 화면(기록 도전 설정 — stageShowsRivals)이면 모두 숨긴다.
    * 앞쪽 그리드는 남아 뒤에서 보는 숏의 배경이 된다(규칙은 menuStage.ts inCameraZone).
    * 실사 모델이 도착하면 차 뿌리가 바뀌므로 매 프레임 맞춘다. 레이스를 시작하면 AI 차를 새로 세우므로 되돌릴 것은 없다.
    */
@@ -1694,12 +1695,13 @@ export class Game {
     const shown = this.stageProbeCars;
     shown.length = 0;
     const list = this.rivals.list;
+    const rivals = stageShowsRivals(this.menuStage);
     for (let i = 0; i < list.length; i++) {
       const at = list[i]!.view.model.root;
       const dx = at.position.x - car.x;
       const dz = at.position.z - car.z;
       // 왼쪽 = (fz, −fx)
-      at.visible = !inCameraZone(this.stageRoom, dx * fx + dz * fz, dx * fz - dz * fx);
+      at.visible = rivals && !inCameraZone(this.stageRoom, dx * fx + dz * fz, dx * fz - dz * fx);
       if (at.visible) shown.push(this.probeCars[i]!);
     }
   }

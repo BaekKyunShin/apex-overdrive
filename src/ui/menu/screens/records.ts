@@ -76,7 +76,8 @@ function recordSection(parent: Element, e: RecordEntry, race: () => void, challe
   if (!e.car) {
     const invite = h('div', 'mn-record__invite', sec);
     const copy = h('p', 'mn-record__copy', invite);
-    h('strong', 'mn-record__lead', copy, '아직 기록이 없습니다');
+    // 아래 기록 도전 줄에는 기록이 있을 수 있다: 비어 있는 것은 레이스 기록이라고 밝힌다.
+    h('strong', 'mn-record__lead', copy, '아직 레이스 기록이 없습니다');
     h('span', '', copy, '레이스를 완주하면 가장 빠른 랩이 그때의 차·날씨와 함께 남습니다.');
     button(invite, '레이스 설정으로', race);
     challenge(sec);

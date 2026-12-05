@@ -616,6 +616,16 @@ describe('기록 도전 설정 — 목표 줄', () => {
     expect(goal()).toBe('1:32.410');
     expect(getComputedStyle(q('.mn-setup__goal-v')).fontFamily).toContain('Barlow Semi Condensed');
     expect(notes()).toEqual(['Porsche 911 GT3 RS로 세운 기록']);
+    // 맥락이 한 줄이면 목표 시각과 같은 기준선(글자 밑선이 1px 안).
+    const base = (el: HTMLElement): number => {
+      const probe = document.createElement('span');
+      probe.style.cssText = 'display:inline-block;width:0;height:0;vertical-align:baseline';
+      el.append(probe);
+      const y = probe.getBoundingClientRect().top;
+      probe.remove();
+      return y;
+    };
+    expect(Math.abs(base(q('.mn-setup__goal-v')) - base(q('.mn-setup__goal-note .mn-setup__goal-rest')))).toBeLessThan(1.5);
   });
 
   it('같은 차·같은 보조면 맥락 없음, 보조가 다르면 그 단계 이름, 물리 버전이 다르면 「업데이트 전 기록」', () => {

@@ -27,6 +27,14 @@ export function stageFor(screen: string): StageScreen | null {
   return BORROWED[screen] ?? null;
 }
 
+/**
+ * 그 메뉴 화면의 배경에 상대 차(출발 그리드)를 세우는가. 기록 도전 설정은 레이스 설정 구도를 빌리지만 혼자 달리는 모드라
+ * 그리드의 상대 차를 숨긴다(상대와 겨루는 줄로 읽히지 않게).
+ */
+export function stageShowsRivals(screen: string): boolean {
+  return screen !== 'challenge';
+}
+
 export const STAGE = {
   /** 화면 전환 시간(초). */
   move: 0.9,

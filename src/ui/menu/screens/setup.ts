@@ -274,6 +274,7 @@ export function createSetup(tracks: readonly TrackDef[], kind: RaceKind = 'race'
         goalValue.textContent = t.time ?? t.goal;
         goalValue.className = t.time ? 'mn-setup__goal-v k-num' : 'mn-setup__goal-v is-empty';
         goalNotes.replaceChildren(...t.notes.map((n) => goalNote(n, t.recordCar)));
+        goalBody.classList.toggle('is-single', t.notes.length === 1);
       }
       redraw.push(drawSurface, drawGoal);
       drawSurface();

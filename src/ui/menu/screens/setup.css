@@ -370,6 +370,10 @@
   white-space: nowrap;
   color: var(--best);
 }
+/* 맥락이 한 줄이면 목표 시각과 같은 기준선에 선다(여러 줄은 가운데 — 줄이 늘어도 높이가 덜 자란다). */
+.mn-setup__goal-body.is-single {
+  align-items: baseline;
+}
 /* 기록이 없을 때: 숫자 대신 한 줄(본문 글꼴), 맥락 칸 없이 줄 폭 전부. */
 .mn-setup__goal-v.is-empty {
   grid-column: 1 / -1;

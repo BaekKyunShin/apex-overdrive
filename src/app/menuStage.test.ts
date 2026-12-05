@@ -13,6 +13,7 @@ import {
   isStageScreen,
   newStagePose,
   stageFor,
+  stageShowsRivals,
   openSide,
   screenBox,
   skyline,
@@ -820,6 +821,11 @@ describe('메뉴 배경 좌표·보조', () => {
     expect(stageFor('pause')).toBeNull();
     expect(stageFor('results')).toBeNull();
     expect(stageFor('quality')).toBeNull();
+  });
+
+  it('기록 도전 설정 배경에는 상대 차를 세우지 않는다(혼자 달리는 모드 — 상대와 겨루는 줄로 읽히지 않게)', () => {
+    expect(stageShowsRivals('challenge')).toBe(false);
+    for (const s of STAGE_SCREENS) expect(stageShowsRivals(s), s).toBe(true);
   });
 
   it('열린 쪽: 벽까지 더 먼 쪽을 고르고, 벽 앞 여유를 뺀 거리까지만 나간다', () => {
