@@ -3,7 +3,7 @@ import { userEvent } from 'vitest/browser';
 import type { TimeOfDay, Weather } from '../../data/conditions';
 import { SaveStore } from '../../save/store';
 import '../hud/hud.css';
-import { Menu, PAINTS, type MenuHandlers, type MenuScreen } from './Menu';
+import { Menu, PAINTS, type MenuHandlers, type MenuScreen, type RaceKind } from './Menu';
 
 interface Calls {
   stage: MenuScreen[];
@@ -33,7 +33,7 @@ afterEach(() => {
   host.remove();
 });
 
-function make(opts: { canPause?: () => boolean } = {}): { menu: Menu; save: SaveStore; calls: Calls } {
+function make(opts: { canPause?: () => boolean; kind?: () => RaceKind } = {}): { menu: Menu; save: SaveStore; calls: Calls } {
   const calls: Calls = { stage: [], conditions: [], preview: [], start: 0, startChallenge: 0, restart: 0, backToMenu: 0, resume: 0, pause: 0 };
   const handlers: MenuHandlers = {
     preview: (id, paint) => calls.preview.push([id, paint]),
@@ -44,6 +44,7 @@ function make(opts: { canPause?: () => boolean } = {}): { menu: Menu; save: Save
     resume: () => calls.resume++,
     canPause: opts.canPause ?? (() => false),
     pause: () => calls.pause++,
+    raceKind: opts.kind,
     stage: (s) => calls.stage.push(s),
     previewConditions: (t, w) => calls.conditions.push([t, w]),
     previewTrack: () => {},
@@ -889,6 +890,46 @@ describe('레이스 중(메뉴 숨김) · 일시정지 · 결과', () => {
     expect(screen()).toBe('main');
     menu.show('results');
     await userEvent.click(again[0] && button('다시 시작'));
+    expect(calls.restart).toBe(2);
+  });
+
+  it('결과(레이스)에서 ⌫는 아무 일도 하지 않는다', async () => {
+    const { menu, calls } = make({ kind: () => 'race' });
+    menu.show('results');
+    expect(root().querySelector('.mn-bar')?.textContent).toBe('R다시 시작M메뉴로');
+    await press('{Backspace}');
+    expect(calls.restart).toBe(0);
+    expect(screen()).toBe('results');
+  });
+
+  it('기록 도전 결과: ⌫ 다시 시작 · M 트랙·차 바꾸기(버튼으로도). Enter·Esc·R·Space는 아무 일도 하지 않는다', async () => {
+    const { menu, calls } = make({ kind: () => 'challenge' });
+    menu.show('results');
+    const cap = navigator.platform.startsWith('Mac') ? 'delete' : 'Backspace';
+    expect(root().querySelector('.mn-bar')?.textContent).toBe(`${cap}다시 시작M트랙·차 바꾸기`);
+    for (const key of ['{Enter}', '{Escape}', 'r', ' ']) await press(key);
+    expect(calls.restart).toBe(0);
+    expect(calls.backToMenu).toBe(0);
+    expect(menu.visible).toBe(true);
+    expect(screen()).toBe('results');
+    // 꾹 누른 ⌫(반복 입력)로는 다시 시작하지 않는다.
+    repeat('Backspace');
+    expect(calls.restart).toBe(0);
+    await press('{Backspace}');
+    expect(calls.restart).toBe(1);
+    expect(menu.visible).toBe(false);
+    // M: 게임을 메뉴 배경으로 돌리고 기록 도전 설정으로(Esc는 메인).
+    menu.show('results');
+    await press('m');
+    expect(calls.backToMenu).toBe(1);
+    expect(screen()).toBe('challenge');
+    await press('{Escape}');
+    expect(screen()).toBe('main');
+    menu.show('results');
+    await userEvent.click(button('트랙·차 바꾸기'));
+    expect(screen()).toBe('challenge');
+    menu.show('results');
+    await userEvent.click(button('다시 시작'));
     expect(calls.restart).toBe(2);
   });
 });
