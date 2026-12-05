@@ -91,7 +91,27 @@ export interface MinimapMarker {
   x: number;
   z: number;
   yaw: number;
-  kind: 'player' | 'rival';
+  /** ghost = 기록 도전의 반투명한 차(속 빈 고리, 플레이어 아래 층). */
+  kind: 'player' | 'rival' | 'ghost';
+}
+
+/** 반투명한 차 이름표 자리: HUD 안 화면 좌표(px, 이름표 꼬리 끝)와 크기 배수. */
+export interface GhostTagPlacement {
+  x: number;
+  y: number;
+  scale: number;
+}
+
+/**
+ * 기록 도전 결과 판에 그릴 것(`src/app/challengeOutcome.ts`의 OutcomeView가 그대로 맞는다).
+ * tone: best = 보라(--best), behind = 노랑(--caution) — 숫자에만.
+ */
+export interface ChallengeResultView {
+  /** 결과 종류(first·best·…). best면 차이 숫자가 1.5초 크게 떴다가 돌아온다. */
+  kind?: string;
+  title?: string;
+  rows: readonly { k: string; v: string; tone?: 'best' | 'behind' }[];
+  note?: string;
 }
 
 export type NotifyKind = 'info' | 'record' | 'warning';

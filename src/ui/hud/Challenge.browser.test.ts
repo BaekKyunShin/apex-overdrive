@@ -1,0 +1,318 @@
+import '../styles/fonts';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { page } from 'vitest/browser';
+import { outcomeView } from '../../app/challengeOutcome';
+import type { SubmitResult } from '../../save/ghostStore';
+import { ControlsHint } from './ControlsHint';
+import { Hud } from './Hud';
+import type { HudState, MinimapMarker } from './types';
+
+// 기록 도전 HUD(설계 docs/plans/2026-12-05-time-trial-design.md 2-2·2-3·2-4): 타워·이름표·미니맵 고리·안내 카드·결과 판·다시 시작 키.
+
+const DT = 1 / 60;
+
+function state(over: Partial<HudState> = {}): HudState {
+  return {
+    speedKmh: 0,
+    gear: 1,
+    rpm: 900,
+    idleRpm: 900,
+    redlineRpm: 8000,
+    electric: false,
+    limiter: false,
+    nitro: 1,
+    nitroActive: false,
+    gLong: 0,
+    gLat: 0,
+    drifting: false,
+    driftAngleDeg: 0,
+    lap: 1,
+    totalLaps: 1,
+    lapTimeMs: 0,
+    ...over,
+  };
+}
+
+const submit = (o: Partial<SubmitResult>): SubmitResult => ({ newBest: false, carBest: false, prevBestMs: undefined, prevCarBestMs: undefined, ...o });
+
+let host: HTMLDivElement;
+let hud: Hud;
+const q = <T extends Element = HTMLElement>(sel: string): T => host.querySelector<T>(sel)!;
+const text = (sel: string): string => q(sel).textContent ?? '';
+/** 실제로 화면에 그려지는가(조상까지 display: none이 아니고 크기가 있다). */
+const shown = (sel: string): boolean => {
+  const el = host.querySelector<HTMLElement>(sel);
+  if (!el) return false;
+  const r = el.getBoundingClientRect();
+  return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden';
+};
+
+beforeEach(() => {
+  host = document.createElement('div');
+  host.style.cssText = 'position:relative;width:1280px;height:720px';
+  document.body.appendChild(host);
+  hud = new Hud(host);
+});
+
+afterEach(() => {
+  hud.dispose();
+  host.remove();
+});
+
+describe('기록 도전 타워(setSolo)', () => {
+  it('순위표·순위 배지·스킬 체인·니어미스 번쩍임을 숨기고, 타워 머리를 「기록 도전」으로, 「최고」를 「목표」로', () => {
+    hud.setStandings([{ id: 'p', position: 1, name: '911 GT3 RS', gapMs: 0, isPlayer: true }], [null, null, null]);
+    hud.update(state({ position: 1, totalCars: 8 }), [], DT);
+    expect(shown('.hud-stand')).toBe(true);
+    expect(shown('.hud-pos')).toBe(true);
+    expect(text('.hud-lap__head .hud-k')).toBe('랩');
+
+    hud.setSolo(true);
+    hud.update(state({ position: 1, totalCars: 8 }), [], DT);
+    expect(host.querySelector('.hud')!.classList.contains('is-solo')).toBe(true);
+    expect(shown('.hud-stand')).toBe(false);
+    expect(shown('.hud-pos')).toBe(false);
+    expect(getComputedStyle(q('.hud-sc')).display).toBe('none');
+    expect(getComputedStyle(q('.hud-edge')).display).toBe('none');
+    expect(text('.hud-lap__head .hud-k')).toBe('기록 도전');
+    expect(q('.hud-lap__count').hidden).toBe(true);
+    expect(q('.hud-lap__total').hidden).toBe(true);
+    expect([...host.querySelectorAll('.hud-lap__split .hud-k')].map((e) => e.textContent)).toEqual(['목표', '직전']);
+    // 속도계·부스트는 그대로
+    expect(shown('.hud-cluster')).toBe(true);
+
+    hud.setSolo(false);
+    expect(text('.hud-lap__head .hud-k')).toBe('랩');
+    expect(q('.hud-lap__count').hidden).toBe(false);
+    expect([...host.querySelectorAll('.hud-lap__split .hud-k')].map((e) => e.textContent)).toEqual(['최고', '직전']);
+    expect(shown('.hud-stand')).toBe(true);
+  });
+
+  it('차이 딱지: 앞서면 초록 −0.42, 뒤지면 노랑 +0.31', () => {
+    hud.setSolo(true);
+    hud.update(state({ deltaMs: -420 }), [], DT);
+    expect(q('.hud-delta').hidden).toBe(false);
+    expect(text('.hud-delta')).toBe('−0.42');
+    expect(q('.hud-delta').classList.contains('is-ahead')).toBe(true);
+    hud.update(state({ deltaMs: 310 }), [], DT);
+    expect(text('.hud-delta')).toBe('+0.31');
+    expect(q('.hud-delta').classList.contains('is-behind')).toBe(true);
+  });
+
+  it('첫 판 메모: 차이 딱지 자리에 글자, 차이 숫자는 숨긴다. undefined면 되돌린다', () => {
+    hud.setSolo(true);
+    hud.setLapNote('첫 기록 — 비교할 기록 없음');
+    hud.update(state({ deltaMs: -420 }), [], DT);
+    expect(shown('.hud-lap__note')).toBe(true);
+    expect(text('.hud-lap__note')).toBe('첫 기록 — 비교할 기록 없음');
+    expect(shown('.hud-delta')).toBe(false);
+    hud.setLapNote(undefined);
+    hud.update(state({ deltaMs: -420 }), [], DT);
+    expect(shown('.hud-lap__note')).toBe(false);
+    expect(shown('.hud-delta')).toBe(true);
+  });
+
+  it('메모가 타워 머리 글자·랩 시간과 겹치지 않는다', async () => {
+    await document.fonts.ready;
+    hud.setSolo(true);
+    hud.setLapNote('첫 기록 — 비교할 기록 없음');
+    hud.update(state({ lapTimeMs: 92410 }), [], DT);
+    const note = q('.hud-lap__note').getBoundingClientRect();
+    const label = q('.hud-lap__head .hud-k').getBoundingClientRect();
+    const time = q('.hud-lap__time').getBoundingClientRect();
+    const tower = q('.hud-tower').getBoundingClientRect();
+    expect(note.left).toBeGreaterThan(label.right);
+    expect(note.bottom).toBeLessThanOrEqual(time.top + 1);
+    expect(note.right).toBeLessThanOrEqual(tower.right);
+  });
+});
+
+describe('반투명한 차 이름표(setGhostTag)', () => {
+  it('「최고 기록」을 준 화면 좌표 위에 띄우고, null이면 숨긴다', () => {
+    hud.setGhostTag({ x: 640, y: 300, scale: 1 });
+    expect(shown('.hud-ghost')).toBe(true);
+    expect(text('.hud-ghost')).toBe('최고 기록');
+    const box = host.getBoundingClientRect();
+    const r = q('.hud-ghost').getBoundingClientRect();
+    // 이름표 아래 가운데(가는 꼬리 끝)가 그 좌표에 닿는다.
+    expect(Math.abs((r.left + r.right) / 2 - box.left - 640)).toBeLessThan(1.5);
+    expect(Math.abs(r.bottom - box.top - 300)).toBeLessThan(1.5);
+    hud.setGhostTag({ x: 640, y: 300, scale: 0.6 });
+    const small = q('.hud-ghost').getBoundingClientRect();
+    expect(small.width).toBeCloseTo(r.width * 0.6, 0);
+    expect(Math.abs(small.bottom - box.top - 300)).toBeLessThan(1.5);
+    hud.setGhostTag(null);
+    expect(shown('.hud-ghost')).toBe(false);
+  });
+});
+
+describe('미니맵 반투명한 차 고리', () => {
+  it('kind ghost는 속 빈 고리이고 플레이어 화살 아래 층에 놓인다', () => {
+    const xs: number[] = [];
+    const zs: number[] = [];
+    for (let i = 0; i < 400; i++) {
+      xs.push(Math.cos((i / 400) * Math.PI * 2) * 100);
+      zs.push(Math.sin((i / 400) * Math.PI * 2) * 100);
+    }
+    hud.setTrack({ xs, zs }, 0);
+    const markers: MinimapMarker[] = [
+      { x: 100, z: 0, yaw: 0, kind: 'player' },
+      { x: 99, z: 8, yaw: 0, kind: 'ghost' },
+    ];
+    hud.update(state(), markers, DT);
+    const ghost = q<SVGGElement>('.hud-map__marker.is-ghost');
+    expect(ghost.hasAttribute('hidden')).toBe(false);
+    const ring = ghost.querySelector('circle:last-child')!;
+    expect(getComputedStyle(ring).fill).toBe('none');
+    expect(getComputedStyle(ring).stroke).not.toBe('none');
+    const player = q('.hud-map__marker.is-player');
+    expect(ghost.compareDocumentPosition(player) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    hud.update(state(), [markers[0]!], DT);
+    expect(ghost.hasAttribute('hidden')).toBe(true);
+  });
+});
+
+describe('처음 안내 카드(showChallengeIntro)', () => {
+  it('설계 2-2의 네 줄 + 다시 시작 키캡(받은 글자) + 아래 「Enter 시작」', () => {
+    hud.showChallengeIntro('delete', () => {});
+    expect(shown('.hud-ci')).toBe(true);
+    const lines = [...host.querySelectorAll('.hud-ci__line')].map((e) => e.textContent);
+    expect(lines).toEqual([
+      '반투명한 차 = 내 최고 기록의 주행',
+      '더 빨리 들어오면 이번 주행이 새 기록이 되어 다음부터 반투명한 차로 달립니다',
+      '초록 −0.42 = 그만큼 앞서는 중',
+      'delete언제든 다시 시작',
+    ]);
+    expect(text('.hud-ci__line:nth-child(4) kbd')).toBe('delete');
+    expect(text('.hud-ci__line:nth-child(4) .hud-ci__label')).toBe('언제든 다시 시작');
+    expect(text('.hud-ci__foot kbd')).toBe('Enter');
+    expect(text('.hud-ci__foot .hud-ci__label')).toBe('시작');
+    // 예시 차이 숫자는 타워의 앞섬 딱지와 같은 초록
+    expect(getComputedStyle(q('.hud-ci .hud-delta')).color).toBe('rgb(47, 224, 122)'); // --gain
+  });
+
+  it('화면 가운데에 뜬다', () => {
+    hud.showChallengeIntro('Backspace', () => {});
+    const box = host.getBoundingClientRect();
+    const r = q('.hud-ci').getBoundingClientRect();
+    expect(Math.abs((r.left + r.right) / 2 - (box.left + box.right) / 2)).toBeLessThan(2);
+    expect(Math.abs((r.top + r.bottom) / 2 - (box.top + box.bottom) / 2)).toBeLessThan(box.height * 0.08);
+    expect(r.width).toBeLessThan(box.width * 0.7);
+    expect(text('.hud-ci__line:nth-child(4) kbd')).toBe('Backspace');
+  });
+
+  it('카드를 누르면 한 번만 닫힌다(onClose), hideChallengeIntro는 onClose 없이 숨긴다', () => {
+    const onClose = vi.fn();
+    hud.showChallengeIntro('delete', onClose);
+    q('.hud-ci').click();
+    q('.hud-ci').click();
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(shown('.hud-ci')).toBe(false);
+    const other = vi.fn();
+    hud.showChallengeIntro('delete', other);
+    hud.hideChallengeIntro();
+    expect(other).not.toHaveBeenCalled();
+    expect(shown('.hud-ci')).toBe(false);
+  });
+});
+
+describe('결과 판(showChallengeResult)', () => {
+  it('신기록: NEW BEST · 이번 · 이전 최고 · 차이(보라) · 다음부터 안내, hideResults로 사라진다', () => {
+    hud.showChallengeResult(outcomeView(submit({ newBest: true, carBest: true, prevBestMs: 92410 }), 91990));
+    expect(shown('.hud-cr')).toBe(true);
+    expect(text('.hud-cr__title')).toBe('NEW BEST');
+    const rows = [...host.querySelectorAll('.hud-cr__row')].map((r) => [r.querySelector('.hud-cr__k')!.textContent, r.querySelector('.hud-cr__v')!.textContent]);
+    expect(rows).toEqual([
+      ['이번', '1:31.990'],
+      ['이전 최고', '1:32.410'],
+      ['차이', '−0.420'],
+    ]);
+    const diff = host.querySelectorAll('.hud-cr__v')[2]!;
+    expect(diff.classList.contains('is-best')).toBe(true);
+    // 신기록이면 차이 숫자가 1.5초 크게 떴다가 돌아온다(움직임 줄이기 설정이 아니면).
+    expect(q('.hud-cr').dataset.kind).toBe('best');
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      expect(diff.getAnimations().map((a) => (a as CSSAnimation).animationName)).toContain('hud-cr-pop');
+    }
+    expect(text('.hud-cr__note')).toBe('다음부터 이 주행이 반투명한 차로 달립니다');
+    hud.hideResults();
+    expect(shown('.hud-cr')).toBe(false);
+  });
+
+  it('못 깸(0.2초 안): 한글 제목, 차이는 노랑, 안내 없음 / 그냥 못 깸: 제목 없음', () => {
+    hud.showChallengeResult(outcomeView(submit({ prevBestMs: 90000, prevCarBestMs: 90000 }), 90080));
+    expect(text('.hud-cr__title')).toBe('0.08초 차이 — 거의 다 왔습니다');
+    expect(q('.hud-cr__v.is-behind').getAnimations().map((a) => (a as CSSAnimation).animationName)).not.toContain('hud-cr-pop');
+    expect(host.querySelectorAll('.hud-cr__v')[2]!.classList.contains('is-behind')).toBe(true);
+    expect(host.querySelector('.hud-cr__note')).toBeNull();
+    hud.showChallengeResult(outcomeView(submit({ prevBestMs: 90000 }), 95000));
+    expect(host.querySelector('.hud-cr__title')).toBeNull();
+    expect(host.querySelectorAll('.hud-cr__row')).toHaveLength(3);
+  });
+
+  it('첫 기록: 제목·이번 한 줄·안내', () => {
+    hud.showChallengeResult(outcomeView(submit({ newBest: true, carBest: true }), 92410));
+    expect(text('.hud-cr__title')).toBe('첫 기록');
+    expect(host.querySelectorAll('.hud-cr__row')).toHaveLength(1);
+    expect(text('.hud-cr__note')).toBe('다음부터 이 주행이 반투명한 차로 달립니다');
+  });
+
+  it('연출 중(is-cinema)에도 결과 판은 남는다', () => {
+    hud.showChallengeResult(outcomeView(submit({ newBest: true, carBest: true }), 92410));
+    hud.setCinema(true);
+    // 들어오는 연출을 끝까지 돌려 둔다(처음 프레임은 투명).
+    for (const a of q('.hud-cr').getAnimations({ subtree: true })) a.finish();
+    for (const a of q('.hud-tower').getAnimations()) a.finish();
+    expect(getComputedStyle(q('.hud-cr')).opacity).toBe('1');
+    expect(getComputedStyle(q('.hud-tower')).opacity).toBe('0');
+  });
+});
+
+describe('조작 안내: 다시 시작 키(setRetryKey)', () => {
+  const rows = (): [string[], string][][] =>
+    [...host.querySelectorAll('.ctl-hint .keys')].map((row) =>
+      [...row.querySelectorAll('.keys__item')].map((it) => [
+        [...it.querySelectorAll('kbd')].map((k) => k.textContent ?? ''),
+        it.querySelector('.keys__label')!.textContent ?? '',
+      ]),
+    );
+
+  it('아래 줄 「도로로 복귀」 다음에 「[키] 다시 시작」을 넣고 빼며, 두 번 넣어도 하나', () => {
+    const hint = new ControlsHint(host, { fullscreen: true });
+    hint.setRetryKey('delete');
+    hint.setRetryKey('delete');
+    expect(rows()[1]).toEqual([
+      [['C'], '시점 바꾸기'],
+      [['R'], '도로로 복귀'],
+      [['delete'], '다시 시작'],
+      [['Esc'], '일시정지'],
+      [['H'], '안내 숨기기'],
+      [['F'], '전체 화면'],
+    ]);
+    hint.setRetryKey('Backspace');
+    expect(rows()[1]![2]).toEqual([['Backspace'], '다시 시작']);
+    hint.setRetryKey(undefined);
+    expect(rows()[1]!.some(([, label]) => label === '다시 시작')).toBe(false);
+    expect(rows()[1]).toHaveLength(5);
+  });
+
+  it('1280×720에서 다시 시작·전체 화면까지 넣은 아래 줄도 한 줄에 들어간다(Backspace 키캡)', async () => {
+    const before = { width: window.innerWidth, height: window.innerHeight };
+    await page.viewport(1280, 720);
+    try {
+      const wide = document.createElement('div');
+      wide.style.cssText = 'position:fixed;inset:0';
+      document.body.appendChild(wide);
+      const hint = new ControlsHint(wide, { fullscreen: true });
+      hint.setRetryKey('Backspace');
+      hint.setLayout('normal');
+      await document.fonts.ready;
+      const tops = [...wide.querySelectorAll('.keys--sub .keys__item')].map((el) => Math.round(el.getBoundingClientRect().top));
+      expect(tops).toHaveLength(6);
+      expect(new Set(tops).size).toBe(1);
+      wide.remove();
+    } finally {
+      await page.viewport(before.width, before.height);
+    }
+  });
+});

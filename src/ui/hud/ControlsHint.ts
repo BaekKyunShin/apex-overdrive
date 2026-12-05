@@ -42,20 +42,30 @@ export const EXTRA_HINTS: readonly KeyHint[] = [
 /** 일시정지 화면 전체 목록(주행 안내의 H 대신 EXTRA_HINTS의 H). */
 export const PAUSE_HINTS: readonly KeyHint[] = [...DRIVE_HINTS, ...OTHER_HINTS.filter((k) => k.keys[0] !== 'H'), ...EXTRA_HINTS];
 
+/** 기록 도전 「다시 시작」 안내(키캡 글자는 운영체제에 따라 — `retryKeyLabel()`). */
+export const RETRY_LABEL = '다시 시작';
+
+/** 키캡 하나(또는 여럿) + 짧은 설명 묶음 한 칸. */
+function keycapItem(hint: KeyHint): HTMLElement {
+  const item = h('span', 'keys__item');
+  for (const k of hint.keys) h('kbd', `keys__cap${k.length > 2 ? ' is-wide' : ''}`, item, k);
+  h('span', 'keys__label', item, hint.label);
+  return item;
+}
+
 /** 키캡(메뉴 조작 안내 줄의 .k-key와 같은 모양) + 짧은 설명 묶음을 parent에 붙인다. */
 export function keycaps(parent: HTMLElement, hints: readonly KeyHint[], cls = ''): HTMLElement {
   const row = h('div', `keys ${cls}`.trim(), parent);
-  for (const hint of hints) {
-    const item = h('span', 'keys__item', row);
-    for (const k of hint.keys) h('kbd', `keys__cap${k.length > 2 ? ' is-wide' : ''}`, item, k);
-    h('span', 'keys__label', item, hint.label);
-  }
+  for (const hint of hints) row.appendChild(keycapItem(hint));
   return row;
 }
 
 /** 주행 조작 안내: 아래 가운데 흑연 판 위 키캡 두 줄(운전 키는 크게, 나머지는 작게). 보일지는 Game이 정한다(매 레이스 출발 무렵·H). */
 export class ControlsHint {
   private readonly root: HTMLElement;
+  private readonly sub: HTMLElement;
+  private retry: HTMLElement | null = null;
+  private retryKey: string | undefined;
   private shown = false;
 
   /** fullscreen: 이 브라우저가 전체 화면을 지원하는가(아니면 F 안내를 넣지 않는다). */
@@ -63,7 +73,23 @@ export class ControlsHint {
     this.root = h('div', 'ctl-hint', parent);
     this.root.setAttribute('aria-label', '조작 안내');
     keycaps(this.root, DRIVE_HINTS, 'keys--main');
-    keycaps(this.root, opts.fullscreen ? [...OTHER_HINTS, FULLSCREEN_HINT] : OTHER_HINTS, 'keys--sub');
+    this.sub = keycaps(this.root, opts.fullscreen ? [...OTHER_HINTS, FULLSCREEN_HINT] : OTHER_HINTS, 'keys--sub');
+  }
+
+  /**
+   * 기록 도전: 아래 줄 「도로로 복귀」 다음에 「[label] 다시 시작」을 넣는다(label = 키캡 글자, 맥 'delete' · 그 밖 'Backspace').
+   * undefined면 뺀다(레이스).
+   */
+  setRetryKey(label: string | undefined): void {
+    if (label === this.retryKey) return;
+    this.retryKey = label;
+    this.retry?.remove();
+    this.retry = null;
+    if (label === undefined) return;
+    this.retry = keycapItem({ keys: [label], label: RETRY_LABEL });
+    // 「도로로 복귀」(R) 바로 뒤 — 되돌리는 키끼리 붙여 둔다.
+    const r = OTHER_HINTS.findIndex((k) => k.keys[0] === 'R');
+    this.sub.children[r]!.after(this.retry);
   }
 
   get visible(): boolean {
