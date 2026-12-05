@@ -409,6 +409,20 @@ describe('일시정지 — 기록 도전', () => {
     }
   });
 
+  it('오른쪽 조작 안내에도 [다시 시작 키캡] 다시 시작 — 「도로로 복귀」 바로 뒤(레이스에는 없다)', () => {
+    m.raceInfo = CH;
+    m.menu.show('pause');
+    const what = m.texts('.mn-pause__what:not(.is-dev)');
+    expect(what[what.indexOf('도로로 복귀') + 1]).toBe('다시 시작');
+    const cap = navigator.platform.startsWith('Mac') ? 'delete' : 'Backspace';
+    const retry = m.$$('.mn-pause__what').find((el) => el.textContent === '다시 시작')!;
+    expect([...retry.previousElementSibling!.querySelectorAll('kbd')].map((k) => k.textContent)).toEqual([cap]);
+    m.menu.hide();
+    m.raceInfo = { position: 3, total: 8, lap: 1, laps: 3 };
+    m.menu.show('pause');
+    expect(m.texts('.mn-pause__what')).not.toContain('다시 시작');
+  });
+
   it('레이스 일시정지는 그대로: ⌫는 뒤로(= 계속하기), 다시 시작은 확인 단계', async () => {
     m.raceInfo = { position: 3, total: 8, lap: 1, laps: 3 };
     m.menu.show('pause');

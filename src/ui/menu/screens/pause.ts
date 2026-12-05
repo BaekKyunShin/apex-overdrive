@@ -6,7 +6,7 @@ import { retryKeyLabel } from '../../kit/platform';
 import { keycap, type Prompt } from '../../kit/promptBar';
 import type { ScreenRender } from '../types';
 import { MOVE_V, SELECT, backPrompt, frame, fullscreenPrompt } from './common';
-import { controlGroups, pressAction, raceCells, type PauseAction } from './pauseModel';
+import { controlGroups, pressAction, raceCells, withRetry, type PauseAction } from './pauseModel';
 
 interface Entry {
   action: PauseAction;
@@ -147,7 +147,9 @@ export const pause: ScreenRender = (ctx, root) => {
   keys.setAttribute('aria-label', '조작');
   // 두 묶음이 한 격자를 같이 써서 키캡 줄과 설명 줄이 위아래로 맞는다. 키캡은 설명 쪽(오른쪽)으로 붙인다.
   const grid = h('div', 'mn-pause__grid', keys);
-  for (const group of controlGroups(PAUSE_HINTS, import.meta.env.DEV)) {
+  // 기록 도전이면 ⌫ 다시 시작도 주행 키다(주행 중 조작 안내와 같다).
+  const hintList = challenge ? withRetry(PAUSE_HINTS, retryKeyLabel()) : PAUSE_HINTS;
+  for (const group of controlGroups(hintList, import.meta.env.DEV)) {
     const dev = group.id === 'dev' ? ' is-dev' : '';
     h('div', `mn-pause__head k-label${dev}`, grid, group.label);
     for (const hint of group.hints) {

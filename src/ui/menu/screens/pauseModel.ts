@@ -1,4 +1,4 @@
-import type { KeyHint } from '../../hud/ControlsHint';
+import { RETRY_LABEL, type KeyHint } from '../../hud/ControlsHint';
 import { deltaSign, formatDelta, formatLapTime } from '../../hud/format';
 import type { Cell } from '../../kit/parts';
 import type { RaceInfo } from '../types';
@@ -30,6 +30,17 @@ export function controlGroups(hints: readonly KeyHint[], dev: boolean): ControlG
   const devHints = hints.filter(isDev);
   if (dev && devHints.length > 0) groups.push({ id: 'dev', label: '개발', hints: devHints });
   return groups;
+}
+
+/**
+ * 기록 도전의 조작 안내: 「다시 시작」(⌫ — 키캡 글자는 retryKey)을 「도로로 복귀」(R) 바로 뒤에 넣는다(주행 중 조작 안내와 같은 자리).
+ * 원래 목록은 건드리지 않는다.
+ */
+export function withRetry(hints: readonly KeyHint[], retryKey: string): KeyHint[] {
+  const out = [...hints];
+  const r = out.findIndex((h) => h.keys[0] === 'R');
+  out.splice(r < 0 ? out.length : r + 1, 0, { keys: [retryKey], label: RETRY_LABEL });
+  return out;
 }
 
 /**

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { KeyHint } from '../../hud/ControlsHint';
-import { controlGroups, pressAction, raceCells } from './pauseModel';
+import { controlGroups, pressAction, raceCells, withRetry } from './pauseModel';
 
 /** 일시정지 화면이 받는 목록과 같은 모양(주행 키 + 개발 키가 섞여 있다). */
 const HINTS: readonly KeyHint[] = [
@@ -54,6 +54,18 @@ describe('controlGroups — 조작 안내를 주행 키와 개발 키로 나눈�
 
   it('개발 키가 없으면 개발 묶음도 없다', () => {
     expect(controlGroups(HINTS.slice(0, 4), true).map((g) => g.id)).toEqual(['drive']);
+  });
+});
+
+describe('withRetry — 기록 도전의 조작 안내에 「다시 시작」 키를 넣는다', () => {
+  it('「도로로 복귀」(R) 바로 뒤에(주행 중 조작 안내와 같은 자리), 원래 목록은 그대로', () => {
+    const out = withRetry(HINTS, 'delete');
+    const r = out.findIndex((h) => h.keys[0] === 'R');
+    expect(out[r + 1]).toEqual({ keys: ['delete'], label: '다시 시작' });
+    expect(out).toHaveLength(HINTS.length + 1);
+    expect(HINTS.some((h) => h.label === '다시 시작')).toBe(false);
+    // 주행 묶음에 들어간다(개발 키가 아니다).
+    expect(controlGroups(out, true)[0]!.hints.map((h) => h.label)).toContain('다시 시작');
   });
 });
 
