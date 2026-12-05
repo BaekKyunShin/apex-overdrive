@@ -20,6 +20,7 @@ describe('parseLaunchParams', () => {
       devModel: false,
       autoResolution: true,
       perfCheck: 'auto',
+      mode: 'race',
     });
   });
 
@@ -104,5 +105,14 @@ describe('개발용 실사 시험 모델', () => {
   it('devmodel 플래그(기본 꺼짐)', () => {
     expect(parseLaunchParams('?devmodel=1').devModel).toBe(true);
     expect(parseLaunchParams('').devModel).toBe(false);
+  });
+});
+
+describe('달리는 종류(mode)', () => {
+  it('mode=challenge면 기록 도전, 없거나 모르는 값이면 레이스', () => {
+    expect(parseLaunchParams('?mode=challenge').mode).toBe('challenge');
+    expect(parseLaunchParams('').mode).toBe('race');
+    expect(parseLaunchParams('?mode=race').mode).toBe('race');
+    expect(parseLaunchParams('?mode=x').mode).toBe('race');
   });
 });

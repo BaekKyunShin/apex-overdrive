@@ -22,7 +22,7 @@ APEX OVERDRIVE — Three.js(WebGL) 기반 브라우저 3D 레이싱 게임. 순�
 
 ## URL 파라미터 (`src/app/launchParams.ts`)
 
-레이스 파라미터(`car`·`paint`·`tod`·`weather`·`laps`·`ai`·`track`·`timescale`·`devmodel`, 또는 `autostart`·`autopilot`)가 하나라도 있으면 메뉴를 건너뛰고 바로 달린다(`skipsMenu`, `src/app/App.ts`).
+레이스 파라미터(`car`·`paint`·`tod`·`weather`·`laps`·`ai`·`track`·`timescale`·`devmodel`·`mode`, 또는 `autostart`·`autopilot`)가 하나라도 있으면 메뉴를 건너뛰고 바로 달린다(`skipsMenu`, `src/app/App.ts`).
 
 | 키 | 값 | 내용 |
 |---|---|---|
@@ -31,6 +31,7 @@ APEX OVERDRIVE — Three.js(WebGL) 기반 브라우저 3D 레이싱 게임. 순�
 | `track` | `coast`(기본·1번, 크레센트 베이 — 쉬운 해안 코스) · `city`(2번, 네오 시티) · `proving`(시험 트랙) | `src/data/tracks/index.ts`. 메뉴로 시작하면 마지막에 고른 트랙(`save.last.trackId`) |
 | `tod` / `weather` | `day`·`sunset`·`night` / `clear`·`rain`·`fog`·`snow` | 시간대·날씨 |
 | `laps` / `ai` | 1~10 / 0~7 | 랩 수 / AI 상대 수 |
+| `mode` | `race`(기본)·`challenge` | `challenge`면 기록 도전(혼자 정지 출발 한 바퀴 + 내 최고 기록의 반투명한 차, 랩·상대 수 무시)을 주소의 차·트랙·조건으로 바로 시작. 모르는 값은 `race` |
 | `seed` | 정수 | 장면·레이스 시드(기본 7) |
 | `autopilot` | 플래그 | 플레이어 차를 AI가 운전(시험·데모) |
 | `timescale` | 1~8 | 시뮬레이션 배속(시험용) |

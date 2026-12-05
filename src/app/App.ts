@@ -4,7 +4,7 @@ import { SaveStore, browserStorage, type SaveData } from '../save/store';
 import { LoadingNote } from '../ui/loadingNote';
 import { Menu } from '../ui/menu/Menu';
 import { FullscreenControl, isFullscreenKey, type KeyboardLock } from './fullscreen';
-import { Game } from './Game';
+import { Game, type RaceSetup } from './Game';
 import type { LaunchParams } from './launchParams';
 import { watchPage } from './pageGuard';
 import { adviseQuality, mayAsk, planQualityApply, vsyncTimestamps, type AdviceGate } from './qualityAdvice';
@@ -15,7 +15,7 @@ import { linkSettings } from './settingsLink';
 export function skipsMenu(params: LaunchParams, search: string): boolean {
   if (params.autostart || params.autopilot) return true;
   const q = new URLSearchParams(search);
-  return ['car', 'paint', 'tod', 'weather', 'laps', 'ai', 'track', 'timescale', 'devmodel'].some((k) => q.has(k));
+  return ['car', 'paint', 'tod', 'weather', 'laps', 'ai', 'track', 'timescale', 'devmodel', 'mode'].some((k) => q.has(k));
 }
 
 /**
@@ -120,6 +120,8 @@ export class App {
         };
       } else this.menu.show('title');
     }
+    // 주소로 기록 도전(mode=challenge): 주소의 차·트랙·조건(없으면 게임 기본값) 그대로 메뉴 없이 시작한다.
+    if (direct && params.mode === 'challenge') this.beginChallenge(this.game.setup);
     // 출발 전 품질 안내: 물어볼 수 있는 실행이면 메뉴 배경에서 성능을 잰다(화면 주기는 첫 화면 가림막 아래에서).
     if (this.params.perfCheck === 'auto' && mayAsk(this.adviceGate())) this.game.measurePerformance();
     // 탭을 떠나거나 창이 포커스를 잃거나 브라우저가 전체 화면을 끄면(사파리·파이어폭스의 Esc) 자동 일시정지,
@@ -162,8 +164,21 @@ export class App {
 
   /** 마지막으로 고른 설정(save.last)으로 출발(메뉴의 출발 · 다시 열린 바로 출발). */
   private beginSavedRace(): void {
+    this.game.beginRace(this.savedSetup());
+  }
+
+  /** 마지막으로 고른 설정(save.last). */
+  private savedSetup(): RaceSetup {
     const l = this.save.data.last;
-    this.game.beginRace({ carId: l.carId, paint: l.paint, trackId: l.trackId, timeOfDay: l.timeOfDay, weather: l.weather, laps: l.laps, opponents: l.opponents });
+    return { carId: l.carId, paint: l.paint, trackId: l.trackId, timeOfDay: l.timeOfDay, weather: l.weather, laps: l.laps, opponents: l.opponents };
+  }
+
+  /**
+   * 기록 도전 출발(혼자 한 바퀴 — 랩·상대 수는 쓰지 않는다). 차 색은 그대로 넘긴다: 기본 색(없음)은 Game이 기록에 STOCK_PAINT로 남긴다.
+   * 메뉴의 기록 도전 출발은 savedSetup()으로 부른다(메뉴 화면은 Task 15).
+   */
+  private beginChallenge(base: RaceSetup): void {
+    this.game.beginRace({ ...base, kind: 'challenge' });
   }
 
   private adviceGate(): AdviceGate {

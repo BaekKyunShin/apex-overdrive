@@ -402,7 +402,8 @@ export class Game {
     const def = (params.track && trackById(params.track)) || TRACKS[0]!;
     this.raceSeed = params.seed ?? 7;
     this.laps = params.laps ?? def.laps;
-    this.rivalCount = params.opponents ?? RIVAL_COUNT;
+    // 주소로 기록 도전(mode=challenge): App이 곧바로 기록 도전으로 바꾸므로 상대 차를 세우지 않는다(원본을 받기 시작하지 않게).
+    this.rivalCount = params.mode === 'challenge' ? 0 : (params.opponents ?? RIVAL_COUNT);
     this.timeScale = params.timeScale;
     // 배속이면 한 프레임에 더 많은 물리 스텝을 허용한다.
     this.stepper = new FixedStepper(STEP, 8 * this.timeScale);
@@ -506,6 +507,19 @@ export class Game {
   /** 지금 트랙 id. */
   get trackId(): string {
     return this.def.id;
+  }
+
+  /** 지금 차·색·트랙·조건·랩·상대 수(주소로 바로 달릴 때 기록 도전을 같은 설정으로 시작하는 데 쓴다). */
+  get setup(): RaceSetup {
+    return {
+      carId: CARS[this.carIndex]!.id,
+      paint: this.paint,
+      trackId: this.def.id,
+      timeOfDay: this.time,
+      weather: this.weather,
+      laps: this.laps,
+      opponents: this.rivalCount,
+    };
   }
 
   /**
