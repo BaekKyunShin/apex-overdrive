@@ -174,9 +174,7 @@ export class ChallengeSession {
       const slot = this.store.slot(s.trackId, surface);
       result = { newBest: false, carBest: false, prevBestMs: slot?.best?.lapMs, prevCarBestMs: slot?.carBest[s.carId] };
     }
-    const view = outcomeView(result, lapMs);
-    // 「다음부터 이 주행이 반투명한 차로 달립니다」는 저장했을 때만 맞다.
-    if (!saved) delete view.note;
+    const view = outcomeView(result, lapMs, saved);
     if (result.newBest) {
       this.target = new GhostPlayback(this.recorder.motion.slice(), run.marks.slice(), lapMs);
       this.targetEntry = entry;

@@ -156,7 +156,7 @@ describe('ChallengeSession', () => {
     expect(s.gapMs()).toBe(0);
     const f = s.finish();
     expect(f.result.newBest).toBe(false);
-    expect(f.view.kind).toBe('close');
+    expect(f.view.kind).toBe('tie');
     expect(s.attempts).toBe(2);
   });
 

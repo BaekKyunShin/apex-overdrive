@@ -45,13 +45,48 @@ describe('outcomeView', () => {
     expect(v.note).toBeUndefined();
   });
 
-  it('0.2초 안으로 못 깸: 아까움(두 자리)', () => {
+  it('0.2초 안으로 못 깸: 아까움(두 자리, 0.00으로는 쓰지 않는다)', () => {
     const v = outcomeView(r({ prevBestMs: 90000, prevCarBestMs: 90000 }), 90080);
     expect(v.kind).toBe('close');
     expect(v.title).toBe('0.08초 차이 — 거의 다 왔습니다');
     expect(v.rows[2]).toEqual({ k: '차이', v: '+0.080', tone: 'behind' });
+    expect(outcomeView(r({ prevBestMs: 90000 }), 90004).title).toBe('0.01초 차이 — 거의 다 왔습니다');
+    expect(outcomeView(r({ prevBestMs: 90000 }), 90195).title).toBe('0.20초 차이 — 거의 다 왔습니다');
     expect(outcomeView(r({ prevBestMs: 90000 }), 90000 + CLOSE_MS).kind).toBe('close');
     expect(outcomeView(r({ prevBestMs: 90000 }), 90001 + CLOSE_MS).kind).toBe('slower');
+  });
+
+  it('이 차로는 가장 빠름이 아까움보다 먼저', () => {
+    expect(outcomeView(r({ carBest: true, prevBestMs: 90000 }), 90080).kind).toBe('carBest');
+  });
+
+  it('최고 기록과 같은 시각(내림한 ms가 같고 신기록이 아님): 같은 시각, 안내 없음', () => {
+    const v = outcomeView(r({ prevBestMs: 90000.2 }), 90000.7);
+    expect(v).toEqual({
+      kind: 'tie',
+      title: '최고 기록과 같은 시각',
+      rows: [
+        { k: '이번', v: '1:30.000' },
+        { k: '최고', v: '1:30.000' },
+        { k: '차이', v: '+0.000', tone: 'behind' },
+      ],
+    });
+  });
+
+  it('저장하지 못한 판(saved = false): 「다음부터 …」 안내 없음, 더 빨랐으면 앞선 차이(−)만 쓰고 제목 없음', () => {
+    expect(outcomeView(r({}), 92410, false)).toEqual({ kind: 'first', title: '첫 기록', rows: [{ k: '이번', v: '1:32.410' }] });
+    const v = outcomeView(r({ prevBestMs: 92410 }), 91990, false);
+    expect(v).toEqual({
+      kind: 'unsaved',
+      rows: [
+        { k: '이번', v: '1:31.990' },
+        { k: '최고', v: '1:32.410' },
+        { k: '차이', v: '−0.420', tone: 'best' },
+      ],
+    });
+    // 0.2초 안으로 앞섰어도 「거의 다 왔습니다」가 아니다.
+    expect(outcomeView(r({ prevBestMs: 92410 }), 92300, false).kind).toBe('unsaved');
+    expect(outcomeView(r({ prevBestMs: 92410 }), 93000, false).kind).toBe('slower');
   });
 
   it('그냥 못 깸: 제목 없음', () => {
