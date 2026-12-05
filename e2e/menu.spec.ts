@@ -77,6 +77,6 @@ test('완주 기록이 저장되고 새로고침 뒤 기록 화면에 남는다'
   await page.goto('/?quality=low');
   await expect(page.locator('.mn-title')).toBeVisible();
   await page.keyboard.press('Enter');
-  await page.getByRole('button', { name: '기록' }).click();
+  await page.getByRole('button', { name: '기록', exact: true }).click();
   await expect(page.locator('.mn-record__v').first()).not.toHaveText('--:--.---');
 });
