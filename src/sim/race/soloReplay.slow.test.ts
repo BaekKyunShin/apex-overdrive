@@ -1,0 +1,56 @@
+import { describe, expect, it } from 'vitest';
+import { CARS } from '../../data/cars';
+import { COAST_CIRCUIT } from '../../data/tracks/coast';
+import { AiDriver } from '../ai/driver';
+import { buildRacingLine } from '../ai/racingLine';
+import { SIM_STEP } from '../step';
+import { buildTrack } from '../track/track';
+import { calibrate } from '../vehicle/calibrate';
+import { FULL_ASSISTS, emptyInput } from '../vehicle/types';
+import { Vehicle } from '../vehicle/vehicle';
+import { decodeInputs, encodeInputs } from './ghostCodec';
+import { GhostRecorder } from './ghostRecorder';
+import { gridSlots } from './session';
+import { SoloRun } from './soloRun';
+import { replayLog } from './soloReplay';
+
+const track = buildTrack(COAST_CIRCUIT.layout);
+const spec = CARS.find((c) => c.id === 'porsche-911-gt3-rs')!;
+const slot = gridSlots(1, COAST_CIRCUIT.startS, track.length)[0]!;
+const env = { track, startS: COAST_CIRCUIT.startS, gripScale: 0.82, assists: FULL_ASSISTS };
+
+function freshRun(): SoloRun {
+  const v = new Vehicle(calibrate(spec));
+  v.placeAt(track, slot.s, slot.lateral);
+  return new SoloRun(v, env);
+}
+
+describe('조작 기록으로 다시 달리기', () => {
+  it('AI가 빗길 한 바퀴(중간에 트랙 복귀 한 번) → 직렬화한 조작만으로 랩 시각·끝 자세가 비트 단위로 같다', () => {
+    const line = buildRacingLine(track, { margin: 1.5, lateralAccel: 10, brakeAccel: 9, topSpeed: 90 });
+    const run = freshRun();
+    const ai = new AiDriver(track, line, run.vehicle, { pace: 0.97, seed: 3, gripScale: env.gripScale });
+    const rec = new GhostRecorder();
+    rec.begin(run);
+    const input = emptyInput();
+    for (let t = 0; t < 120 * 200 && !run.finished; t++) {
+      if (t === 1500) run.requestRecover();
+      ai.update(SIM_STEP, [run.vehicle], input);
+      const r = run.tick(input);
+      rec.onTick(run, input, r);
+    }
+    expect(run.lapMs).toBeDefined();
+    const log = decodeInputs(encodeInputs(rec.log()));
+    expect(log.recovers).toEqual([1500]);
+
+    const again = replayLog(freshRun(), log);
+    expect(again.lapMs).toBe(run.lapMs);
+    expect(again.ticks).toBe(run.ticks);
+    expect(again.vehicle.x).toBe(run.vehicle.x);
+    expect(again.vehicle.z).toBe(run.vehicle.z);
+    expect(again.vehicle.yaw).toBe(run.vehicle.yaw);
+    // 드리프트로 채운 부스트 게이지와 10m 표지도 같다.
+    expect(again.vehicle.nitro).toBe(run.vehicle.nitro);
+    expect(again.marks).toEqual(run.marks);
+  });
+});
