@@ -70,6 +70,17 @@ describe('보상 소리 크기(오프라인 렌더)', () => {
     expect(db(rms(dud, 0.1, 0.4), eng)).toBeLessThan(-6);
     expect(db(rms(dud, 0.55, 0.8), eng)).toBeLessThan(-50);
   });
+
+  it('신기록 소리는 확정 화음만큼 또렷하되 엔진보다 작고, 마지막 음이 더 길게 남았다가 1.3초 안에 사라진다', async () => {
+    const eng = await engineLevel();
+    const rec = await render(1.6, (a) => new RewardVoice(a).record(0.1));
+    const bank = await render(1.6, (a) => new RewardVoice(a).bank(5, 0.1));
+    console.log(`신기록 ${db(rms(rec, 0.1, 0.9), eng).toFixed(1)}dB`);
+    expect(db(rms(rec, 0.1, 0.9), eng)).toBeGreaterThan(-20);
+    expect(db(rms(rec, 0.1, 0.9), eng)).toBeLessThan(-4);
+    expect(rms(rec, 0.7, 0.95)).toBeGreaterThan(rms(bank, 0.7, 0.95) * 1.5);
+    expect(db(rms(rec, 1.3, 1.6), eng)).toBeLessThan(-50);
+  });
 });
 
 describe('벽 긁힘·충돌 쇳소리(오프라인 렌더)', () => {
@@ -99,7 +110,7 @@ describe('벽 긁힘·충돌 쇳소리(오프라인 렌더)', () => {
     expect(db(rms(buf, 0.9, 1.4), eng)).toBeLessThan(-50);
   });
 
-  it('엔진 + 긁힘 + 챙 + 충돌음 + 니어미스 + 확정 화음을 한꺼번에 내도 넘치지 않는다', async () => {
+  it('엔진 + 긁힘 + 챙 + 충돌음 + 니어미스 + 확정 화음 + 신기록을 한꺼번에 내도 넘치지 않는다', async () => {
     const buf = await render(1.5, (a) => {
       new EngineVoice(a, SPEC).update(8800, 1, false, false, 1 / 60);
       new ScrapeVoice(a).update(30, true);
@@ -110,6 +121,7 @@ describe('벽 긁힘·충돌 쇳소리(오프라인 렌더)', () => {
       r.nearMiss(1, 20, 'right', 0.5);
       r.bank(5, 0.5);
       r.link(5, 0.5);
+      r.record(0.5);
     });
     expect(peak(buf)).toBeLessThan(1);
   });

@@ -6,6 +6,13 @@ import type { WhooshShape } from './passBy';
 const LINK_STEPS = [0, 2, 4, 7, 9];
 /** 체인 확정 화음(C5부터 장3화음을 쌓아 올림). */
 const BANK_STEPS = [0, 4, 7, 12, 16, 19];
+/** 신기록 아르페지오: 확정 화음보다 한 음 위(D5) 장3화음을 두 옥타브 가까이 올라가 3음에서 끈다. */
+const RECORD_STEPS = [0, 4, 7, 12, 16];
+/** 신기록 음 사이 간격(초): 확정 화음(0.055)보다 느긋하게 — 하나하나 들리게. */
+const RECORD_GAP = 0.09;
+/** 신기록 앞 음들·마지막 음 길이(초). */
+const RECORD_NOTE = 0.32;
+const RECORD_LAST = 0.6;
 
 const hz = (base: number, semitones: number): number => base * 2 ** (semitones / 12);
 
@@ -40,8 +47,22 @@ export function bankNotes(multiplier: number): number[] {
   return BANK_STEPS.slice(0, n).map((s) => hz(523.25, s));
 }
 
+/** 신기록 소리 한 음: 높이(Hz), 시작 시각(초, 첫 음 기준), 길이(초). */
+export interface RecordNote {
+  f: number;
+  at: number;
+  length: number;
+}
+
+/** 신기록 소리: 다섯 음이 차례로 올라가고 마지막 음을 길게 끈다(체인 확정 화음보다 한 단 높고 길게). */
+export function recordNotes(): RecordNote[] {
+  const last = RECORD_STEPS.length - 1;
+  return RECORD_STEPS.map((s, i) => ({ f: hz(587.33, s), at: i * RECORD_GAP, length: i === last ? RECORD_LAST : RECORD_NOTE }));
+}
+
 /**
- * 보상 소리: 니어미스 휙(강조) + 낮은 '웅', 체인을 이을 때 똑(배수만큼 높게), 체인 확정 화음, 체인이 끊길 때 둔탁한 '퉁'.
+ * 보상 소리: 니어미스 휙(강조) + 낮은 '웅', 체인을 이을 때 똑(배수만큼 높게), 체인 확정 화음, 체인이 끊길 때 둔탁한 '퉁',
+ * 기록 도전 신기록 아르페지오.
  */
 export class RewardVoice {
   private readonly audio: AudioEngine;
@@ -81,6 +102,13 @@ export class RewardVoice {
   bank(multiplier: number, when = 0): void {
     const t = Math.max(this.audio.ctx.currentTime, when);
     bankNotes(multiplier).forEach((f, i) => this.tone(f, t + i * 0.055, 0.11, 0.55));
+  }
+
+  /** 기록 도전 신기록: 다섯 음 오름 아르페지오, 마지막 음을 길게. */
+  record(when = 0): void {
+    const t = Math.max(this.audio.ctx.currentTime, when);
+    const notes = recordNotes();
+    notes.forEach((n, i) => this.tone(n.f, t + n.at, i === notes.length - 1 ? 0.17 : 0.14, n.length));
   }
 
   /** 체인이 충돌로 끊김: 낮게 꺼지는 '퉁'. */

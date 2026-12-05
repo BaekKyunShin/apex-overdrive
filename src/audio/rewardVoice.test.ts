@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { whooshShape } from './passBy';
-import { bankNotes, linkPitch, nearMissWhoosh } from './rewardVoice';
+import { bankNotes, linkPitch, nearMissWhoosh, recordNotes } from './rewardVoice';
 
 describe('니어미스 휙(강조)', () => {
   it('가까울수록 크고 길게, 빠를수록 높게, 스친 쪽에서 들린다', () => {
@@ -32,5 +32,28 @@ describe('체인 소리', () => {
     expect(bankNotes(5)).toHaveLength(6);
     const n = bankNotes(5);
     for (let i = 1; i < n.length; i++) expect(n[i]!).toBeGreaterThan(n[i - 1]!);
+  });
+});
+
+describe('신기록 소리', () => {
+  it('음 다섯 개를 차례로 올라가며 예약한다(시작 시각·높이 모두 오름차순)', () => {
+    const n = recordNotes();
+    expect(n).toHaveLength(5);
+    expect(n[0]!.at).toBe(0);
+    for (let i = 1; i < n.length; i++) {
+      expect(n[i]!.f).toBeGreaterThan(n[i - 1]!.f);
+      expect(n[i]!.at).toBeGreaterThan(n[i - 1]!.at);
+    }
+  });
+
+  it('체인 확정 화음보다 한 단 높게 시작하고, 마지막 음을 약 0.5초 길게 끈다', () => {
+    const n = recordNotes();
+    expect(n[0]!.f).toBeGreaterThan(bankNotes(1)[0]!);
+    const last = n.at(-1)!;
+    expect(last.length).toBeGreaterThanOrEqual(0.45);
+    expect(last.length).toBeLessThanOrEqual(0.7);
+    for (const note of n.slice(0, -1)) expect(note.length).toBeLessThan(last.length);
+    // 전체가 1초 안에 끝난다(결과 판이 뜨는 동안의 짧은 효과음).
+    expect(last.at + last.length).toBeLessThan(1);
   });
 });
