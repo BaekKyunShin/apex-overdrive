@@ -30,27 +30,37 @@ const CRAWL = 4;
 /** 막힌 차에 다가갈 때 쓰는 감속도(m/s²)와 남겨 둘 범퍼 간격(m). */
 const APPROACH_DECEL = 6;
 const FOLLOW_GAP = 4;
+/** 달리는 앞차에는 이만큼(m/s) 더 빠르게 다가가도 된다(따라붙어 앞지를 틈). 바짝 붙으면 아래 따라가기 규칙이 속도를 맞춘다. */
+const PASS_SURPLUS = 10;
 /** 가고 싶은데 이만큼(초) 앞으로 못 나가면 후진, 후진은 이만큼(초). */
 const STUCK_TIME = 1.2;
 const REVERSE_TIME = 2.2;
 /** 후진 속도(m/s): 천천히 몇 m만 물러나 틈을 만든다. */
 const REVERSE_SPEED = 3.5;
 
-/** 트랙 진행 방향과 차 방향의 차이(rad). */
-function headingOffset(v: Vehicle): number {
-  return v.yaw - Math.atan2(v.q.tx, v.q.tz);
+/**
+ * 다른 차 o가 내 차 v의 옆 방향으로 덮는 반폭(m): 나란히 달리면 차폭의 반, 나에 대해 가로로 서 있으면 차 길이의 반.
+ * 두 차의 각도 차이로 잰다(코너에서 같이 기울어 달리는 차는 차폭 그대로).
+ */
+function sideSpan(o: Vehicle, v: Vehicle): number {
+  const a = o.yaw - v.yaw;
+  return Math.abs(o.params.halfLength * Math.sin(a)) + Math.abs(o.params.halfWidth * Math.cos(a));
 }
 
-/** 차가 트랙 옆 방향으로 덮는 반폭(m): 똑바로 서면 차폭의 반, 가로로 서면 차 길이의 반. */
-function lateralHalfSpan(v: Vehicle): number {
-  const a = headingOffset(v);
-  return Math.abs(v.params.halfLength * Math.sin(a)) + Math.abs(v.params.halfWidth * Math.cos(a));
+/** 다른 차 o가 내 차 v의 앞뒤 방향으로 덮는 반길이(m). */
+function lengthSpan(o: Vehicle, v: Vehicle): number {
+  const a = o.yaw - v.yaw;
+  return Math.abs(o.params.halfLength * Math.cos(a)) + Math.abs(o.params.halfWidth * Math.sin(a));
 }
 
-/** 차가 트랙 앞뒤 방향으로 덮는 반길이(m). */
-function longHalfSpan(v: Vehicle): number {
-  const a = headingOffset(v);
-  return Math.abs(v.params.halfLength * Math.cos(a)) + Math.abs(v.params.halfWidth * Math.sin(a));
+/**
+ * 앞차 o의 속도를 내 차 v 기준으로(m/s): 같은 쪽으로 달리면 o의 속력 그대로, 크게 꺾여 있거나(60° 넘게) 마주 오면
+ * 내 진행 방향 성분(서 있거나 가로로 가면 ≈0, 마주 오면 −). 같은 쪽으로 달리는 차까지 방향 성분으로 재면
+ * 코너에서 각도만큼 느려 보여 뒤에서 괜히 물러나 앞지르지 못했다.
+ */
+function speedToward(o: Vehicle, v: Vehicle): number {
+  const toward = o.vx * Math.sin(v.yaw) + o.vz * Math.cos(v.yaw);
+  return toward > 0.5 * Math.abs(o.speed) ? o.speed : toward;
 }
 
 /** 트랙 진행 방향 속도(m/s): 역주행이면 음수. */
@@ -116,29 +126,27 @@ export class AiDriver {
     const speedNow = Math.abs(v.speed);
 
     // ── 교통: 앞길을 막은 차(느리거나 멈췄거나 거꾸로 오는 차). 차가 실제로 덮는 폭으로 본다 ──
-    const myAlong = alongSpeed(v);
-    const myHalf = lateralHalfSpan(v);
     let blocker: Vehicle | undefined;
     let blockerGap = Infinity;
     let blockerReach = 0;
-    let blockerAlong = 0;
+    let blockerSpeed = 0;
     for (const o of others) {
       if (o === v) continue;
       const d = this.along(o);
       if (d <= 0) continue;
-      const oAlong = alongSpeed(o);
-      if (d > clamp((myAlong - oAlong) * LOOK_TIME, LOOK_TRAFFIC, LOOK_MAX)) continue;
-      const reach = lateralHalfSpan(o) + myHalf;
+      const oSpeed = speedToward(o, v);
+      if (d > clamp((v.speed - oSpeed) * LOOK_TIME, LOOK_TRAFFIC, LOOK_MAX)) continue;
+      const reach = sideSpan(o, v) + v.params.halfWidth;
       if (Math.abs(o.q.lateral - v.q.lateral) > reach + 0.6) continue;
       if (d < blockerGap) {
         blocker = o;
         blockerGap = d;
         blockerReach = reach;
-        blockerAlong = oAlong;
+        blockerSpeed = oSpeed;
       }
     }
     const lineOff = this.line.offset[i]!;
-    if (blocker && myAlong > blockerAlong - 0.5) {
+    if (blocker && v.speed > blockerSpeed - 0.5) {
       // 길이 넓은 쪽(벽에서 먼 쪽)으로 비켜 선다.
       const hw = track.halfWidth[i]! - 1.4;
       const left = blocker.q.lateral + blockerReach + PASS_CLEARANCE;
@@ -155,7 +163,7 @@ export class AiDriver {
       for (const o of others) {
         if (o === v) continue;
         const d = this.along(o);
-        if (Math.abs(d) < longHalfSpan(o) + v.params.halfLength + 2.3 && Math.abs(o.q.lateral - lineOff) < lateralHalfSpan(o) + myHalf + 0.2) alongside = true;
+        if (Math.abs(d) < lengthSpan(o, v) + v.params.halfLength + 2.3 && Math.abs(o.q.lateral - lineOff) < sideSpan(o, v) + v.params.halfWidth + 0.2) alongside = true;
       }
       // 빠져나오는 중(후진)에는 비켜 서려던 쪽을 잊지 않는다.
       if (!alongside && !this.recovering()) this.laneTarget = 0;
@@ -174,11 +182,11 @@ export class AiDriver {
     const lead = (i + Math.max(3, Math.round((speedNow * 0.3) / track.spacing))) % n;
     let target = this.speed[lead]! * this.pace * (1 - Math.min(0.05, Math.abs(this.lane) * 0.012));
     if (blocker && Math.abs(blocker.q.lateral - v.q.lateral) < blockerReach + 0.2) {
-      // 아직 겹치면: 범퍼 간격을 남기고 앞차 속도(멈춘 차면 기어가는 속도)로 줄일 수 있게 다가간다.
-      const bumper = blockerGap - longHalfSpan(blocker) - longHalfSpan(v);
-      const vb = Math.max(blockerAlong, CRAWL);
+      // 아직 겹치면: 범퍼 간격을 남기고 앞차 속도 + 여유(멈춘·거꾸로 오는 차면 기어가는 속도)로 줄일 수 있게 다가간다.
+      const bumper = blockerGap - lengthSpan(blocker, v) - v.params.halfLength;
+      const vb = blockerSpeed > CRAWL ? blockerSpeed + PASS_SURPLUS : CRAWL;
       let limit = Math.sqrt(vb * vb + 2 * APPROACH_DECEL * Math.max(0, bumper - FOLLOW_GAP));
-      if (blockerAlong > CRAWL && blockerGap < 16) limit = Math.min(limit, blockerAlong - 0.6 + (blockerGap - 9) * 0.3);
+      if (blockerSpeed > CRAWL && blockerGap < 16) limit = Math.min(limit, blockerSpeed - 0.6 + (blockerGap - 9) * 0.3);
       target = Math.min(target, limit);
     }
     const err = target - v.speed;
@@ -217,7 +225,7 @@ export class AiDriver {
       if (v.speed < 0) input.steer = -input.steer;
     }
     // 가고 싶은데(목표 속도가 기어가는 속도 이상) 못 나가는 시간. 멈춘 차에 닿아 기어가는 중이어도 센다.
-    this.stuck = v.gearbox.gear > 0 && target >= CRAWL && myAlong < 1 ? this.stuck + dt : 0;
+    this.stuck = v.gearbox.gear > 0 && target >= CRAWL && alongSpeed(v) < 1 ? this.stuck + dt : 0;
     if (this.stuck > STUCK_TIME) {
       this.stuck = 0;
       this.reverse = REVERSE_TIME;
