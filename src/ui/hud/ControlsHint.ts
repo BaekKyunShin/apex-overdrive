@@ -85,6 +85,8 @@ export class ControlsHint {
     this.retryKey = label;
     this.retry?.remove();
     this.retry = null;
+    // 아래 줄이 한 칸 늘어 작은 창에서 칸 사이를 좁힌다(controls.css).
+    this.root.classList.toggle('is-retry', label !== undefined);
     if (label === undefined) return;
     this.retry = keycapItem({ keys: [label], label: RETRY_LABEL });
     // 「도로로 복귀」(R) 바로 뒤 — 되돌리는 키끼리 붙여 둔다.

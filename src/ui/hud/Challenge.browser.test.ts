@@ -1,6 +1,6 @@
 import '../styles/fonts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { page } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { outcomeView } from '../../app/challengeOutcome';
 import type { SubmitResult } from '../../save/ghostStore';
 import { ControlsHint } from './ControlsHint';
@@ -112,6 +112,44 @@ describe('기록 도전 타워(setSolo)', () => {
     expect(shown('.hud-delta')).toBe(true);
   });
 
+  it('setSolo(false)는 기록 도전에서만 쓰는 것(메모·이름표·안내 카드·결과 판)을 모두 걷는다', () => {
+    hud.setSolo(true);
+    hud.setLapNote('첫 기록 — 비교할 기록 없음');
+    hud.setGhostTag({ x: 640, y: 300, scale: 1 });
+    hud.showChallengeIntro('delete', () => {});
+    hud.showChallengeResult(outcomeView(submit({ newBest: true, carBest: true }), 92410));
+    hud.setSolo(false);
+    hud.update(state({ deltaMs: -420 }), [], DT);
+    expect(shown('.hud-delta')).toBe(true);
+    expect(text('.hud-delta')).toBe('−0.42');
+    expect(shown('.hud-lap__note')).toBe(false);
+    expect(shown('.hud-ghost')).toBe(false);
+    expect(shown('.hud-ci')).toBe(false);
+    expect(shown('.hud-cr')).toBe(false);
+  });
+
+  it('매 프레임 불러도 되도록: 같은 값으로 다시 부르면 DOM을 건드리지 않는다', () => {
+    const calls: [string, () => void][] = [
+      ['setSolo(true)', () => hud.setSolo(true)],
+      ['setLapNote(메모)', () => hud.setLapNote('첫 기록 — 비교할 기록 없음')],
+      ['setLapNote(undefined)', () => hud.setLapNote(undefined)],
+      ['setGhostTag(자리)', () => hud.setGhostTag({ x: 10, y: 20, scale: 0.8 })],
+      ['setGhostTag(null)', () => hud.setGhostTag(null)],
+      ['hideChallengeIntro()', () => hud.hideChallengeIntro()],
+      ['hideResults()', () => hud.hideResults()],
+      ['setSolo(false)', () => hud.setSolo(false)],
+    ];
+    const watch = new MutationObserver(() => {});
+    for (const [name, call] of calls) {
+      call();
+      watch.observe(host, { subtree: true, childList: true, attributes: true, characterData: true });
+      call();
+      const changed = watch.takeRecords();
+      watch.disconnect();
+      expect(changed.map((m) => `${m.type} ${(m.target as Element).className ?? ''} ${m.attributeName ?? ''}`), name).toEqual([]);
+    }
+  });
+
   it('메모가 타워 머리 글자·랩 시간과 겹치지 않는다', async () => {
     await document.fonts.ready;
     hud.setSolo(true);
@@ -201,10 +239,11 @@ describe('처음 안내 카드(showChallengeIntro)', () => {
     expect(text('.hud-ci__line:nth-child(4) kbd')).toBe('Backspace');
   });
 
-  it('카드를 누르면 한 번만 닫힌다(onClose), hideChallengeIntro는 onClose 없이 숨긴다', () => {
+  it('카드를 누르면(실제 포인터 — HUD는 포인터를 통과시키지만 카드는 받는다) 한 번만 닫힌다, hideChallengeIntro는 onClose 없이 숨긴다', async () => {
     const onClose = vi.fn();
     hud.showChallengeIntro('delete', onClose);
-    q('.hud-ci').click();
+    await userEvent.click(q('.hud-ci'));
+    // 닫힌 뒤 늦게 도착한 클릭은 무시한다.
     q('.hud-ci').click();
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(shown('.hud-ci')).toBe(false);
@@ -289,20 +328,22 @@ describe('조작 안내: 다시 시작 키(setRetryKey)', () => {
       [['H'], '안내 숨기기'],
       [['F'], '전체 화면'],
     ]);
+    expect(q('.ctl-hint').classList.contains('is-retry')).toBe(true);
     hint.setRetryKey('Backspace');
     expect(rows()[1]![2]).toEqual([['Backspace'], '다시 시작']);
     hint.setRetryKey(undefined);
     expect(rows()[1]!.some(([, label]) => label === '다시 시작')).toBe(false);
     expect(rows()[1]).toHaveLength(5);
+    expect(q('.ctl-hint').classList.contains('is-retry')).toBe(false);
   });
 
   it('1280×720에서 다시 시작·전체 화면까지 넣은 아래 줄도 한 줄에 들어간다(Backspace 키캡)', async () => {
     const before = { width: window.innerWidth, height: window.innerHeight };
     await page.viewport(1280, 720);
+    const wide = document.createElement('div');
+    wide.style.cssText = 'position:fixed;inset:0';
+    document.body.appendChild(wide);
     try {
-      const wide = document.createElement('div');
-      wide.style.cssText = 'position:fixed;inset:0';
-      document.body.appendChild(wide);
       const hint = new ControlsHint(wide, { fullscreen: true });
       hint.setRetryKey('Backspace');
       hint.setLayout('normal');
@@ -310,8 +351,8 @@ describe('조작 안내: 다시 시작 키(setRetryKey)', () => {
       const tops = [...wide.querySelectorAll('.keys--sub .keys__item')].map((el) => Math.round(el.getBoundingClientRect().top));
       expect(tops).toHaveLength(6);
       expect(new Set(tops).size).toBe(1);
-      wide.remove();
     } finally {
+      wide.remove();
       await page.viewport(before.width, before.height);
     }
   });

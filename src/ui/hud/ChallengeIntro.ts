@@ -1,6 +1,6 @@
 import './controls.css';
 import './challenge.css';
-import { h } from './dom';
+import { HiddenSlot, TextSlot, h } from './dom';
 
 /** 예시 차이(타워의 앞섬 딱지와 같은 모양으로 보여 준다). */
 const SAMPLE_DELTA = '−0.42';
@@ -14,12 +14,15 @@ const SAMPLE_DELTA = '−0.42';
  */
 export class ChallengeIntro {
   private readonly root: HTMLDivElement;
-  private readonly retryCap: HTMLElement;
+  private readonly hidden: HiddenSlot;
+  private readonly retryCap: TextSlot;
   private onClose: (() => void) | null = null;
 
   constructor(parent: HTMLElement) {
-    this.root = h('div', 'hud-ci hud-panel hud-frost', parent);
+    // 뒤 흐림 없음(흐림은 늘 떠 있는 큰 판 넷에만) — 짙은 바탕으로 대비를 낸다(challenge.css).
+    this.root = h('div', 'hud-ci hud-panel', parent);
     this.root.hidden = true;
+    this.hidden = new HiddenSlot(this.root);
     this.root.setAttribute('role', 'dialog');
     this.root.setAttribute('aria-label', '기록 도전 안내');
     h('p', 'hud-ci__line hud-ci__lead', this.root, '반투명한 차 = 내 최고 기록의 주행');
@@ -33,7 +36,7 @@ export class ChallengeIntro {
     h('span', 'hud-delta hud-num is-ahead', delta, SAMPLE_DELTA);
     delta.append(' = 그만큼 앞서는 중');
     const retry = h('p', 'hud-ci__line hud-ci__row', this.root);
-    this.retryCap = h('kbd', 'keys__cap', retry);
+    this.retryCap = new TextSlot(h('kbd', 'keys__cap', retry));
     h('span', 'hud-ci__label', retry, '언제든 다시 시작');
     const foot = h('div', 'hud-ci__foot', this.root);
     h('kbd', 'keys__cap', foot, 'Enter');
@@ -48,13 +51,14 @@ export class ChallengeIntro {
 
   /** retryKey = 다시 시작 키캡 글자(`retryKeyLabel()`: 맥 'delete' · 그 밖 'Backspace'). */
   show(retryKey: string, onClose: () => void): void {
-    this.retryCap.textContent = retryKey;
+    this.retryCap.set(retryKey);
     this.onClose = onClose;
-    this.root.hidden = false;
+    this.hidden.set(false);
   }
 
+  /** 숨긴다(onClose는 부르지 않는다). 이미 숨어 있으면 DOM을 건드리지 않는다. */
   hide(): void {
     this.onClose = null;
-    this.root.hidden = true;
+    this.hidden.set(true);
   }
 }

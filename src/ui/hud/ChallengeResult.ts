@@ -1,5 +1,5 @@
 import './challenge.css';
-import { h } from './dom';
+import { HiddenSlot, h } from './dom';
 import type { ChallengeResultView } from './types';
 
 /** 라틴 글자만으로 된 제목(NEW BEST 같은 순간 알림 낱말)은 넓은 글꼴, 한글 제목은 본문 글꼴. */
@@ -12,10 +12,12 @@ const LATIN = /^[\x20-\x7e]+$/;
  */
 export class ChallengeResult {
   private readonly root: HTMLDivElement;
+  private readonly hidden: HiddenSlot;
 
   constructor(parent: HTMLElement) {
     this.root = h('div', 'hud-cr hud-panel hud-frost', parent);
     this.root.hidden = true;
+    this.hidden = new HiddenSlot(this.root);
     this.root.setAttribute('role', 'status');
   }
 
@@ -33,12 +35,13 @@ export class ChallengeResult {
     });
     if (view.note) h('div', 'hud-cr__note', this.root, view.note);
     // 다시 보일 때마다 들어오는 연출을 처음부터.
-    this.root.hidden = true;
+    this.hidden.set(true);
     void this.root.offsetWidth;
-    this.root.hidden = false;
+    this.hidden.set(false);
   }
 
+  /** 이미 숨어 있으면 DOM을 건드리지 않는다. */
   hide(): void {
-    this.root.hidden = true;
+    this.hidden.set(true);
   }
 }

@@ -20,7 +20,7 @@
 }
 
 /* 첫 판 메모: 차이 딱지 자리(머리 줄 오른쪽 끝). 견줄 기록이 없다는 안내라 색 없이 보조 글자로. */
-.hud-lap__note {
+.hud-lap.is-challenge .hud-lap__note {
   margin-left: auto;
   padding-left: calc(16 * var(--u));
   font-size: var(--fs-12);
@@ -104,8 +104,11 @@
   animation: hud-ci-in var(--t-enter) var(--ease) both;
 }
 
-/* 문장을 읽는 카드라 다른 판보다 조금 짙게(낮 눈·안개에서도 보조 글자 대비 4.5:1). .hud-panel 바탕을 덮는다. */
-.hud-ci.hud-panel {
+/*
+ * 뒤 흐림 없이(흐림은 늘 떠 있는 큰 판 넷에만) 바탕을 짙게: 문장을 읽는 카드라 낮 눈·안개에서도 보조 글자 대비 4.5:1.
+ * hud.css의 `.hud-panel:not(.hud-frost)` 바탕보다 세게(불러오는 순서와 상관없이).
+ */
+.hud .hud-ci.hud-panel {
   background: rgba(var(--ink-rgb), 0.86);
 }
 
@@ -208,22 +211,16 @@
 }
 
 .hud-cr__title.hud-wide {
-  font-size: calc(40 * var(--u));
+  font-size: var(--fs-40);
   line-height: 1;
 }
 
-/* 이름표 │ 시각: 시각은 오른쪽 정렬(숫자 끝이 맞는다), 줄 사이는 헤어라인 */
-.hud-cr__rows {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  column-gap: calc(40 * var(--u));
-}
-
+/* 이름표 │ 시각: 시각은 줄 오른쪽 끝(숫자 끝이 맞는다), 줄 사이는 헤어라인 */
 .hud-cr__row {
-  grid-column: 1 / -1;
-  display: grid;
-  grid-template-columns: subgrid;
+  display: flex;
+  justify-content: space-between;
   align-items: baseline;
+  gap: calc(40 * var(--u));
   padding: calc(9 * var(--u)) 0 calc(8 * var(--u));
   animation: hud-row-in 0.4s cubic-bezier(0.2, 0.9, 0.25, 1) both;
   animation-delay: calc(0.18s + var(--i, 0) * 0.06s);

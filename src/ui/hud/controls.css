@@ -92,8 +92,8 @@
   border-top: 1px solid var(--hair);
 }
 
-/* 기록 도전(다시 시작까지 여섯 칸): 작은 창(1280×720)에서도 한 줄에 들도록 칸 사이만 조금 좁힌다. */
-.ctl-hint .keys--sub:has(> .keys__item:nth-child(6)) {
+/* 기록 도전(아래 줄에 다시 시작이 더해진다): 작은 창(1280×720)에서도 한 줄에 들도록 칸 사이만 조금 좁힌다. */
+.ctl-hint.is-retry .keys--sub {
   column-gap: calc(18 * var(--u));
 }
 

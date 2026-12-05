@@ -26,28 +26,34 @@ export class LapPanel {
   private readonly deltaHidden: HiddenSlot;
   private readonly ahead: ClassSlot;
   private readonly behind: ClassSlot;
-  private readonly root: HTMLElement;
-  private readonly headLabel: HTMLElement;
-  private readonly bestLabel: HTMLElement;
-  private readonly countEl: HTMLElement;
-  private readonly totalEl: HTMLElement;
-  private readonly note: HTMLElement;
+  private readonly challenge: ClassSlot;
+  private readonly headLabel: TextSlot;
+  private readonly bestLabel: TextSlot;
+  private readonly countHidden: HiddenSlot;
+  private readonly totalHidden: HiddenSlot;
+  private readonly note: TextSlot;
+  private readonly noteHidden: HiddenSlot;
   private noted = false;
 
   constructor(parent: HTMLElement) {
     const root = h('div', 'hud-lap', parent);
-    this.root = root;
+    this.challenge = new ClassSlot(root, 'is-challenge');
     const head = h('div', 'hud-lap__head', root);
-    this.headLabel = h('span', 'hud-k', head, LABELS.race.head);
-    this.countEl = h('span', 'hud-lap__count hud-num', head);
-    this.totalEl = h('span', 'hud-lap__total hud-num', head);
-    this.count = new TextSlot(this.countEl);
-    this.total = new TextSlot(this.totalEl);
+    this.headLabel = new TextSlot(h('span', 'hud-k', head));
+    this.headLabel.set(LABELS.race.head);
+    const count = h('span', 'hud-lap__count hud-num', head);
+    const total = h('span', 'hud-lap__total hud-num', head);
+    this.count = new TextSlot(count);
+    this.total = new TextSlot(total);
+    this.countHidden = new HiddenSlot(count);
+    this.totalHidden = new HiddenSlot(total);
     const delta = h('span', 'hud-delta hud-num', head);
     delta.hidden = true;
     // 메모는 머리 줄 안에 자리를 차지한다(긴 한글이라 떠 있는 딱지처럼 두면 머리 글자와 겹친다).
-    this.note = h('span', 'hud-lap__note', head);
-    this.note.hidden = true;
+    const note = h('span', 'hud-lap__note', head);
+    note.hidden = true;
+    this.note = new TextSlot(note);
+    this.noteHidden = new HiddenSlot(note);
 
     const main = h('div', 'hud-lap__main', root);
     this.time = new TextSlot(h('span', 'hud-lap__time hud-num', main));
@@ -58,7 +64,8 @@ export class LapPanel {
 
     const splits = h('div', 'hud-lap__splits', root);
     const best = h('div', 'hud-lap__split is-best', splits);
-    this.bestLabel = h('span', 'hud-k', best, LABELS.race.best);
+    this.bestLabel = new TextSlot(h('span', 'hud-k', best));
+    this.bestLabel.set(LABELS.race.best);
     const bestValue = h('span', 'hud-lap__best hud-num is-empty', best);
     this.best = new TextSlot(bestValue);
     this.bestEmpty = new ClassSlot(bestValue, 'is-empty');
@@ -69,21 +76,24 @@ export class LapPanel {
     this.lastEmpty = new ClassSlot(lastValue, 'is-empty');
   }
 
-  /** 기록 도전 표시로(true) / 레이스 표시로(false). */
+  /** 기록 도전 표시로(true) / 레이스 표시로(false). 같은 값이면 DOM을 건드리지 않는다. */
   setChallenge(on: boolean): void {
     const l = on ? LABELS.challenge : LABELS.race;
-    this.root.classList.toggle('is-challenge', on);
-    this.headLabel.textContent = l.head;
-    this.bestLabel.textContent = l.best;
-    this.countEl.hidden = on;
-    this.totalEl.hidden = on;
+    this.challenge.set(on);
+    this.headLabel.set(l.head);
+    this.bestLabel.set(l.best);
+    this.countHidden.set(on);
+    this.totalHidden.set(on);
   }
 
-  /** 차이 딱지 자리 메모(예: 첫 판 「첫 기록 — 비교할 기록 없음」). 있는 동안 차이 숫자는 숨긴다. undefined면 지운다. */
+  /**
+   * 차이 딱지 자리 메모(예: 첫 판 「첫 기록 — 비교할 기록 없음」). 있는 동안 차이 숫자는 숨긴다. undefined면 지운다.
+   * 같은 값이면 DOM을 건드리지 않는다.
+   */
   setNote(text: string | undefined): void {
     this.noted = text !== undefined;
-    this.note.textContent = text ?? '';
-    this.note.hidden = !this.noted;
+    this.note.set(text ?? '');
+    this.noteHidden.set(!this.noted);
     if (this.noted) this.deltaHidden.set(true);
   }
 

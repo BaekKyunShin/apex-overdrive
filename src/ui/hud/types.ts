@@ -103,12 +103,18 @@ export interface GhostTagPlacement {
 }
 
 /**
+ * 기록 도전 결과 종류 — `src/app/challengeOutcome.ts`의 OutcomeKind와 같은 목록(ui가 app을 가져오지 않게 따로 적는다.
+ * 어긋나면 결과 판 시험이 outcomeView 결과를 그대로 넘기는 곳에서 타입 검사가 깨진다).
+ */
+export type ChallengeOutcomeKind = 'first' | 'best' | 'carBest' | 'tie' | 'close' | 'slower' | 'unsaved';
+
+/**
  * 기록 도전 결과 판에 그릴 것(`src/app/challengeOutcome.ts`의 OutcomeView가 그대로 맞는다).
  * tone: best = 보라(--best), behind = 노랑(--caution) — 숫자에만.
  */
 export interface ChallengeResultView {
-  /** 결과 종류(first·best·…). best면 차이 숫자가 1.5초 크게 떴다가 돌아온다. */
-  kind?: string;
+  /** 결과 종류. best면 차이 숫자가 1.5초 크게 떴다가 돌아온다. */
+  kind?: ChallengeOutcomeKind;
   title?: string;
   rows: readonly { k: string; v: string; tone?: 'best' | 'behind' }[];
   note?: string;

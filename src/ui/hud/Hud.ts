@@ -5,7 +5,7 @@ import './challenge.css';
 import { Banner } from './Banner';
 import { ChallengeIntro } from './ChallengeIntro';
 import { ChallengeResult } from './ChallengeResult';
-import { h } from './dom';
+import { ClassSlot, h } from './dom';
 import { DriftMeter } from './DriftMeter';
 import { EdgeFlash } from './EdgeFlash';
 import { GhostTag } from './GhostTag';
@@ -35,6 +35,7 @@ export type {
   ChainHudEvent,
   ChainHudLink,
   ChainHudState,
+  ChallengeOutcomeKind,
   ChallengeResultView,
   DriftHudEvent,
   DriftHudState,
@@ -67,9 +68,11 @@ export class Hud {
   private readonly ghostTag: GhostTag;
   private readonly challengeIntro: ChallengeIntro;
   private readonly challengeResult: ChallengeResult;
+  private readonly solo: ClassSlot;
 
   constructor(parent: HTMLElement) {
     this.root = h('div', 'hud', parent);
+    this.solo = new ClassSlot(this.root, 'is-solo');
     // 니어미스 가장자리 번쩍임은 다른 판보다 아래에 깔리도록 먼저 붙인다.
     this.edges = new EdgeFlash(this.root);
     // 반투명한 차 이름표도 장면 위 글자라 다른 판들보다 아래에 깐다(타워·알림·결과가 덮는다).
@@ -96,13 +99,23 @@ export class Hud {
   /**
    * 기록 도전(혼자 한 바퀴): 순위표·순위 배지·니어미스·추월 보상·스킬 체인을 숨기고(루트 클래스 is-solo)
    * 타워를 기록 도전 표시로(머리 「기록 도전」, 「최고」 → 「목표」, 「직전」 = 바로 전 시도). 속도계·부스트는 그대로.
+   * false면 기록 도전에서만 쓰는 것(타워 메모·이름표·안내 카드·결과 판)도 모두 걷는다.
+   * 같은 값으로 다시 불러도 DOM을 건드리지 않는다.
    */
   setSolo(on: boolean): void {
-    this.root.classList.toggle('is-solo', on);
+    this.solo.set(on);
     this.lap.setChallenge(on);
+    if (on) return;
+    this.lap.setNote(undefined);
+    this.ghostTag.set(null);
+    this.challengeIntro.hide();
+    this.challengeResult.hide();
   }
 
-  /** 타워 차이 딱지 자리 메모(첫 판 「첫 기록 — 비교할 기록 없음」). 있는 동안 차이 숫자는 숨긴다. undefined면 차이 숫자를 보인다. */
+  /**
+   * 타워 차이 딱지 자리 메모(첫 판 「첫 기록 — 비교할 기록 없음」). 있는 동안 차이 숫자는 숨긴다. undefined면 차이 숫자를 보인다.
+   * 같은 값이면 DOM을 건드리지 않는다.
+   */
   setLapNote(text: string | undefined): void {
     this.lap.setNote(text);
   }
