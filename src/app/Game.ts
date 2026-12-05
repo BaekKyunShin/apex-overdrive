@@ -79,7 +79,7 @@ import { FixedStepper } from './fixedStep';
 import { PeriodSampler } from './framePeriod';
 import type { LaunchParams } from './launchParams';
 import { rivalLineup, type RivalEntry } from './lineup';
-import { MenuStage, STAGE, Settled, inCameraZone, isStageScreen, openSide, stageCar, stageFocus, stageToWorld, type StageFocus, type StageRoom } from './menuStage';
+import { MenuStage, STAGE, Settled, inCameraZone, openSide, stageCar, stageFocus, stageFor, stageToWorld, type StageFocus, type StageRoom } from './menuStage';
 import { PerfProbe, type PerfReading } from './perfProbe';
 import { raceInfo } from './raceInfo';
 import { Rivals } from './Rivals';
@@ -1373,7 +1373,8 @@ export class Game {
     this.menuStage = screen;
     // 차고에 들어올 때 타던 차는 보관함에서 밀려나지 않게 한다: 여러 대를 둘러보다 되돌아가도 바로 나온다.
     if (screen === 'garage') this.carModels.pin(this.carKey());
-    if (isStageScreen(screen)) this.stage.setScreen(screen, this.stageFresh);
+    const shot = stageFor(screen);
+    if (shot) this.stage.setScreen(shot, this.stageFresh);
   }
 
   /** 진행 중인 레이스 요약(일시정지 화면용): 순위·랩·이번 레이스 최고 랩, 기록 도전이면 목표·지금 차이. 레이스 중이 아니면 없음. */
