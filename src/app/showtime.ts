@@ -28,6 +28,8 @@ export const SHOW = {
   /** 건너뛸 때 검은 화면으로 닫히는 시간, 다시 열리는 시간. */
   dipIn: 0.14,
   dipOut: 0.34,
+  /** 기록 도전 다시 시작: 검은 화면에서 열리는 시간(장면은 다시 짓지 않는다). */
+  retryDip: 0.2,
   /** 시네마틱 끝에서 레터박스가 걷히는 시간. */
   barsOut: 0.9,
   /** 타이틀 카드(드론 샷 동안): 나타나기 시작·다 보임·사라지기 시작·다 사라짐. */
@@ -96,16 +98,18 @@ export interface HintState {
   phase: ShowPhase;
   /** GO 뒤 흐른 시간(초). */
   sinceGo: number;
-  /** H로 직접 켜고 끈 값(없으면 null). */
-  manual: boolean | null;
+  /** H로 직접 켜고 끈 값(없거나 null이면 정하지 않음). */
+  manual?: boolean | null;
+  /** 조용한 판(기록 도전에서 그 페이지 첫 판 뒤): 저절로는 띄우지 않는다. */
+  quiet?: boolean;
 }
 
 /**
  * 조작 안내: 매 레이스의 카운트다운 동안은 가운데에 크게, 출발하면 아래로 내려가 몇 초 더(SHOW.hintAfterGo).
- * H로 직접 켜고 끈 값이 우선(켜 두면 카운트다운에는 크게, 달리는 중에는 아래).
+ * 조용한 판은 저절로 띄우지 않는다. H로 직접 켜고 끈 값이 우선(켜 두면 카운트다운에는 크게, 달리는 중에는 아래).
  */
 export function hintLayout(s: HintState): HintLayout {
-  const on = s.manual ?? (s.phase === 'grid' || (s.phase === 'race' && s.sinceGo < SHOW.hintAfterGo));
+  const on = s.manual ?? (!s.quiet && (s.phase === 'grid' || (s.phase === 'race' && s.sinceGo < SHOW.hintAfterGo)));
   if (!on) return 'off';
   return s.phase === 'grid' ? 'big' : 'normal';
 }
@@ -116,29 +120,39 @@ export class Showtime {
   t = 0;
   /** 결승 통과 뒤 흐른 시간(결과표 단계에서도 계속 센다). */
   finishT = 0;
-  private readonly opts: ShowOptions;
+  private opts: ShowOptions;
   /** 건너뛰기: 검은 화면으로 닫히는 중(초, 아니면 −1)과 다시 열리는 중. */
   private dipIn = -1;
   private dipOut = -1;
+  /** 이번에 검은 화면에서 열리는 데 걸리는 시간(초). */
+  private dipLength: number = SHOW.dipOut;
   private readonly events: ShowEvent[] = [];
   /** 이번 시네마틱 길이(초): 트랙에 항공 첫 컷이 있으면 더 길다(cinematic.introDuration). */
   private introLength = INTRO_DURATION;
 
   constructor(opts: ShowOptions) {
-    this.opts = opts;
+    this.opts = { ...opts };
+  }
+
+  /** 연출 옵션을 바꾼다(기록 도전은 시네마틱·결승 연출 없이, 레이스로 돌아가면 원래대로). 다음 begin부터 적용된다. */
+  setOptions(opts: ShowOptions): void {
+    this.opts = { ...opts };
   }
 
   /**
    * 새 레이스: 시네마틱부터(연출을 끄면 곧바로 그리드). withIntro = false(다시 하기)면 시네마틱 없이
    * 검은 화면에서 열리며 바로 카운트다운. 시작 단계를 돌려준다.
+   * dip = 검은 화면에서 열리는 시간(초). 주지 않으면 연출을 켰을 때의 다시 하기만 SHOW.dipOut, 그 밖에는 암전 없음.
    */
-  begin(withIntro = true, introLength = INTRO_DURATION): ShowPhase {
+  begin(withIntro = true, introLength = INTRO_DURATION, dip?: number): ShowPhase {
     this.introLength = introLength;
     this.phase = this.opts.intro && withIntro ? 'intro' : 'grid';
     this.t = 0;
     this.finishT = 0;
     this.dipIn = -1;
-    this.dipOut = this.opts.intro && !withIntro ? 0 : -1;
+    const open = this.phase === 'intro' ? 0 : (dip ?? (this.opts.intro ? SHOW.dipOut : 0));
+    this.dipLength = open;
+    this.dipOut = open > 0 ? 0 : -1;
     return this.phase;
   }
 
@@ -156,7 +170,7 @@ export class Showtime {
     this.t += dt;
     if (this.dipOut >= 0) {
       this.dipOut += dt;
-      if (this.dipOut >= SHOW.dipOut) this.dipOut = -1;
+      if (this.dipOut >= this.dipLength) this.dipOut = -1;
     }
     switch (this.phase) {
       case 'intro':
@@ -166,6 +180,7 @@ export class Showtime {
             this.enter('grid', 'introEnd');
             this.dipIn = -1;
             this.dipOut = 0;
+            this.dipLength = SHOW.dipOut;
           }
         } else if (this.t >= this.introLength) this.enter('grid', 'introEnd');
         break;
@@ -234,7 +249,7 @@ export class Showtime {
   /** 검은 화면(건너뛰기 전환, 0~1). */
   get fade(): number {
     if (this.dipIn >= 0) return clamp(this.dipIn / SHOW.dipIn, 0, 1);
-    if (this.dipOut >= 0) return 1 - smoothstep(0, SHOW.dipOut, this.dipOut);
+    if (this.dipOut >= 0) return 1 - smoothstep(0, this.dipLength, this.dipOut);
     return 0;
   }
 

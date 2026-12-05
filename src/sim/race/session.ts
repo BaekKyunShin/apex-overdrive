@@ -93,6 +93,17 @@ export class RaceSession {
     }
   }
 
+  /**
+   * 플레이어를 지금 완주시킨다(atMs = 완주 시각). 기록 도전은 랩을 Infinity로 두어 세션이 스스로 끝나지 않고,
+   * 틱 단위로 잰 SoloRun의 랩 시각으로 여기서 끝낸다. 이미 끝났으면 아무것도 하지 않는다.
+   */
+  finishPlayer(atMs: number): void {
+    const me = this.entrants.find((e) => e.isPlayer);
+    if (!me || me.finishedAtMs !== undefined) return;
+    me.finishedAtMs = atMs;
+    this.phase = 'finished';
+  }
+
   standings(): Standing[] {
     return standings(this.entrants.map((e) => ({ id: e.id, distance: e.progress.distance, finishedAtMs: e.finishedAtMs })));
   }
