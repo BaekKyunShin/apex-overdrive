@@ -355,6 +355,8 @@ describe('GhostCar(반투명한 차)', () => {
     const ghost = new GhostCar(new Scene());
     await ghost.show(MAZDA, false);
     const mat = colorMeshes(ghost.root!)[0]!.material as ShaderMaterial;
+    // 셰이더를 다시 짓지 않는다: apply가 needsUpdate를 올리면 version이 바뀐다.
+    const v0 = mat.version;
     const light = () => mat.uniforms['uLight']!.value as number;
     ghost.apply({ time: 'day', headlights: false });
     expect(light()).toBe(1);
@@ -366,7 +368,7 @@ describe('GhostCar(반투명한 차)', () => {
     expect(light()).toBeLessThan(0.5);
     expect(light()).toBeGreaterThan(0.15);
     expect(ghost.headlights).toBe(1);
-    expect(colorMeshes(ghost.root!)[0]!.material).toBe(mat);
+    expect(mat.version).toBe(v0);
     ghost.dispose();
   }, 60_000);
 
@@ -384,6 +386,8 @@ describe('GhostCar(반투명한 차)', () => {
     const ghost = new GhostCar(new Scene());
     await ghost.show(MAZDA, false);
     const mat = colorMeshes(ghost.root!)[0]!.material as ShaderMaterial;
+    // 셰이더를 다시 짓지 않는다: apply가 needsUpdate를 올리면 version이 바뀐다.
+    const v0 = mat.version;
     const rim = () => mat.uniforms['uRimLight']!.value as number;
     ghost.apply({ time: 'day', headlights: false });
     expect(rim()).toBe(1);
@@ -394,7 +398,7 @@ describe('GhostCar(반투명한 차)', () => {
       expect(rim(), time).toBeGreaterThanOrEqual(0.85);
       expect(rim(), time).toBeGreaterThan(mat.uniforms['uLight']!.value as number);
     }
-    expect(colorMeshes(ghost.root!)[0]!.material).toBe(mat);
+    expect(mat.version).toBe(v0);
     ghost.dispose();
   }, 60_000);
 
