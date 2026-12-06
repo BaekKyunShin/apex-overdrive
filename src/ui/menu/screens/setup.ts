@@ -36,7 +36,7 @@ function asNumerals(pick: PickHandle<number>, choices: readonly Choice<number>[]
 /** 기록 도전 설정의 고정 문구(설계 문서 2-1·2-6). */
 const CHALLENGE_TEXT = {
   volatile: '이 브라우저에서는 기록을 저장할 수 없어 창을 닫으면 사라집니다',
-  dropped: '저장된 기록을 읽지 못해 비웠습니다',
+  dropped: '저장된 기록을 읽지 못해 지웠습니다',
 } as const;
 
 /**

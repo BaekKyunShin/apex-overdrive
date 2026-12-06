@@ -45,13 +45,13 @@ const texts = (t: { notes: readonly { text: string }[] }): string[] => t.notes.m
 describe('challengeTarget — 설정 화면의 목표 줄', () => {
   it('기록이 없으면 첫 기록이 된다고 알린다(맥락 없음)', () => {
     expect(challengeTarget(undefined, { carId: 'porsche-911-gt3-rs', assists: 0 })).toEqual({
-      goal: '아직 기록 없음 — 이번 주행이 첫 기록이 됩니다',
+      goal: '이번 주행이 첫 기록이 됩니다',
       notes: [],
     });
   });
 
   it('최고 기록이 버려진 칸(차별 시각만 남음)도 기록 없음이다', () => {
-    expect(challengeTarget({ carBest: { 'mazda-rx7': 90000 } }, { carId: 'mazda-rx7', assists: 0 }).goal).toBe('아직 기록 없음 — 이번 주행이 첫 기록이 됩니다');
+    expect(challengeTarget({ carBest: { 'mazda-rx7': 90000 } }, { carId: 'mazda-rx7', assists: 0 }).goal).toBe('이번 주행이 첫 기록이 됩니다');
   });
 
   it('같은 차·같은 보조·같은 물리 버전이면 목표 시각만(게임 표기, 소수 세 자리)', () => {
@@ -141,8 +141,8 @@ describe('surfaceLine — 날씨 줄 옆: 어느 기록과 겨루는지(한 문�
     expect(surfaceLine('snow')).toBe('눈 덮인 노면 기록과 겨룹니다');
   });
 
-  it('안개도 한 줄: 맑은 날의 마른 노면 기록과 겨룬다', () => {
-    expect(surfaceLine('fog')).toBe('안개는 맑은 날의 마른 노면 기록과 겨룹니다');
+  it('안개도 한 줄: 안개 속에서도 마른 노면 기록과 겨룬다', () => {
+    expect(surfaceLine('fog')).toBe('안개 속에서도 마른 노면 기록과 겨룹니다');
   });
 });
 

@@ -577,7 +577,7 @@ describe('기록 도전 설정 — 레이스 설정과 같은 부품, 랩·상�
     expect(save.data.last.weather).toBe('rain');
     expect(surface()).toEqual(['젖은 노면 기록과 겨룹니다']);
     await press('{ArrowRight}');
-    expect(surface()).toEqual(['안개는 맑은 날의 마른 노면 기록과 겨룹니다']);
+    expect(surface()).toEqual(['안개 속에서도 마른 노면 기록과 겨룹니다']);
     await press('{ArrowRight}');
     expect(surface()).toEqual(['눈 덮인 노면 기록과 겨룹니다']);
   });
@@ -601,7 +601,7 @@ describe('기록 도전 설정 — 목표 줄', () => {
 
   it('기록이 없으면 첫 기록이 된다는 한 줄뿐(레이스 기록과 따로 센다는 설명 줄은 없다)', () => {
     openChallenge();
-    expect(goal()).toBe('아직 기록 없음 — 이번 주행이 첫 기록이 됩니다');
+    expect(goal()).toBe('이번 주행이 첫 기록이 됩니다');
     expect(q('.mn-setup__goal-v').classList.contains('is-empty')).toBe(true);
     expect(notes()).toEqual([]);
     expect(root().querySelector('.mn-setup__about')).toBeNull();
@@ -642,11 +642,11 @@ describe('기록 도전 설정 — 목표 줄', () => {
     openChallenge(undefined, ghosts);
     expect(goal()).toBe('1:32.410');
     await userEvent.click(option('날씨', '비'));
-    expect(goal()).toBe('아직 기록 없음 — 이번 주행이 첫 기록이 됩니다');
+    expect(goal()).toBe('이번 주행이 첫 기록이 됩니다');
     await userEvent.click(option('날씨', '안개'));
     expect(goal()).toBe('1:32.410');
     await userEvent.click(option('트랙', '네오 시티 서킷'));
-    expect(goal()).toBe('아직 기록 없음 — 이번 주행이 첫 기록이 됩니다');
+    expect(goal()).toBe('이번 주행이 첫 기록이 됩니다');
   });
 });
 
@@ -660,7 +660,7 @@ describe('기록 도전 설정 — 저장 경고', () => {
     const ghosts = new GhostStore(memoryStorage());
     ghosts.dropped = true;
     const first = openChallenge(undefined, ghosts);
-    expect(all('.mn-warn').map((w) => w.textContent)).toEqual(['저장된 기록을 읽지 못해 비웠습니다']);
+    expect(all('.mn-warn').map((w) => w.textContent)).toEqual(['저장된 기록을 읽지 못해 지웠습니다']);
     expect(ghosts.dropped).toBe(false);
     first.menu.show('challenge');
     expect(root().querySelector('.mn-warn')).toBeNull();

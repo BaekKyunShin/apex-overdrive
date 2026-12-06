@@ -41,7 +41,7 @@ export interface ChallengeTarget {
   notes: TargetNote[];
 }
 
-const EMPTY_GOAL = '아직 기록 없음 — 이번 주행이 첫 기록이 됩니다';
+const EMPTY_GOAL = '이번 주행이 첫 기록이 됩니다';
 
 /** 받침 있는 한글 음절의 받침 번호(없으면 0, ㄹ = 8). 한글 음절이 아니면 undefined. */
 function jongseong(ch: string): number | undefined {
@@ -118,10 +118,10 @@ export function challengeTarget(slot: ChallengeSlot | undefined, sel: ChallengeS
   return { goal: `목표 ${time}`, time, notes };
 }
 
-/** 날씨 줄 옆 한 문장: 어느 노면 기록과 겨루는지. 안개는 맑은 날과 같은 칸이라 그것까지 한 문장에. */
+/** 날씨 줄 옆 한 문장: 어느 노면 기록과 겨루는지. 안개는 맑은 날과 같은 칸(마른 노면)이라 그것까지 한 문장에. */
 export function surfaceLine(weather: Weather): string {
   const label = SURFACE_RECORD_LABEL[surfaceOf(weather)];
-  return weather === 'fog' ? `안개는 맑은 날의 ${label}과 겨룹니다` : `${label}과 겨룹니다`;
+  return weather === 'fog' ? `안개 속에서도 ${label}과 겨룹니다` : `${label}과 겨룹니다`;
 }
 
 /** 기록 화면 칸의 노면 이름(「기록」을 뺀 것 — 줄 이름이 「기록 도전」이다). */
