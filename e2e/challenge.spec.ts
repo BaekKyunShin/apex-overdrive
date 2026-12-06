@@ -56,7 +56,8 @@ test('다시 시작 → 안내 카드 → 반투명한 차와 겨루기 → 주�
   test.setTimeout(300_000);
   const errors = watchErrors(page);
   await page.setViewportSize({ width: 1280, height: 720 });
-  await page.goto(DIRECT);
+  // 시험 스위치 keepinputs=1을 붙여 둔다: 배포 빌드는 그것을 무시해야 한다(아래 5번 — 자동 주행 판의 조작 기록이 비어 있다).
+  await page.goto(`${DIRECT}&keepinputs=1`);
   await expect(page.locator('html')).toHaveAttribute('data-ready', '1');
   const phase = page.locator('html');
   const result = page.locator('.hud-cr');
@@ -113,7 +114,7 @@ test('다시 시작 → 안내 카드 → 반투명한 차와 겨루기 → 주�
   expect(slot?.best?.trackId).toBe('coast');
   expect(slot?.best?.surface).toBe('dry');
   expect(slot?.best?.lapMs).toBeGreaterThan(30_000);
-  // 배포 빌드의 자동 주행 판은 조작 기록을 남기지 않는다(시험 스위치 keepinputs는 개발·시험 빌드에서만).
+  // 배포 빌드는 주소의 keepinputs=1을 무시한다: 자동 주행 판은 조작 기록을 남기지 않는다(스위치는 개발·시험 빌드에서만).
   expect(slot?.best?.inputs).toBe('');
   expect(errors).toEqual([]);
 });
