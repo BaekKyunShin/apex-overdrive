@@ -68,7 +68,6 @@ describe('ChallengeSession', () => {
     expect(s.targetEntry).toBeUndefined();
     expect(s.opponent).toBeUndefined();
     expect(s.opponentEntry).toBeUndefined();
-    expect(s.previousMs).toBeUndefined();
     expect(s.attempts).toBe(0);
     expect(s.starts).toBe(1);
     const input = emptyInput();
@@ -89,7 +88,6 @@ describe('ChallengeSession', () => {
     expect(store.slot('proving', 'dry')?.best).toEqual(f.entry);
     expect(s.target?.lapMs).toBe(lapMs);
     expect(s.targetEntry).toBe(f.entry);
-    expect(s.previousMs).toBe(lapMs);
     expect(s.attempts).toBe(1);
     // 움직임·표지는 결승선까지(뒤 감속 주행은 남기지 않는다): 4틱마다 한 프레임, 10m마다 한 표지.
     expect(decodeMotion(fromBase64(f.entry.motion)).length).toBe(Math.floor(s.run.ticks / 4) + 1);
@@ -215,7 +213,6 @@ describe('ChallengeSession', () => {
     expect(s.opponent?.lapMs).toBe(slow);
     expect(s.opponentEntry?.lapMs).toBe(slow);
     expect(s.gapMs()).toBeCloseTo(fast - slow, 6);
-    expect(s.previousMs).toBe(fast);
     s.reset();
     expect(s.opponent?.lapMs).toBe(fast);
     expect(s.opponentEntry).toBe(f.entry);
@@ -230,7 +227,6 @@ describe('ChallengeSession', () => {
     expect(b.targetEntry?.lapMs).toBe(lapMs);
     expect(b.target?.lapMs).toBe(lapMs);
     expect(b.attempts).toBe(0);
-    expect(b.previousMs).toBeUndefined();
   });
 
   it('저장된 움직임·표지가 깨졌으면 목표 없이 시작한다(예외 없이)', () => {
@@ -288,7 +284,7 @@ describe('ChallengeSession', () => {
   it('저장소가 받지 않는 기록이어도 결과는 돌려주고 목표는 그대로다', () => {
     const store = new GhostStore(new MemStorage());
     const s = session(store, { ...SETUP, paint: Number.NaN });
-    const lapMs = lap(s);
+    lap(s);
     let f: ReturnType<ChallengeSession['finish']> | undefined;
     expect(() => (f = s.finish())).not.toThrow();
     expect(f!.saved).toBe(false);
@@ -298,7 +294,6 @@ describe('ChallengeSession', () => {
     expect(f!.view.note).toBeUndefined();
     expect(store.slot('proving', 'dry')).toBeUndefined();
     expect(s.target).toBeUndefined();
-    expect(s.previousMs).toBe(lapMs);
     expect(s.attempts).toBe(1);
   });
 
@@ -323,7 +318,6 @@ describe('ChallengeSession', () => {
     s.reset();
     expect(store.slot('proving', 'dry')?.best?.lapMs).toBe(lapMs);
     expect(s.attempts).toBe(1);
-    expect(s.previousMs).toBe(lapMs);
     expect(s.opponent?.lapMs).toBe(lapMs);
     expect(s.starts).toBe(2);
   });

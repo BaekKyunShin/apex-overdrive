@@ -8,6 +8,7 @@ import { CinemaOverlay } from '../src/ui/hud/Cinema';
 import { ControlsHint } from '../src/ui/hud/ControlsHint';
 import { Hud, type HudState, type MinimapMarker, type NotifyKind, type ResultRow, type SectorColor, type StandingRow } from '../src/ui/hud/Hud';
 import { outcomeView } from '../src/app/challengeOutcome';
+import { FIRST_RUN_NOTE } from '../src/app/challengeMode';
 import type { SubmitResult } from '../src/save/ghostStore';
 import { retryKeyLabel } from '../src/ui/kit/platform';
 import { PromptBar } from '../src/ui/kit/promptBar';
@@ -566,7 +567,7 @@ async function main(): Promise<void> {
     hud.setSolo(true);
     hint.setRetryKey(retryKey);
     const target = { bestLapMs: 92410, lastLapMs: 93105 };
-    if (challenge === 'first') hud.setLapNote('첫 기록 — 비교할 기록 없음');
+    if (challenge === 'first') hud.setLapNote(FIRST_RUN_NOTE);
     lab.override =
       challenge === 'first'
         ? { bestLapMs: undefined, lastLapMs: undefined, deltaMs: undefined }

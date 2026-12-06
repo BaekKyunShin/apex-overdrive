@@ -40,11 +40,13 @@ let hud: Hud;
 const q = <T extends Element = HTMLElement>(sel: string): T => host.querySelector<T>(sel)!;
 const text = (sel: string): string => q(sel).textContent ?? '';
 /** 실제로 화면에 그려지는가(조상까지 display: none이 아니고 크기가 있다). */
-const shown = (sel: string): boolean => {
-  const el = host.querySelector<HTMLElement>(sel);
-  if (!el) return false;
+const shownEl = (el: HTMLElement): boolean => {
   const r = el.getBoundingClientRect();
   return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden';
+};
+const shown = (sel: string): boolean => {
+  const el = host.querySelector<HTMLElement>(sel);
+  return el !== null && shownEl(el);
 };
 
 beforeEach(() => {
@@ -60,7 +62,7 @@ afterEach(() => {
 });
 
 describe('기록 도전 타워(setSolo)', () => {
-  it('순위표·순위 배지·스킬 체인·니어미스 번쩍임을 숨기고, 타워 머리를 「기록 도전」으로, 「최고」를 「목표」로', () => {
+  it('순위표·순위 배지·스킬 체인·니어미스 번쩍임을 숨기고, 타워 머리를 「기록 도전」으로, 「최고」를 「목표」로, 「직전」 칸은 뺀다', () => {
     hud.setStandings([{ id: 'p', position: 1, name: '911 GT3 RS', gapMs: 0, isPlayer: true }], [null, null, null]);
     hud.update(state({ position: 1, totalCars: 8 }), [], DT);
     expect(shown('.hud-stand')).toBe(true);
@@ -77,14 +79,16 @@ describe('기록 도전 타워(setSolo)', () => {
     expect(text('.hud-lap__head .hud-k')).toBe('기록 도전');
     expect(q('.hud-lap__count').hidden).toBe(true);
     expect(q('.hud-lap__total').hidden).toBe(true);
-    expect([...host.querySelectorAll('.hud-lap__split .hud-k')].map((e) => e.textContent)).toEqual(['목표', '직전']);
+    // 아래 줄은 「목표 …」만(레이스 타워의 「직전」은 기록 도전에서 뺀다).
+    const splits = (): (string | null)[] => [...host.querySelectorAll<HTMLElement>('.hud-lap__split')].filter((e) => shownEl(e)).map((e) => e.querySelector('.hud-k')!.textContent);
+    expect(splits()).toEqual(['목표']);
     // 속도계·부스트는 그대로
     expect(shown('.hud-cluster')).toBe(true);
 
     hud.setSolo(false);
     expect(text('.hud-lap__head .hud-k')).toBe('랩');
     expect(q('.hud-lap__count').hidden).toBe(false);
-    expect([...host.querySelectorAll('.hud-lap__split .hud-k')].map((e) => e.textContent)).toEqual(['최고', '직전']);
+    expect(splits()).toEqual(['최고', '직전']);
     expect(shown('.hud-stand')).toBe(true);
   });
 
@@ -101,10 +105,10 @@ describe('기록 도전 타워(setSolo)', () => {
 
   it('첫 판 메모: 차이 딱지 자리에 글자, 차이 숫자는 숨긴다. undefined면 되돌린다', () => {
     hud.setSolo(true);
-    hud.setLapNote('첫 기록 — 비교할 기록 없음');
+    hud.setLapNote('첫 기록');
     hud.update(state({ deltaMs: -420 }), [], DT);
     expect(shown('.hud-lap__note')).toBe(true);
-    expect(text('.hud-lap__note')).toBe('첫 기록 — 비교할 기록 없음');
+    expect(text('.hud-lap__note')).toBe('첫 기록');
     expect(shown('.hud-delta')).toBe(false);
     hud.setLapNote(undefined);
     hud.update(state({ deltaMs: -420 }), [], DT);
@@ -114,7 +118,7 @@ describe('기록 도전 타워(setSolo)', () => {
 
   it('setSolo(false)는 기록 도전에서만 쓰는 것(메모·이름표·안내 카드·결과 판)을 모두 걷는다', () => {
     hud.setSolo(true);
-    hud.setLapNote('첫 기록 — 비교할 기록 없음');
+    hud.setLapNote('첫 기록');
     hud.setGhostTag({ x: 640, y: 300, scale: 1 });
     hud.showChallengeIntro('delete', () => {});
     hud.showChallengeResult(outcomeView(submit({ newBest: true, carBest: true }), 92410));
@@ -131,7 +135,7 @@ describe('기록 도전 타워(setSolo)', () => {
   it('매 프레임 불러도 되도록: 같은 값으로 다시 부르면 DOM을 건드리지 않는다', () => {
     const calls: [string, () => void][] = [
       ['setSolo(true)', () => hud.setSolo(true)],
-      ['setLapNote(메모)', () => hud.setLapNote('첫 기록 — 비교할 기록 없음')],
+      ['setLapNote(메모)', () => hud.setLapNote('첫 기록')],
       ['setLapNote(undefined)', () => hud.setLapNote(undefined)],
       ['setGhostTag(자리)', () => hud.setGhostTag({ x: 10, y: 20, scale: 0.8 })],
       ['setGhostTag(null)', () => hud.setGhostTag(null)],
@@ -153,7 +157,7 @@ describe('기록 도전 타워(setSolo)', () => {
   it('메모가 타워 머리 글자·랩 시간과 겹치지 않는다', async () => {
     await document.fonts.ready;
     hud.setSolo(true);
-    hud.setLapNote('첫 기록 — 비교할 기록 없음');
+    hud.setLapNote('첫 기록');
     hud.update(state({ lapTimeMs: 92410 }), [], DT);
     const note = q('.hud-lap__note').getBoundingClientRect();
     const label = q('.hud-lap__head .hud-k').getBoundingClientRect();
@@ -194,6 +198,12 @@ describe('기록 도전 타워: 차이는 랩 시간 오른쪽에 크게(시안 
       expect(delta.right).toBeLessThanOrEqual(tower.right - 8);
       expect(parseFloat(getComputedStyle(q('.hud-delta')).fontSize)).toBeCloseTo(24, 0);
       expect(tower.width).toBeCloseTo(before, 0);
+      // 아래 줄은 「목표 …」 하나: 랩 시간과 같은 왼쪽 정렬선, 직전 칸은 그리지 않는다(값을 받아도).
+      const goal = box('.hud-lap__split.is-best');
+      expect(goal.left).toBeCloseTo(time.left, 0);
+      expect(goal.top).toBeGreaterThanOrEqual(time.bottom - 1);
+      expect(goal.bottom).toBeLessThanOrEqual(tower.bottom);
+      expect(shown('.hud-lap__last')).toBe(false);
       // 뒤질 때(+, 노랑)도 같은 자리
       hud.update(state({ lapTimeMs: 92410, bestLapMs: 92410, lastLapMs: 93105, deltaMs: 310 }), [], DT);
       expect(box('.hud-delta').left).toBeCloseTo(delta.left, 0);

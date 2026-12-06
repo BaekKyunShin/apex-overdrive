@@ -2,10 +2,10 @@ import { ClassSlot, HiddenSlot, TextSlot, h } from './dom';
 import { deltaSign, formatDelta, formatLapTime } from './format';
 import type { HudState } from './types';
 
-/** 첫 판(견줄 기록 없음) 메모: 타워 차이 딱지 자리와 일시정지 한 줄이 같은 말을 쓴다(설계 2-3). */
-export const FIRST_RUN_NOTE = '첫 기록 — 비교할 기록 없음';
+/** 첫 판(견줄 기록 없음) 메모: 타워 머리 줄 오른쪽(설계 2-3). */
+export const FIRST_RUN_NOTE = '첫 기록';
 
-/** 머리 줄·기록 칸 이름표: 레이스 / 기록 도전(목표 = 겨루는 최고 기록, 직전 = 바로 전 시도). */
+/** 머리 줄·기록 칸 이름표: 레이스 / 기록 도전(목표 = 겨루는 최고 기록). */
 const LABELS = {
   race: { head: '랩', best: '최고' },
   challenge: { head: '기록 도전', best: '목표' },
@@ -14,8 +14,9 @@ const LABELS = {
 /**
  * 타이밍 타워 윗부분: 랩 수(오른쪽에 최고 랩 대비 차이), 현재 랩 시간, 최고·직전 랩.
  * 레이스에서 차이 딱지는 머리 줄 오른쪽에 떠 있어 나타나고 사라져도 타워 폭·줄 자리가 바뀌지 않는다.
- * 기록 도전(setChallenge)에서는 머리 줄이 「기록 도전」(랩 수 없음), 「최고」가 「목표」가 되고, 차이가 이 모드의 주인공이라
- * 랩 시간 오른쪽에 크게 선다(타워가 그 자리만큼 늘 넓다). 첫 판처럼 견줄 기록이 없으면 머리 줄 오른쪽에 메모(setNote)를 쓴다.
+ * 기록 도전(setChallenge)에서는 머리 줄이 「기록 도전」(랩 수 없음), 아래 줄은 「목표」 하나(「직전」 칸은 뺀다 — 겨루는 것은 목표뿐),
+ * 차이가 이 모드의 주인공이라 랩 시간 오른쪽에 크게 선다(타워가 그 자리만큼 늘 넓다). 첫 판처럼 견줄 기록이 없으면
+ * 머리 줄 오른쪽에 메모(setNote)를 쓴다.
  */
 export class LapPanel {
   private readonly count: TextSlot;
@@ -32,6 +33,7 @@ export class LapPanel {
   private readonly challenge: ClassSlot;
   private readonly headLabel: TextSlot;
   private readonly bestLabel: TextSlot;
+  private readonly lastHidden: HiddenSlot;
   private readonly countHidden: HiddenSlot;
   private readonly totalHidden: HiddenSlot;
   private readonly note: TextSlot;
@@ -74,6 +76,7 @@ export class LapPanel {
     this.best = new TextSlot(bestValue);
     this.bestEmpty = new ClassSlot(bestValue, 'is-empty');
     const last = h('div', 'hud-lap__split', splits);
+    this.lastHidden = new HiddenSlot(last);
     h('span', 'hud-k', last, '직전');
     const lastValue = h('span', 'hud-lap__last hud-num is-empty', last);
     this.last = new TextSlot(lastValue);
@@ -88,10 +91,11 @@ export class LapPanel {
     this.bestLabel.set(l.best);
     this.countHidden.set(on);
     this.totalHidden.set(on);
+    this.lastHidden.set(on);
   }
 
   /**
-   * 차이 딱지 자리 메모(예: 첫 판 「첫 기록 — 비교할 기록 없음」). 있는 동안 차이 숫자는 숨긴다. undefined면 지운다.
+   * 차이 딱지 자리 메모(예: 첫 판 「첫 기록」). 있는 동안 차이 숫자는 숨긴다. undefined면 지운다.
    * 같은 값이면 DOM을 건드리지 않는다.
    */
   setNote(text: string | undefined): void {

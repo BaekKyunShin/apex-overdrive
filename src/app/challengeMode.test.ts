@@ -36,7 +36,7 @@ describe('기록 도전 신호등', () => {
   });
 
   it('첫 판 타워 메모는 설계 2-3 문구', () => {
-    expect(FIRST_RUN_NOTE).toBe('첫 기록 — 비교할 기록 없음');
+    expect(FIRST_RUN_NOTE).toBe('첫 기록');
   });
 });
 

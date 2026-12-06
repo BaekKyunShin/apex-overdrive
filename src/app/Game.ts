@@ -747,7 +747,7 @@ export class Game {
 
   /**
    * 기록 도전 판 준비(startRace 안, 차를 그리드 첫 칸에 세운 뒤): 같은 조건·같은 차 객체(차를 바꾸면 새 Vehicle)·같은 트랙이면
-   * 묶음을 다시 써 reset(이 페이지의 「직전」·시도 수가 이어진다), 아니면 새 묶음(저장소에서 칸의 최고 기록을 목표로 푼다).
+   * 묶음을 다시 써 reset(이 페이지의 시도 수가 이어진다), 아니면 새 묶음(저장소에서 칸의 최고 기록을 목표로 푼다).
    * 반투명한 차를 이번 판 상대 기록의 차로 준비하고, 상대가 처음 생긴 판이면(안내를 본 적 없을 때) 안내 카드로 신호등을 붙잡는다.
    */
   private prepareChallenge(start: ChallengeStart): ChallengeSession {
@@ -2062,7 +2062,7 @@ export class Game {
     st.driftAngleDeg = Math.abs(v.bodySlipAngle) * 57.3;
     st.chain = this.chain;
     if (c) {
-      // 타워 기록 도전 표시: 이번 시각(카운트다운 중 0, 결승 뒤 이번 기록) · 목표와의 차이 · 「목표」 · 「직전」(이 페이지 바로 전 시도).
+      // 타워 기록 도전 표시: 이번 시각(카운트다운 중 0, 결승 뒤 이번 기록) · 목표와의 차이 · 「목표」(「직전」 칸은 없다).
       const run = c.run;
       st.drift = run.drift;
       st.slipstream = 0;
@@ -2070,7 +2070,7 @@ export class Game {
       st.lapTimeMs = run.lapMs ?? run.timeMs;
       st.deltaMs = c.gapMs();
       st.bestLapMs = c.opponent?.lapMs;
-      st.lastLapMs = c.previousMs;
+      st.lastLapMs = undefined;
       st.position = undefined;
       st.totalCars = 1;
       this.hud.setLapNote(c.opponent ? undefined : FIRST_RUN_NOTE);

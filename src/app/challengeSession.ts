@@ -61,8 +61,6 @@ export class ChallengeSession {
    */
   target: GhostPlayback | undefined;
   targetEntry: GhostEntry | undefined;
-  /** 이 페이지에서 바로 전 시도의 시각(타워 「직전」). */
-  previousMs: number | undefined;
   /** 이 페이지에서 끝낸 판 수(큰 조작 안내는 0일 때만). */
   attempts = 0;
   /** 시작한 판 수: 생성 때 첫 판 1, 다시 시작마다 +1. 1보다 크면 다시 시작한 판이다. */
@@ -210,7 +208,6 @@ export class ChallengeSession {
       this.target = new GhostPlayback(this.recorder.motion.slice(), run.marks.slice(), lapMs);
       this.targetEntry = entry;
     }
-    this.previousMs = lapMs;
     this.attempts++;
     this.outcome = { result, view, entry, saved };
     return this.outcome;
