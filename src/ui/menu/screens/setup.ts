@@ -38,19 +38,32 @@ function asNumerals(pick: PickHandle<number>, choices: readonly Choice<number>[]
 const DROPPED_NOTE = '저장된 기록을 읽지 못해 지웠습니다';
 
 /**
- * 목표 줄의 맥락 한 줄. 늘 한 줄이다: 좁은 창에서 긴 차 이름(「Mercedes-AMG GT Black Series로 세운 기록」)은 이름만 줄이고
- * 뒷말(「로 세운 기록」, 보조도 다르면 「 · 주행 보조 ‘끔’으로 세운 기록」)은 남긴다(줄이 접히면 노트북 창에서 출발 줄이
- * 조작 안내 줄로 밀린다). 온전한 글은 마우스를 올리면(title). 플레이에 영향이 없는 맥락(minor — 「업데이트 전 기록」)은 작게.
+ * 목표 줄의 맥락 하나. 차만 다르면 한 줄: 좁은 창에서 긴 차 이름(「Mercedes-AMG GT Black Series로 세운 기록」)은 이름만 줄이고
+ * 뒷말(「로 세운 기록」)은 남긴다. 차·보조가 둘 다 다르면 나눔표 뒤에서 두 줄(「차 이름 ·」 / 「주행 보조 ‘끔’으로 세운 기록」) —
+ * 한 줄로는 1920 창에서도 차 이름이 잘렸다. 두 줄은 목표 시각 높이 안에 들어 줄이 자라지 않는다. 차 이름은 단보다 길 때만 줄인다.
+ * 온전한 글은 마우스를 올리면(title)·읽어 주는 글(textContent). 플레이에 영향이 없는 맥락(minor — 「업데이트 전 기록」)은 작게.
  */
 function goalNote(note: TargetNote): HTMLElement {
   const el = h('span', `mn-setup__goal-note${note.minor ? ' is-minor' : ''}`);
   el.title = note.text;
-  if (note.car) {
-    h('span', 'mn-setup__goal-car', el, note.car.name);
-    h('span', 'mn-setup__goal-rest', el, note.car.rest);
+  const car = note.car;
+  if (car?.sep !== undefined) {
+    el.classList.add('is-split');
+    const line = h('span', 'mn-setup__goal-line', el);
+    h('span', 'mn-setup__goal-car', line, car.name);
+    h('span', 'mn-setup__goal-sep', line, car.sep);
+    // 줄 사이 빈칸: 화면에는 안 보이고(격자 칸 사이 공백은 그리지 않는다) 읽어 주는 글을 온전한 문장으로 잇는다.
+    el.append(' ');
+    h('span', 'mn-setup__goal-rest', el, car.rest);
+  } else if (car) {
+    h('span', 'mn-setup__goal-car', el, car.name);
+    h('span', 'mn-setup__goal-rest', el, car.rest);
   } else el.textContent = note.text;
   return el;
 }
+
+/** 맥락이 화면에 차지하는 줄 수(두 줄로 놓는 차·보조 맥락은 2). 한 줄일 때만 목표 시각과 기준선을 맞춘다. */
+const noteLines = (notes: readonly TargetNote[]): number => notes.reduce((n, note) => n + (note.car?.sep !== undefined ? 2 : 1), 0);
 
 /**
  * 기록 도전 설정의 저장 경고(설정 화면에서 미리 알린다 — 설계 2-6). 깨진 기록을 버렸다는 알림은 한 번만: 보인 뒤 내린다.
@@ -263,7 +276,7 @@ export function createSetup(tracks: readonly TrackDef[], kind: RaceKind = 'race'
         goalValue.textContent = t.time ?? t.goal;
         goalValue.className = t.time ? 'mn-setup__goal-v k-num' : 'mn-setup__goal-v is-empty';
         goalNotes.replaceChildren(...t.notes.map(goalNote));
-        goalBody.classList.toggle('is-single', t.notes.length === 1);
+        goalBody.classList.toggle('is-single', noteLines(t.notes) === 1);
       }
       redraw.push(drawSurface, drawGoal);
       drawSurface();

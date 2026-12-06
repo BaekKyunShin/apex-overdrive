@@ -750,6 +750,104 @@ describe('기록 도전 설정 — 배치(긴 경우: 안개 + 차·보조 한 �
   });
 });
 
+describe('기록 도전 설정 — 차·보조가 둘 다 다르면 두 줄(「차 이름 ·」 / 「주행 보조 …로 세운 기록」)', () => {
+  const rect = (el: Element): DOMRect => el.getBoundingClientRect();
+  const overlap = (a: DOMRect, b: DOMRect): boolean => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+  const LONG_CAR = 'Mercedes-AMG GT Black Series';
+
+  /** 가장 긴 차 이름 + 다른 보조. long이면 안개 줄 + 업데이트 전 기록 + 저장 경고 둘까지. */
+  function openCarAssist(long: boolean): void {
+    const ghosts = new GhostStore(long ? null : memoryStorage());
+    ghosts.submit(ghostEntry({ carId: 'mercedes-amg-gt-black-series', assists: 1, sim: long ? SIM_VERSION + 1 : SIM_VERSION, weather: long ? 'fog' : 'clear' }));
+    if (long) ghosts.dropped = true;
+    openChallenge((d) => {
+      d.settings.assists = 2;
+      if (long) d.last.weather = 'fog';
+    }, ghosts);
+    for (const a of document.getAnimations()) a.finish();
+  }
+
+  const note = (): HTMLElement => all('.mn-setup__goal-note')[0]!;
+  const line1 = (): HTMLElement => note().querySelector<HTMLElement>('.mn-setup__goal-line')!;
+  const line2 = (): HTMLElement => note().querySelector<HTMLElement>('.mn-setup__goal-rest')!;
+  const car = (): HTMLElement => note().querySelector<HTMLElement>('.mn-setup__goal-car')!;
+
+  /** 두 줄이다: 첫 줄은 차 이름 + 「·」, 둘째 줄은 그 아래 같은 왼쪽 끝에서 「주행 보조」로 시작한다. */
+  function twoLines(): void {
+    expect(line1().textContent).toBe(`${LONG_CAR} ·`);
+    expect(line2().textContent).toBe('주행 보조 ‘드리프트만’으로 세운 기록');
+    expect(line2().textContent!.trimStart().startsWith('·')).toBe(false);
+    expect(rect(line2()).top).toBeGreaterThanOrEqual(rect(line1()).bottom - 1);
+    expect(Math.abs(rect(line2()).left - rect(line1()).left)).toBeLessThan(0.5);
+    // 읽어 주는 글·마우스를 올리면 보이는 글은 온전한 한 문장.
+    expect(note().textContent).toBe(`${LONG_CAR} · 주행 보조 ‘드리프트만’으로 세운 기록`);
+    expect(note().title).toBe(`${LONG_CAR} · 주행 보조 ‘드리프트만’으로 세운 기록`);
+  }
+
+  /** 맥락 글자가 출발 버튼·차 줄·조작 안내 줄과 겹치지 않는다(저장 경고까지). */
+  function clearOfFoot(): void {
+    const others = [q('.mn-setup__actions'), q('.mn-setup__car'), q('.mn-bar')].map(rect);
+    for (const el of [...all('.mn-setup__goal-note'), ...all('.mn-warn')]) {
+      for (const o of others) expect(overlap(rect(el), o), el.textContent ?? '').toBe(false);
+    }
+    expect(rect(q('.mn-setup__actions')).bottom).toBeLessThanOrEqual(rect(q('.mn-bar')).top - 8);
+  }
+
+  it.each([
+    [1280, 650],
+    [1366, 657],
+    [1280, 720],
+    [1920, 1080],
+  ] as const)('%i×%i: 두 줄로 놓이고 출발·차 줄·조작 안내 줄과 겹치지 않는다', async (w, h) => {
+    await page.viewport(w, h);
+    openCarAssist(false);
+    twoLines();
+    clearOfFoot();
+    // 맥락이 두 줄이면 목표 시각과 가운데로 맞춘다(한 줄일 때만 기준선 — is-single).
+    expect(q('.mn-setup__goal-body').classList.contains('is-single')).toBe(false);
+    const mid = (r: DOMRect): number => (r.top + r.bottom) / 2;
+    expect(Math.abs(mid(rect(q('.mn-setup__goal-notes'))) - mid(rect(q('.mn-setup__goal-v'))))).toBeLessThan(1.5);
+  });
+
+  it.each([
+    [1280, 720],
+    [1920, 1080],
+  ] as const)('%i×%i: 차 이름이 줄지 않고 다 보인다', async (w, h) => {
+    await page.viewport(w, h);
+    openCarAssist(false);
+    expect(car().scrollWidth).toBeLessThanOrEqual(car().clientWidth);
+    expect(rect(line1()).right).toBeLessThanOrEqual(rect(q('.mn-setup')).right + 0.5);
+  });
+
+  it.each([
+    [1280, 650],
+    [1366, 657],
+    [1280, 720],
+    [1920, 1080],
+  ] as const)('%i×%i: 안개 줄·업데이트 전 기록·저장 경고 둘까지 붙어도 겹치지 않는다', async (w, h) => {
+    await page.viewport(w, h);
+    openCarAssist(true);
+    expect(all('.mn-warn')).toHaveLength(2);
+    expect(all('.mn-setup__goal-note').map((n) => n.textContent)).toEqual([`${LONG_CAR} · 주행 보조 ‘드리프트만’으로 세운 기록`, '업데이트 전 기록']);
+    twoLines();
+    clearOfFoot();
+    if (w >= 1280 && h >= 720) expect(car().scrollWidth).toBeLessThanOrEqual(car().clientWidth);
+  });
+
+  it('차만 다르면 한 줄 그대로(나눔표 없음) — 좁은 창에서는 차 이름만 줄인다', async () => {
+    await page.viewport(1280, 650);
+    const ghosts = new GhostStore(memoryStorage());
+    ghosts.submit(ghostEntry({ carId: 'mercedes-amg-gt-black-series' }));
+    openChallenge(undefined, ghosts);
+    for (const a of document.getAnimations()) a.finish();
+    expect(note().querySelector('.mn-setup__goal-line')).toBeNull();
+    expect(note().textContent).toBe(`${LONG_CAR}로 세운 기록`);
+    const lineHeight = parseFloat(getComputedStyle(note()).lineHeight);
+    expect(rect(note()).height).toBeLessThan(lineHeight * 1.5);
+    expect(q('.mn-setup__goal-body').classList.contains('is-single')).toBe(true);
+  });
+});
+
 describe('레이스 설정 — 낮은 창(높이 810px 미만)', () => {
   it.each([
     [1280, 650],

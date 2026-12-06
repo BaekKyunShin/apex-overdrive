@@ -76,18 +76,25 @@ describe('challengeTarget — 설정 화면의 목표 줄', () => {
     expect(challengeTarget(slotOf(entry({ sim: SIM_VERSION - 1 })), { carId: 'porsche-911-gt3-rs', assists: 0 }).notes).toEqual([{ text: '업데이트 전 기록', minor: true }]);
   });
 
-  it('차와 보조가 둘 다 다르면 한 줄로 합치고 꼬리(「로 세운 기록」)는 한 번만 — 조사는 마지막 낱말(보조 단계 이름)의 끝소리로', () => {
+  it('차와 보조가 둘 다 다르면 한 맥락으로 합치고 꼬리(「로 세운 기록」)는 한 번만 — 조사는 마지막 낱말(보조 단계 이름)의 끝소리로', () => {
     const t = challengeTarget(slotOf(entry({ assists: 1 })), { carId: 'mazda-rx7', assists: 0 });
+    // 화면은 두 줄로 놓는다: 「차 이름 ·」 / 「주행 보조 …로 세운 기록」(둘째 줄은 「·」로 시작하지 않는다).
     expect(t.notes).toEqual([
       {
         text: 'Porsche 911 GT3 RS · 주행 보조 ‘드리프트만’으로 세운 기록',
-        car: { name: 'Porsche 911 GT3 RS', rest: ' · 주행 보조 ‘드리프트만’으로 세운 기록' },
+        car: { name: 'Porsche 911 GT3 RS', sep: ' ·', rest: '주행 보조 ‘드리프트만’으로 세운 기록' },
       },
     ]);
     // 차 이름이 「으로」를 받는 차여도 조사는 보조 단계 이름을 따른다.
     const mustang = challengeTarget(slotOf(entry({ carId: 'ford-mustang-gt500', assists: 0 })), { carId: 'mazda-rx7', assists: 1 }).notes[0]!;
     expect(mustang.text).toBe('Ford Mustang Shelby GT500 · 주행 보조 ‘전체’로 세운 기록');
-    expect(mustang.car!.name + mustang.car!.rest).toBe(mustang.text);
+    const car = mustang.car!;
+    expect(`${car.name}${car.sep} ${car.rest}`).toBe(mustang.text);
+  });
+
+  it('차만 다르면 나눔표 없이 한 줄(이름 + 뒷말)', () => {
+    const car = challengeTarget(slotOf(entry()), { carId: 'mazda-rx7', assists: 0 }).notes[0]!.car!;
+    expect(car.sep).toBeUndefined();
   });
 
   it('맥락은 차·보조 한 줄 → 업데이트(따로 작게) 순서', () => {
