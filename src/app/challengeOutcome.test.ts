@@ -3,11 +3,11 @@ import type { SubmitResult } from '../save/ghostStore';
 import { CLOSE_MS, outcomeView } from './challengeOutcome';
 
 const r = (o: Partial<SubmitResult>): SubmitResult => ({ newBest: false, carBest: false, prevBestMs: undefined, prevCarBestMs: undefined, ...o });
-const NEXT = '다음 판부터 반투명한 차가 이 주행을 그대로 달립니다';
+const NEXT = '다음 판부터 반투명한 차가 이번 주행 그대로 달립니다';
 const UNSAVED = '기록을 저장하지 못했습니다';
 
 describe('outcomeView', () => {
-  it('첫 기록', () => {
+  it('첫 기록: 다음 판부터 반투명한 차가 나온다는 안내', () => {
     expect(outcomeView(r({ newBest: true, carBest: true }), 92410)).toEqual({
       kind: 'first',
       title: '첫 기록',
@@ -16,7 +16,7 @@ describe('outcomeView', () => {
     });
   });
 
-  it('신기록: 이번은 보라(--best), 이전 최고, 차이는 초록(--gain, 세 자리)', () => {
+  it('신기록: 이번은 보라(--best), 이전 최고, 차이는 초록(--gain, 세 자리). 안내 줄 없음(안내 카드가 이미 가르쳤다)', () => {
     expect(outcomeView(r({ newBest: true, carBest: true, prevBestMs: 92410, prevCarBestMs: 92410 }), 91990)).toEqual({
       kind: 'best',
       title: 'NEW BEST',
@@ -25,7 +25,6 @@ describe('outcomeView', () => {
         { k: '이전 최고', v: '1:32.410' },
         { k: '차이', v: '−0.420', tone: 'gain' },
       ],
-      note: NEXT,
     });
   });
 
@@ -35,7 +34,7 @@ describe('outcomeView', () => {
     // 1ms 안으로 깼어도 신기록이면 앞선 쪽(−, 초록)으로 쓴다.
     const tie = outcomeView(r({ newBest: true, carBest: true, prevBestMs: 90000.9 }), 90000.1);
     expect(tie.rows[2]).toEqual({ k: '차이', v: '−0.000', tone: 'gain' });
-    expect(outcomeView(r({ prevBestMs: 90000.1, prevCarBestMs: 90000.1 }), 90080.9).title).toBe('0.08초 차이 — 거의 다 왔습니다');
+    expect(outcomeView(r({ prevBestMs: 90000.1, prevCarBestMs: 90000.1 }), 90080.9).rows[2]).toEqual({ k: '차이', v: '+0.080', tone: 'behind' });
   });
 
   it('이 차로는 가장 빠름(그 차의 이전 기록을 줄임, 전체 최고는 못 깸): 제목만(설명 줄 없음)', () => {
@@ -51,11 +50,10 @@ describe('outcomeView', () => {
     });
   });
 
-  it('이 차로 첫 기록(그 차로 처음 달린 판, 전체 최고는 못 깸): 약한 소식이라 같은 시각·아까움보다 뒤', () => {
+  it('그 차로 처음 달린 판(전체 최고는 못 깸)은 따로 알리지 않는다: 늘 참이라 소식이 아니다 — 그냥 못 깸과 같다(제목 없음)', () => {
     const v = outcomeView(r({ carBest: true, prevBestMs: 90000 }), 95000);
     expect(v).toEqual({
-      kind: 'carFirst',
-      title: '이 차로 첫 기록',
+      kind: 'slower',
       rows: [
         { k: '이번', v: '1:35.000' },
         { k: '최고', v: '1:30.000' },
@@ -73,15 +71,14 @@ describe('outcomeView', () => {
     expect(same.rows[2]).toEqual({ k: '차이', v: '±0.000' });
   });
 
-  it('0.2초 안으로 못 깸: 아까움(두 자리, 0.00으로는 쓰지 않는다)', () => {
+  it('0.2초 안으로 못 깸: 「거의 다 왔습니다」(숫자 없이 — 차이는 바로 아래 줄에 세 자리로 있다)', () => {
     const v = outcomeView(r({ prevBestMs: 90000, prevCarBestMs: 90000 }), 90080);
     expect(v.kind).toBe('close');
-    expect(v.title).toBe('0.08초 차이 — 거의 다 왔습니다');
+    expect(v.title).toBe('거의 다 왔습니다');
     expect(v.rows[2]).toEqual({ k: '차이', v: '+0.080', tone: 'behind' });
     expect(v.note).toBeUndefined();
     const at = (ms: number) => outcomeView(r({ prevBestMs: 90000, prevCarBestMs: 90000 }), ms);
-    expect(at(90004).title).toBe('0.01초 차이 — 거의 다 왔습니다');
-    expect(at(90195).title).toBe('0.20초 차이 — 거의 다 왔습니다');
+    expect(at(90004).title).toBe('거의 다 왔습니다');
     expect(at(90000 + CLOSE_MS).kind).toBe('close');
     expect(at(90001 + CLOSE_MS).kind).toBe('slower');
   });

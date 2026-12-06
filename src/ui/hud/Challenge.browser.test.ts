@@ -337,7 +337,7 @@ describe('처음 안내 카드(showChallengeIntro)', () => {
 });
 
 describe('결과 판(showChallengeResult)', () => {
-  it('신기록: NEW BEST(보라 판 + 먹색 글자) · 이번(보라) · 이전 최고 · 차이(초록) · 다음 판 안내, hideResults로 사라진다', () => {
+  it('신기록: NEW BEST(보라 판 + 먹색 글자) · 이번(보라) · 이전 최고 · 차이(초록), 안내 줄 없음, hideResults로 사라진다', () => {
     hud.showChallengeResult(outcomeView(submit({ newBest: true, carBest: true, prevBestMs: 92410 }), 91990));
     expect(shown('.hud-cr')).toBe(true);
     expect(text('.hud-cr__title')).toBe('NEW BEST');
@@ -360,14 +360,14 @@ describe('결과 판(showChallengeResult)', () => {
       expect(diff!.getAnimations().map((a) => (a as CSSAnimation).animationName)).toContain('hud-cr-pop');
       expect(now!.getAnimations().map((a) => (a as CSSAnimation).animationName)).not.toContain('hud-cr-pop');
     }
-    expect(text('.hud-cr__note')).toBe('다음 판부터 반투명한 차가 이 주행을 그대로 달립니다');
+    expect(host.querySelector('.hud-cr__note')).toBeNull();
     hud.hideResults();
     expect(shown('.hud-cr')).toBe(false);
   });
 
   it('못 깸(0.2초 안): 한글 제목, 차이는 노랑, 안내 없음 / 그냥 못 깸: 제목 없음', () => {
     hud.showChallengeResult(outcomeView(submit({ prevBestMs: 90000, prevCarBestMs: 90000 }), 90080));
-    expect(text('.hud-cr__title')).toBe('0.08초 차이 — 거의 다 왔습니다');
+    expect(text('.hud-cr__title')).toBe('거의 다 왔습니다');
     expect(q('.hud-cr__v.is-behind').getAnimations().map((a) => (a as CSSAnimation).animationName)).not.toContain('hud-cr-pop');
     expect(host.querySelectorAll('.hud-cr__v')[2]!.classList.contains('is-behind')).toBe(true);
     expect(host.querySelector('.hud-cr__note')).toBeNull();
@@ -388,7 +388,7 @@ describe('결과 판(showChallengeResult)', () => {
     hud.showChallengeResult(outcomeView(submit({ newBest: true, carBest: true }), 92410));
     expect(text('.hud-cr__title')).toBe('첫 기록');
     expect(host.querySelectorAll('.hud-cr__row')).toHaveLength(1);
-    expect(text('.hud-cr__note')).toBe('다음 판부터 반투명한 차가 이 주행을 그대로 달립니다');
+    expect(text('.hud-cr__note')).toBe('다음 판부터 반투명한 차가 이번 주행 그대로 달립니다');
   });
 
   it('연출 중(is-cinema)에도 결과 판은 남는다', () => {

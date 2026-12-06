@@ -24,7 +24,7 @@ import { PromptBar } from '../src/ui/kit/promptBar';
 // 키: Space 멈춤, 1 정보 알림, 2 신기록, 3 경고, 4 드리프트 중 벽 충돌, E 전기차 전환
 //     5 니어미스, 6 추월, 7 슬립스트림 추월, 8 체인 끊김(충돌), 9 슬립스트림 켜기/끄기
 //     0 결과표(4위 → 우승 → 끔), L 출발 신호등, T 타이틀 카드, F 결승 자막, H 조작 안내
-//     (challenge) I 안내 카드 켜고 끄기, B 결과 판(첫 기록 → 신기록 → 아깝게 → 못 깸 → 같은 시각 → 이 차로 가장 빠름 → 이 차로 첫 기록 → 저장 못 함 → 끔)
+//     (challenge) I 안내 카드 켜고 끄기, B 결과 판(첫 기록 → 신기록 → 아깝게 → 못 깸 → 같은 시각 → 이 차로 가장 빠름 → 그 차로 첫 판(제목 없음) → 저장 못 함 → 끔)
 // 콘솔: lab.override = { limiter: true, rpm: 8000 } 처럼 상태를 덮어쓸 수 있다. lab.rows·lab.sectors로 순위표·섹터 색도.
 
 const params = new URLSearchParams(location.search);
