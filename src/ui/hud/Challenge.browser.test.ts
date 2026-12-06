@@ -390,6 +390,16 @@ describe('결과 판(showChallengeResult)', () => {
     expect(host.querySelectorAll('.hud-cr__row')).toHaveLength(3);
   });
 
+  it('못 깼지만 바로 전 판보다 빨랐으면 같은 안내 자리에 「직전보다 …초 빨라졌습니다」(제목 없음)', () => {
+    hud.showChallengeResult(outcomeView(submit({ prevBestMs: 90000, prevCarBestMs: 90000 }), 93000, true, 93350));
+    expect(host.querySelector('.hud-cr__title')).toBeNull();
+    expect(host.querySelectorAll('.hud-cr__row')).toHaveLength(3);
+    expect(text('.hud-cr__note')).toBe('직전보다 0.35초 빨라졌습니다');
+    // 이전 판 안내가 다음 판에 남지 않는다.
+    hud.showChallengeResult(outcomeView(submit({ prevBestMs: 90000, prevCarBestMs: 90000 }), 93000, true, 92000));
+    expect(host.querySelector('.hud-cr__note')).toBeNull();
+  });
+
   it('같은 시각: 차이는 색 없는 ±0.000(흰 글자), 제목은 판 없이', () => {
     hud.showChallengeResult(outcomeView(submit({ prevBestMs: 90000, prevCarBestMs: 90000 }), 90000));
     const diff = host.querySelectorAll('.hud-cr__v')[2]!;

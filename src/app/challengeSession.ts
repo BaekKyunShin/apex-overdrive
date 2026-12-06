@@ -61,6 +61,11 @@ export class ChallengeSession {
    */
   target: GhostPlayback | undefined;
   targetEntry: GhostEntry | undefined;
+  /**
+   * 이 묶음에서 바로 전에 끝낸 판의 시각(없으면 undefined). 못 깬 판이 이보다 빨랐으면 결과 판이 「직전보다 …초 빨라졌습니다」를 쓴다
+   * (타워의 「직전」 칸은 없다).
+   */
+  previousMs: number | undefined;
   /** 이 페이지에서 끝낸 판 수(큰 조작 안내는 0일 때만). */
   attempts = 0;
   /** 시작한 판 수: 생성 때 첫 판 1, 다시 시작마다 +1. 1보다 크면 다시 시작한 판이다. */
@@ -203,11 +208,12 @@ export class ChallengeSession {
       const slot = this.store.slot(s.trackId, surface);
       result = { newBest: false, carBest: false, prevBestMs: slot?.best?.lapMs, prevCarBestMs: slot?.carBest[s.carId] };
     }
-    const view = outcomeView(result, lapMs, saved);
+    const view = outcomeView(result, lapMs, saved, this.previousMs);
     if (result.newBest) {
       this.target = new GhostPlayback(this.recorder.motion.slice(), run.marks.slice(), lapMs);
       this.targetEntry = entry;
     }
+    this.previousMs = lapMs;
     this.attempts++;
     this.outcome = { result, view, entry, saved };
     return this.outcome;

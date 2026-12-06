@@ -34,11 +34,23 @@ export const UNSAVED_NOTE = '기록을 저장하지 못했습니다';
 const secs = (ms: number): string => (Math.abs(ms) / 1000).toFixed(3);
 
 /**
+ * 못 깬 판(close·slower)에서 바로 전 판보다 빨랐을 때만 쓰는 한 줄(「직전보다 0.35초 빨라졌습니다」).
+ * 화면 시각(ms 내림)끼리의 차를 1/100초로 반올림해 두 자리 — 0.00이 되거나 느렸거나 같으면 undefined(나무라는 말은 쓰지 않는다).
+ */
+function betterThanPrevious(lapMs: number, previousMs: number | undefined): string | undefined {
+  if (previousMs === undefined) return undefined;
+  const cs = Math.round((Math.floor(previousMs) - Math.floor(lapMs)) / 10);
+  if (cs < 1) return undefined;
+  return `직전보다 ${(cs / 100).toFixed(2)}초 빨라졌습니다`;
+}
+
+/**
  * 기록 도전 한 판이 끝났을 때 결과 판에 쓸 것(저장 결과 + 이번 시각). 결과 판·알림·효과음을 무엇으로 할지 여기서 정한다.
  * 시간은 게임 표기(세 자리), 결과 판 차이도 세 자리. 제목에는 숫자를 쓰지 않는다(차이는 바로 아래 줄에 있다).
  * saved = 저장소가 기록을 받았는지: 아니면 첫 기록 판에 「다음 판부터 …」를 쓰지 않고, 더 빨랐던 판(unsaved)만 저장하지 못했다고 알린다.
+ * previousMs = 같은 묶음에서 바로 전에 끝낸 판의 시각(없으면 undefined): 못 깬 판(close·slower)이 그보다 빨랐으면 안내 줄에 알린다.
  */
-export function outcomeView(r: SubmitResult, lapMs: number, saved = true): OutcomeView {
+export function outcomeView(r: SubmitResult, lapMs: number, saved = true, previousMs?: number): OutcomeView {
   const now: OutcomeRow = { k: '이번', v: formatLapTime(lapMs) };
   const rows: OutcomeRow[] = [now];
   if (r.prevBestMs === undefined) return { kind: 'first', title: '첫 기록', rows, ...(saved ? { note: NEXT } : {}) };
@@ -61,6 +73,8 @@ export function outcomeView(r: SubmitResult, lapMs: number, saved = true): Outco
   if (ahead) return { kind: 'unsaved', rows, note: UNSAVED_NOTE };
   if (r.carBest && r.prevCarBestMs !== undefined) return { kind: 'carBest', title: '이 차로는 가장 빠른 기록', rows };
   if (diff === 0) return { kind: 'tie', title: '최고 기록과 똑같습니다', rows };
-  if (diff <= CLOSE_MS) return { kind: 'close', title: '거의 다 왔습니다', rows };
-  return { kind: 'slower', rows };
+  const better = betterThanPrevious(lapMs, previousMs);
+  const note = better === undefined ? {} : { note: better };
+  if (diff <= CLOSE_MS) return { kind: 'close', title: '거의 다 왔습니다', rows, ...note };
+  return { kind: 'slower', rows, ...note };
 }

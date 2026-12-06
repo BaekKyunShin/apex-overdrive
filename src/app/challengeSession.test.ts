@@ -218,6 +218,31 @@ describe('ChallengeSession', () => {
     expect(s.opponentEntry).toBe(f.entry);
   });
 
+  it('못 깬 판이 같은 묶음의 바로 전 판보다 빨랐으면 결과 안내에 「직전보다 …초 빨라졌습니다」(느렸으면 없음)', () => {
+    const { store, lapMs: best } = storeWithBest();
+    const s = session(store);
+    expect(s.previousMs).toBeUndefined();
+    const slow = lap(s, 0.85);
+    const a = s.finish();
+    expect(a.view.kind).toBe('slower');
+    // 묶음의 첫 판: 견줄 바로 전 판이 없다.
+    expect(a.view.note).toBeUndefined();
+    expect(s.previousMs).toBe(slow);
+    s.reset();
+    const better = lap(s, 0.9);
+    expect(better).toBeLessThan(slow);
+    expect(better).toBeGreaterThan(best + 200);
+    const b = s.finish();
+    expect(b.view.kind).toBe('slower');
+    const cs = Math.round((Math.floor(slow) - Math.floor(better)) / 10);
+    expect(b.view.note).toBe(`직전보다 ${(cs / 100).toFixed(2)}초 빨라졌습니다`);
+    expect(s.previousMs).toBe(better);
+    s.reset();
+    lap(s, 0.85);
+    // 바로 전 판보다 느렸다: 나무라지 않는다.
+    expect(s.finish().view.note).toBeUndefined();
+  });
+
   it('같은 저장소로 새로 만들면 저장된 기록을 풀어 목표로 둔다', () => {
     const store = new GhostStore(new MemStorage());
     const a = session(store);

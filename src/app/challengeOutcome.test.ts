@@ -116,6 +116,54 @@ describe('outcomeView', () => {
     expect(slow.note).toBeUndefined();
   });
 
+  describe('직전보다 빨라졌으면(못 깬 판만): 「직전보다 0.35초 빨라졌습니다」', () => {
+    // 최고 기록 1:30.000, 이번 1:33.000(그냥 못 깸) · 1:30.080(아깝게 못 깸).
+    const best = r({ prevBestMs: 90000, prevCarBestMs: 90000 });
+
+    it('그냥 못 깸·아깝게 못 깸에서 바로 전 판보다 빨랐으면 안내 줄(소수 두 자리)', () => {
+      const slower = outcomeView(best, 93000, true, 93350);
+      expect(slower.kind).toBe('slower');
+      expect(slower.title).toBeUndefined();
+      expect(slower.note).toBe('직전보다 0.35초 빨라졌습니다');
+      const close = outcomeView(best, 90080, true, 90500);
+      expect(close.kind).toBe('close');
+      expect(close.note).toBe('직전보다 0.42초 빨라졌습니다');
+      // 1초 넘게 줄여도 같은 꼴, 화면에 쓴 시각(내림)끼리의 차를 반올림한다.
+      expect(outcomeView(best, 93000.9, true, 94205.2).note).toBe('직전보다 1.21초 빨라졌습니다');
+    });
+
+    it('바로 전 판보다 느렸으면 아무것도 쓰지 않는다(나무라지 않는다)', () => {
+      expect(outcomeView(best, 93000, true, 92650).note).toBeUndefined();
+    });
+
+    it('바로 전 판과 같으면(화면 시각이 같으면) 쓰지 않는다', () => {
+      expect(outcomeView(best, 93000, true, 93000).note).toBeUndefined();
+      expect(outcomeView(best, 93000.2, true, 93000.9).note).toBeUndefined();
+    });
+
+    it('반올림해 0.00초면 쓰지 않는다', () => {
+      expect(outcomeView(best, 93000, true, 93004).note).toBeUndefined();
+      expect(outcomeView(best, 93000, true, 93005).note).toBe('직전보다 0.01초 빨라졌습니다');
+    });
+
+    it('바로 전 판이 없으면(묶음의 첫 판) 쓰지 않는다', () => {
+      expect(outcomeView(best, 93000, true).note).toBeUndefined();
+      expect(outcomeView(best, 93000, true, undefined).note).toBeUndefined();
+    });
+
+    it('첫 기록·신기록·같은 시각·저장 못 함·이 차로는 가장 빠름에는 쓰지 않는다(그 판의 안내 그대로)', () => {
+      const prev = 99999;
+      expect(outcomeView(r({ newBest: true, carBest: true }), 92410, true, prev).note).toBe(NEXT);
+      expect(outcomeView(r({ newBest: true, carBest: true, prevBestMs: 92410 }), 91990, true, prev).note).toBeUndefined();
+      expect(outcomeView(best, 90000.5, true, prev)).toMatchObject({ kind: 'tie' });
+      expect(outcomeView(best, 90000.5, true, prev).note).toBeUndefined();
+      expect(outcomeView(r({ prevBestMs: 92410 }), 91990, false, prev).note).toBe(UNSAVED);
+      const carBest = outcomeView(r({ carBest: true, prevBestMs: 90000, prevCarBestMs: 95612 }), 95200, true, prev);
+      expect(carBest.kind).toBe('carBest');
+      expect(carBest.note).toBeUndefined();
+    });
+  });
+
   it('그냥 못 깸: 제목·안내 없음', () => {
     const v = outcomeView(r({ prevBestMs: 90000, prevCarBestMs: 90000 }), 93000);
     expect(v.kind).toBe('slower');
