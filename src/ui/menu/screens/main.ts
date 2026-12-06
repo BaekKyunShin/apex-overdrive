@@ -26,7 +26,7 @@ export const main: ScreenRender = (ctx, root) => {
       { label: '레이스 시작', hint: '시간대·날씨·랩을 정하고 출발', onSelect: () => ctx.go('setup') },
       { label: '기록 도전', hint: '내 최고 기록과 한 바퀴 대결', onSelect: () => ctx.go('challenge') },
       { label: '차고', hint: `차 ${CARS.length}대와 색상`, onSelect: () => ctx.go('garage') },
-      { label: '기록', hint: '트랙별 최고 랩·기록 도전과 통계', onSelect: () => ctx.go('records') },
+      { label: '기록', hint: '트랙별 최고 기록과 통계', onSelect: () => ctx.go('records') },
       { label: '설정', hint: '그래픽·주행 보조·소리', onSelect: () => ctx.go('settings') },
     ],
     { enter: true },

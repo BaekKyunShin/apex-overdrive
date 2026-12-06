@@ -136,8 +136,8 @@ describe('메인 — 방향키 포커스', () => {
     const names = [...root().querySelectorAll('.mn-main__nav button')].map((b) => b.firstChild?.textContent);
     expect(names).toEqual(['레이스 시작', '기록 도전', '차고', '기록', '설정']);
     expect(button('기록 도전').querySelector('.k-item__hint')?.textContent).toBe('내 최고 기록과 한 바퀴 대결');
-    // 기록 화면에 기록 도전 줄이 생겨 「기록」의 한 줄도 그것을 말한다.
-    expect(button('기록').querySelector('.k-item__hint')?.textContent).toBe('트랙별 최고 랩·기록 도전과 통계');
+    // 「최고 기록」은 레이스 최고 랩과 기록 도전을 함께 이른다(낱말 나열 없이).
+    expect(button('기록').querySelector('.k-item__hint')?.textContent).toBe('트랙별 최고 기록과 통계');
   });
 
   it('↑↓와 WS로 옮기고, 끝에서는 반대쪽 끝으로 돈다', async () => {
