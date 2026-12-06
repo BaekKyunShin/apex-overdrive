@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { SIM_STEP } from '../sim/step';
-import { CHALLENGE_SHOW, FIRST_RUN_NOTE, STOCK_PAINT, challengeCountdown, challengeSetupOf, ghostTimeMs, overlapFade, safeFinishView, sameChallengeSetup } from './challengeMode';
+import { CHALLENGE_SHOW, FIRST_RUN_NOTE, STOCK_PAINT, challengeCountdown, challengeSetupOf, ghostTimeMs, keepsChallengeInputs, overlapFade, safeFinishView, sameChallengeSetup } from './challengeMode';
 
 const STEP_MS = SIM_STEP * 1000;
 
@@ -129,5 +129,21 @@ describe('결승 결과 내기가 실패해도 결과 화면으로', () => {
     } finally {
       error.mockRestore();
     }
+  });
+});
+
+describe('조작 기록을 남기는 판', () => {
+  it('사람이 몬 판은 늘 남긴다(빌드·스위치와 상관없이)', () => {
+    for (const dev of [true, false]) for (const keepInputs of [true, false]) expect(keepsChallengeInputs({ autopilot: false, keepInputs }, dev)).toBe(true);
+  });
+
+  it('자동 주행 판은 남기지 않는다(매 틱 조작이 바뀌어 너무 크다)', () => {
+    expect(keepsChallengeInputs({ autopilot: true, keepInputs: false }, true)).toBe(false);
+    expect(keepsChallengeInputs({ autopilot: true, keepInputs: false }, false)).toBe(false);
+  });
+
+  it('시험 스위치(keepinputs=1)는 개발·시험 빌드에서만 자동 주행 판도 남기게 한다 — 배포 빌드는 무시', () => {
+    expect(keepsChallengeInputs({ autopilot: true, keepInputs: true }, true)).toBe(true);
+    expect(keepsChallengeInputs({ autopilot: true, keepInputs: true }, false)).toBe(false);
   });
 });

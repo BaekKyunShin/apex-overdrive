@@ -69,7 +69,7 @@ import { GhostStore } from '../save/ghostStore';
 import { SceneVeil } from '../ui/sceneVeil';
 import { ModelCache, ModelSwap } from './carSwap';
 import type { OutcomeView } from './challengeOutcome';
-import { CHALLENGE_SHOW, FIRST_RUN_NOTE, challengeCountdown, challengeSetupOf, ghostTimeMs, overlapFade, safeFinishView, sameChallengeSetup } from './challengeMode';
+import { CHALLENGE_SHOW, FIRST_RUN_NOTE, challengeCountdown, challengeSetupOf, ghostTimeMs, keepsChallengeInputs, overlapFade, safeFinishView, sameChallengeSetup } from './challengeMode';
 import { ChallengeSession, type ChallengeSetup, type ChallengeStart } from './challengeSession';
 import { DebugOverlay, type ResolutionInfo } from './DebugOverlay';
 import { devKeysActive } from './devKeys';
@@ -283,6 +283,8 @@ export class Game {
   onRaceFinished?: (r: RaceSummary) => void;
   private readonly timeScale: number;
   private readonly autopilot: boolean;
+  /** 기록 도전 판이 조작 기록을 남기는가(자동 주행 판은 아니다 — 시험 스위치 keepinputs는 개발·시험 빌드에서만, keepsChallengeInputs). */
+  private readonly keepInputs: boolean;
   private readonly devModel: boolean;
   private autoDriver?: AiDriver;
   private readonly hudState: HudState = {
@@ -413,6 +415,7 @@ export class Game {
     // 배속이면 한 프레임에 더 많은 물리 스텝을 허용한다.
     this.stepper = new FixedStepper(STEP, 8 * this.timeScale);
     this.autopilot = params.autopilot;
+    this.keepInputs = keepsChallengeInputs(params, import.meta.env.DEV);
     this.devModel = params.devModel;
     this.precipitation = new Precipitation(this.scene, this.quality.maxParticles * 3);
     this.fx = new CarFx(this.scene, this.quality.maxParticles);
@@ -775,8 +778,8 @@ export class Game {
       safeFinishView(() => old.finish(), old.run.lapMs);
     }
     if (!c) {
-      // 자동 주행 판은 매 틱 조작이 바뀌어 조작 기록이 너무 커진다 → 남기지 않는다(검증 불가 기록).
-      c = new ChallengeSession((this.ghosts ??= new GhostStore(null)), setup, { track: this.track, startS: this.def.startS }, this.vehicle, start, { keepInputs: !this.autopilot });
+      // 자동 주행 판은 매 틱 조작이 바뀌어 조작 기록이 너무 커진다 → 남기지 않는다(검증 불가 기록, 시험 스위치는 keepsChallengeInputs).
+      c = new ChallengeSession((this.ghosts ??= new GhostStore(null)), setup, { track: this.track, startS: this.def.startS }, this.vehicle, start, { keepInputs: this.keepInputs });
       this.challenge = c;
       this.challengeKey = { setup, vehicle: this.vehicle, track: this.track };
     }

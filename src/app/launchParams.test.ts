@@ -21,6 +21,7 @@ describe('parseLaunchParams', () => {
       autoResolution: true,
       perfCheck: 'auto',
       mode: 'race',
+      keepInputs: false,
     });
   });
 
@@ -114,5 +115,17 @@ describe('달리는 종류(mode)', () => {
     expect(parseLaunchParams('').mode).toBe('race');
     expect(parseLaunchParams('?mode=race').mode).toBe('race');
     expect(parseLaunchParams('?mode=x').mode).toBe('race');
+  });
+});
+
+describe('자동 주행 판의 조작 기록(keepinputs)', () => {
+  it('keepinputs 플래그(기본 꺼짐) — 쓸지는 빌드가 정한다(keepsChallengeInputs)', () => {
+    expect(parseLaunchParams('?keepinputs=1').keepInputs).toBe(true);
+    expect(parseLaunchParams('?keepinputs=0').keepInputs).toBe(false);
+    expect(parseLaunchParams('').keepInputs).toBe(false);
+  });
+
+  it('keepinputs만으로는 메뉴를 건너뛰지 않는 옵션이다(레이스 파라미터가 아니다)', () => {
+    expect(parseLaunchParams('?keepinputs=1').autopilot).toBe(false);
   });
 });

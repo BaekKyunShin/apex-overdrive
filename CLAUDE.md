@@ -35,6 +35,7 @@ APEX OVERDRIVE — Three.js(WebGL) 기반 브라우저 3D 레이싱 게임. 순�
 | `seed` | 정수 | 장면·레이스 시드(기본 7) |
 | `autopilot` | 플래그 | 플레이어 차를 AI가 운전(시험·데모) |
 | `timescale` | 1~8 | 시뮬레이션 배속(시험용) |
+| `keepinputs` | 플래그 | 자동 주행 기록 도전 판도 조작 기록을 남긴다(시험용 — 개발 서버·vitest에서만, 배포 빌드는 무시. `src/app/challengeReplay.browser.slow.test.ts`가 그 기록을 새 `SoloRun`으로 다시 달려 Game 루프가 차를 직접 건드리지 않는지 본다) |
 | `autostart` | 플래그 | 메뉴 없이 바로 시작 |
 | `debug` | 플래그 | 디버그 오버레이(F3로도 토글, 해상도 자동 조절 단계 `RES …` 줄 포함) |
 | `quality` | `low`·`medium`·`high`(기본) | 그래픽 품질(`src/render/core/quality.ts`). 없으면 설정 메뉴에 저장된 값. E2E는 `low` |

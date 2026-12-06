@@ -41,6 +41,11 @@ export interface LaunchParams {
   perfCheck: PerfCheck;
   /** 달리는 종류(mode, 기본 race · 모르는 값도 race). challenge면 메뉴 없이 기록 도전을 바로 시작한다. */
   mode: RaceMode;
+  /**
+   * 자동 주행 기록 도전 판도 조작 기록을 남긴다(keepinputs, 시험용). 개발·시험 빌드에서만 쓰고 배포 빌드는 무시한다
+   * (`keepsChallengeInputs`) — 시험이 그 기록을 다시 달려 Game 루프가 차를 직접 건드리지 않는지 본다.
+   */
+  keepInputs: boolean;
 }
 
 function pickOne<T extends string>(value: string | null, allowed: readonly T[]): T | undefined {
@@ -92,5 +97,6 @@ export function parseLaunchParams(search: string): LaunchParams {
     autoResolution: !q.has('drs') || flag(q, 'drs'),
     perfCheck: perfCheckParam(q.get('perfcheck')),
     mode: q.get('mode') === 'challenge' ? 'challenge' : 'race',
+    keepInputs: flag(q, 'keepinputs'),
   };
 }

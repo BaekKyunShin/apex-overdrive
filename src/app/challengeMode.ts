@@ -36,6 +36,16 @@ export function challengeSetupOf(s: {
   return { carId: s.carId, paint: s.paint ?? STOCK_PAINT, trackId: s.trackId, timeOfDay: s.timeOfDay, weather: s.weather, assists: s.assists };
 }
 
+/**
+ * 이번 실행의 기록 도전 판이 조작 기록(검증용)을 남기는가. 사람이 몬 판은 늘 남긴다.
+ * 자동 주행 판은 매 틱 조작이 바뀌어 한 바퀴 30만 자가 넘으므로 남기지 않는다(빈 문자열 = 검증 불가 기록) —
+ * 단 개발·시험 빌드(dev)에서 주소에 keepinputs=1이면 남긴다: 시험이 그 기록을 새 SoloRun으로 다시 달려
+ * 「기록 도전 중 차 상태는 SoloRun.tick만 바꾼다」를 지키는지 본다(challengeReplay.browser.slow.test.ts). 배포 빌드는 스위치를 무시한다.
+ */
+export function keepsChallengeInputs(p: { autopilot: boolean; keepInputs: boolean }, dev: boolean): boolean {
+  return !p.autopilot || (dev && p.keepInputs);
+}
+
 /** 같은 조건인지(같으면 세션을 다시 써서 이 페이지의 시도 수를 잇는다). */
 export function sameChallengeSetup(a: ChallengeSetup, b: ChallengeSetup): boolean {
   return (
