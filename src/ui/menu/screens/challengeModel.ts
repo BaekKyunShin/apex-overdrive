@@ -23,7 +23,10 @@ export interface ChallengeSelection {
 export interface TargetNote {
   /** 온전한 글(마우스를 올리면 보이는 글·읽어 주는 글). */
   text: string;
-  /** 다른 차로 세운 기록: 차 이름(좁은 창에서 이것만 줄인다) + 뒷말(「로 세운 기록」, 늘 남긴다). name + rest = text. */
+  /**
+   * 다른 차로 세운 기록: 차 이름(좁은 창에서 이것만 줄인다) + 뒷말(「로 세운 기록」, 보조도 다르면 「 · 주행 보조 ‘끔’으로 세운 기록」
+   * — 늘 남긴다). name + rest = text.
+   */
   car?: { name: string; rest: string };
   /** 플레이에 영향이 없는 맥락(「업데이트 전 기록」) — 작게. */
   minor?: true;
@@ -34,7 +37,7 @@ export interface ChallengeTarget {
   goal: string;
   /** 목표 시각만(「1:32.410」 — 화면이 숫자 글꼴로 따로 찍는다). 기록이 없으면 없음. */
   time?: string;
-  /** 그 기록의 맥락(차 → 보조 → 업데이트 순서). 지금 고른 것과 같으면 빈 배열. */
+  /** 그 기록의 맥락(차·보조 한 줄 → 업데이트 순서). 지금 고른 것과 같으면 빈 배열. */
   notes: TargetNote[];
 }
 
@@ -96,19 +99,21 @@ function assistName(level: AssistLevel): string {
 /**
  * 설정 화면의 목표 줄: 이 칸(트랙 × 노면)의 최고 기록 + 지금 고른 것과 다른 점.
  * 다른 차로 세운 기록이어도 겨룬다(칸은 차를 나누지 않는다) — 그래서 무엇으로 세운 기록인지 알려 준다.
+ * 차·보조가 둘 다 다르면 한 줄로 합치고 「세운 기록」은 한 번만(「Porsche 911 GT3 RS · 주행 보조 ‘드리프트만’으로 세운 기록」 —
+ * 조사는 마지막 낱말의 끝소리로). 「업데이트 전 기록」은 따로 작게.
  */
 export function challengeTarget(slot: ChallengeSlot | undefined, sel: ChallengeSelection, cars: readonly CarSpec[] = CARS): ChallengeTarget {
   const best = slot?.best;
   if (!best) return { goal: EMPTY_GOAL, notes: [] };
   const time = formatLapTime(best.lapMs);
   const notes: TargetNote[] = [];
-  if (best.carId !== sel.carId) {
-    const name = carName(best.carId, cars);
-    const rest = `${withRo(name).slice(name.length)} 세운 기록`;
-    notes.push({ text: name + rest, car: { name, rest } });
-  }
+  const name = best.carId !== sel.carId ? carName(best.carId, cars) : undefined;
   // 단계 이름(「드리프트만」 「끔」)이 문장에 섞이면 이름으로 읽히지 않는다 — ‘’로 묶는다.
-  if (best.assists !== sel.assists) notes.push({ text: `주행 보조 ${quotedRo(assistName(best.assists))} 세운 기록` });
+  const assist = best.assists !== sel.assists ? `주행 보조 ${quotedRo(assistName(best.assists))} 세운 기록` : undefined;
+  if (name !== undefined) {
+    const rest = assist ? ` · ${assist}` : `${withRo(name).slice(name.length)} 세운 기록`;
+    notes.push({ text: name + rest, car: { name, rest } });
+  } else if (assist) notes.push({ text: assist });
   if (best.sim !== SIM_VERSION) notes.push({ text: '업데이트 전 기록', minor: true });
   return { goal: `목표 ${time}`, time, notes };
 }

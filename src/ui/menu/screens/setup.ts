@@ -41,8 +41,8 @@ const CHALLENGE_TEXT = {
 
 /**
  * 목표 줄의 맥락 한 줄. 늘 한 줄이다: 좁은 창에서 긴 차 이름(「Mercedes-AMG GT Black Series로 세운 기록」)은 이름만 줄이고
- * 「로 세운 기록」은 남긴다(줄이 접히면 노트북 창에서 출발 줄이 조작 안내 줄로 밀린다). 온전한 글은 마우스를 올리면(title).
- * 플레이에 영향이 없는 맥락(minor — 「업데이트 전 기록」)은 작게.
+ * 뒷말(「로 세운 기록」, 보조도 다르면 「 · 주행 보조 ‘끔’으로 세운 기록」)은 남긴다(줄이 접히면 노트북 창에서 출발 줄이
+ * 조작 안내 줄로 밀린다). 온전한 글은 마우스를 올리면(title). 플레이에 영향이 없는 맥락(minor — 「업데이트 전 기록」)은 작게.
  */
 function goalNote(note: TargetNote): HTMLElement {
   const el = h('span', `mn-setup__goal-note${note.minor ? ' is-minor' : ''}`);

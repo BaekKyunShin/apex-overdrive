@@ -685,10 +685,10 @@ describe('기록 도전 설정 — 차 바꾸기', () => {
   });
 });
 
-describe('기록 도전 설정 — 배치(긴 경우: 안개 + 맥락 셋, 가장 긴 차 이름)', () => {
+describe('기록 도전 설정 — 배치(긴 경우: 안개 + 차·보조 한 줄 + 업데이트 전, 가장 긴 차 이름)', () => {
   const rect = (el: Element): DOMRect => el.getBoundingClientRect();
 
-  /** 안개 + 다른 차(가장 긴 이름)·다른 보조·업데이트 전 기록. warn이면 저장 경고 둘까지(저장 못 함 + 깨진 기록 비움). */
+  /** 안개 + 다른 차(가장 긴 이름)·다른 보조(한 줄)·업데이트 전 기록. warn이면 저장 경고 둘까지(저장 못 함 + 깨진 기록 비움). */
   function openLong(warn: boolean): void {
     const ghosts = new GhostStore(warn ? null : memoryStorage());
     ghosts.submit(ghostEntry({ carId: 'mercedes-amg-gt-black-series', assists: 1, sim: SIM_VERSION + 1, weather: 'fog' }));
@@ -698,7 +698,7 @@ describe('기록 도전 설정 — 배치(긴 경우: 안개 + 맥락 셋, 가�
       d.settings.assists = 2;
     }, ghosts);
     for (const a of document.getAnimations()) a.finish();
-    expect(all('.mn-setup__goal-note')).toHaveLength(3);
+    expect(all('.mn-setup__goal-note').map((n) => n.textContent)).toEqual(['Mercedes-AMG GT Black Series · 주행 보조 ‘드리프트만’으로 세운 기록', '업데이트 전 기록']);
     expect(all('.mn-warn')).toHaveLength(warn ? 2 : 0);
   }
 
