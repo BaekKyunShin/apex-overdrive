@@ -333,6 +333,36 @@ describe('기록 — 기록 도전 줄', () => {
   });
 });
 
+describe('기록 — 기록 도전 줄은 조건 칸과 같은 4열 격자', () => {
+  it.each([
+    [1280, 650],
+    [1366, 657],
+    [1920, 1080],
+  ] as const)('%i×%i: 1열 이름표 = 시간대, 2–4열 노면 = 날씨·평균 속도·날짜 — 글자 왼쪽 끝이 위아래로 맞고, 값은 제 칸 안', async (w, h) => {
+    await page.viewport(w, h);
+    m.save.recordLap('coast', 83184, lap);
+    for (const [surface, weather] of [['dry', 'clear'], ['wet', 'rain'], ['snow', 'snow']] as const) {
+      m.ghosts.submit(ghost({ surface, weather, carId: 'mercedes-amg-gt-black-series', lapMs: 151234 }));
+    }
+    m.menu.show('records');
+    await document.fonts.ready;
+    for (const a of document.getAnimations()) a.finish();
+    const sec = m.$('.mn-record')!;
+    const left = (el: Element): number => el.getBoundingClientRect().left;
+    const stat = [...sec.querySelectorAll('.mn-record__cells .k-cell__k')];
+    expect(stat.map((e) => e.textContent)).toEqual(['시간대', '날씨', '평균 속도', '날짜']);
+    const chal = sec.querySelector('.mn-record__chal')!;
+    const heads = [chal.querySelector('.mn-record__chal-k')!, ...chal.querySelectorAll('.mn-record__chal-s')];
+    expect(heads).toHaveLength(4);
+    heads.forEach((el, i) => expect(left(el), el.textContent ?? '').toBeCloseTo(left(stat[i]!), 0));
+    // 값(조건 칸·기록 도전 칸 모두)은 다음 열을 넘지 않는다.
+    for (const cell of [...sec.querySelectorAll<HTMLElement>('.mn-record__cells .k-cell'), ...chal.querySelectorAll<HTMLElement>('.mn-record__chal-cell')]) {
+      const box = cell.getBoundingClientRect();
+      for (const el of cell.querySelectorAll('*')) expect(el.getBoundingClientRect().right, el.textContent ?? '').toBeLessThanOrEqual(box.right + 0.5);
+    }
+  });
+});
+
 describe('기록 — 저장할 수 없는 브라우저', () => {
   it('경고를 주의색으로 보여 준다', () => {
     m.save.persistent = false;

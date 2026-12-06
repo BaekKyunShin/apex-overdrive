@@ -50,10 +50,11 @@ function challengeRow(parent: Element, track: string, list: readonly ChallengeCe
 
 /**
  * 트랙 한 칸: 지도·이름 → 최고 랩(가장 큰 숫자) + 그 기록을 낸 차 → 조건·평균 속도·날짜 → 기록 도전 줄.
+ * 조건 칸과 기록 도전 줄은 한 4열 격자(.mn-record__table)에 선다(열이 위아래로 맞는다).
  * 레이스 기록이 없으면 큰 빈 시간 대신 한 줄(「아직 레이스 기록이 없습니다」) + 그리로 가는 버튼(race) — 칸이 짧아
  * 1080p에서도 둘째 트랙까지 한 화면에 들어간다.
  */
-function recordSection(parent: Element, e: RecordEntry, race: () => void, challenge: (sec: HTMLElement) => void): void {
+function recordSection(parent: Element, e: RecordEntry, race: () => void, challenge: (table: HTMLElement) => void): void {
   const sec = h('section', `mn-record k-enter${e.has ? '' : ' is-empty'}`, parent);
   sec.setAttribute('aria-label', `${e.track} 최고 랩`);
 
@@ -74,14 +75,14 @@ function recordSection(parent: Element, e: RecordEntry, race: () => void, challe
     // 아래 기록 도전 줄에는 기록이 있을 수 있다: 비어 있는 것은 레이스 기록이라고 밝힌다.
     h('p', 'mn-record__lead', invite, '아직 레이스 기록이 없습니다');
     button(invite, '레이스 설정으로', race);
-    challenge(sec);
+    challenge(h('div', 'mn-record__table', sec));
     return;
   }
 
   const hero = h('div', 'mn-record__hero', sec);
   const lap = h('div', 'mn-record__lap', hero);
   h('span', 'k-label', lap, '최고 랩');
-  h('span', `mn-record__v k-num${e.has ? '' : ' is-empty'}`, lap, e.time);
+  h('span', 'mn-record__v k-num', lap, e.time);
 
   if (carThumbBox(e.car.id)) {
     const img = h('img', 'mn-record__thumb', hero);
@@ -92,8 +93,9 @@ function recordSection(parent: Element, e: RecordEntry, race: () => void, challe
     img.addEventListener('error', () => img.remove());
     img.src = carThumbUrl(e.car.id);
   }
-  statCells(sec, e.cells, 'mn-record__cells');
-  challenge(sec);
+  const table = h('div', 'mn-record__table', sec);
+  statCells(table, e.cells, 'mn-record__cells');
+  challenge(table);
 }
 
 /**
@@ -123,7 +125,7 @@ export const records: ScreenRender = (ctx, root) => {
       list,
       e,
       () => open('setup'),
-      (sec) => challengeRow(sec, e.track, challengeCells(ghosts, e.trackId), () => open('challenge')),
+      (table) => challengeRow(table, e.track, challengeCells(ghosts, e.trackId), () => open('challenge')),
     );
   }
   // 맨 아래 줄: 트랙과 상관없는 통산 통계(위 칸들과 같은 세로 줄에 맞춘다).

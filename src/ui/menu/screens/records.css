@@ -80,12 +80,6 @@
   white-space: nowrap;
   color: var(--best);
 }
-/* 빈 시간: 줄표가 서로 붙어 한 줄로 보이지 않게 띄운다. */
-.mn-record__v.is-empty {
-  font-weight: 500;
-  letter-spacing: 0.07em;
-  color: rgba(var(--paper-rgb), 0.5);
-}
 
 /* 머리줄 오른쪽: 그 기록을 낸 차(브랜드 위, 모델명 아래 — 바로 밑의 차 그림과 오른쪽 끝을 맞춘다). */
 .mn-record__carname {
@@ -115,13 +109,26 @@
   user-select: none;
 }
 
+/*
+ * 조건 칸과 아래 기록 도전 줄은 한 4열 격자를 같이 쓴다(subgrid): 기록 도전 줄의 이름표·노면 세 칸이 시간대·날씨·평균 속도·날짜와
+ * 위아래로 맞는다. 열은 되도록 같은 폭이고, 내용(날짜·기록 시각)이 넘칠 열만 그만큼 넓어진다 — 1280 창의 기록지(405px)에서는
+ * 같은 폭 넷에 날짜가 들어가지 않는다. 레이스 기록이 없는 트랙은 기록 도전 줄만 이 격자에 선다.
+ */
+.mn-record__table {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(min-content, 1fr));
+}
+.mn-record__table > .mn-record__cells,
+.mn-record__chalwrap,
+.mn-record__chal {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
+}
 .mn-record__cells {
   margin-top: calc(28 * var(--u));
   padding-top: var(--s-16);
   border-top: 1px solid var(--hair);
-}
-.mn-record__cells .k-cell {
-  flex: 1 1 0;
 }
 /* 값 뒤의 작은 단위. 띄어쓰기는 글자에 들어 있다(라틴 단위 앞 한 칸, %는 붙임 — records.ts). */
 .mn-rec__unit {
@@ -154,8 +161,8 @@
 }
 
 /*
- * 기록 도전 줄(트랙 칸의 맨 아래, 헤어라인 아래): 이름표 + 노면 세 칸(시각 + 그 차). 포커스할 수 있는 줄이라
- * 흰 판이 받친다 — 판이 글자 바깥으로 16u 나오도록 줄을 그만큼 넓히고 안쪽 여백으로 글자 자리를 되돌린다.
+ * 기록 도전 줄(트랙 칸의 맨 아래, 헤어라인 아래): 이름표 + 노면 세 칸(시각 + 그 차) — 위 조건 칸과 같은 4열 격자.
+ * 포커스할 수 있는 줄이라 흰 판이 받친다 — 판이 글자 바깥으로 16u 나오도록 줄을 그만큼 넓히고 안쪽 여백으로 글자 자리를 되돌린다.
  */
 .mn-record__chalwrap {
   margin-top: var(--s-16);
@@ -164,11 +171,7 @@
 }
 .mn-record__chal {
   position: relative;
-  display: grid;
-  grid-template-columns: max-content repeat(3, minmax(0, 1fr));
   align-items: start;
-  column-gap: var(--s-24);
-  width: calc(100% + 2 * var(--s-16));
   margin-inline: calc(-1 * var(--s-16));
   padding: var(--s-12) var(--s-16);
   border-radius: var(--r-plate);
@@ -178,10 +181,16 @@
   font-weight: 600;
   color: var(--paper);
 }
+/*
+ * 노면 칸: 글자 왼쪽 끝을 위 조건 칸(.k-cell — 사이 선 1px + 24u)에 맞춘다. 사이 선은 그리지 않는다(포커스 판이 받치는 줄이라 덜어 낸다).
+ * 이름표 칸은 여백 없이 열 왼쪽 끝(조건 칸의 첫 칸과 같다).
+ */
 .mn-record__chal-cell {
   display: grid;
+  align-content: start;
   gap: calc(2 * var(--u));
   min-width: 0;
+  padding-left: calc(var(--s-24) + 1px);
 }
 .mn-record__chal-s {
   font-size: var(--fs-12);
@@ -199,6 +208,8 @@
   color: rgba(var(--paper-rgb), 0.5);
 }
 .mn-record__chal-car {
+  /* 긴 차 이름이 열을 넓히지 않게(칸 폭에 맞춰 말줄임표로 줄인다). */
+  contain: inline-size;
   overflow: hidden;
   font-size: var(--fs-12);
   white-space: nowrap;
