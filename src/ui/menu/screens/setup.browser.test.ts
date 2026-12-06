@@ -779,6 +779,12 @@ describe('레이스 설정 — 좁지만 높은 창(높이 810px 이상)은 줄�
     expect(height(q('.mn-setup__cond .k-seg__opt'))).toBeGreaterThanOrEqual(52);
     expect(height(q('.mn-setup__track .k-track__map'))).toBeGreaterThanOrEqual(104);
   });
+
+  it('트랙 수치 위 틈도 낮은 창에서만 줄인다: 아주 좁지만 높은 창(700×1000)은 10px 이상', async () => {
+    await page.viewport(700, 1000);
+    open();
+    expect(parseFloat(getComputedStyle(q('.mn-setup__facts')).marginTop)).toBeGreaterThanOrEqual(10);
+  });
 });
 
 describe('setupIcons', () => {
