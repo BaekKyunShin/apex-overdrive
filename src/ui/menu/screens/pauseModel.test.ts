@@ -92,27 +92,28 @@ describe('raceCells — 지금 레이스 한 줄(순위 · 랩 · 최고 랩)', 
   });
 });
 
-describe('raceCells — 기록 도전 한 줄(목표 · 지금)', () => {
+describe('raceCells — 기록 도전 한 줄(목표 · 차이)', () => {
   const C = { position: 1, total: 1, lap: 1, laps: 1, kind: 'challenge' as const };
 
-  it('목표 시각(게임 표기) · 지금 차이(HUD와 같은 표기 — 진짜 빼기 기호, 소수 두 자리). 앞서면 ahead, 뒤지면 behind', () => {
+  it('목표 시각(게임 표기) · 차이(HUD와 같은 표기 — 진짜 빼기 기호, 소수 두 자리). 앞서면 ahead, 뒤지면 behind', () => {
     expect(raceCells({ ...C, targetMs: 92410, gapMs: -420 })).toEqual([
       { k: '목표', v: '1:32.410' },
-      { k: '지금', v: '\u22120.42', tone: 'ahead' },
+      { k: '차이', v: '\u22120.42', tone: 'ahead' },
     ]);
-    expect(raceCells({ ...C, targetMs: 92410, gapMs: 310 })[1]).toEqual({ k: '지금', v: '+0.31', tone: 'behind' });
+    expect(raceCells({ ...C, targetMs: 92410, gapMs: 310 })[1]).toEqual({ k: '차이', v: '+0.31', tone: 'behind' });
   });
 
   it('보이는 값이 0이면 색 없이 ±0.00', () => {
-    expect(raceCells({ ...C, targetMs: 92410, gapMs: 3 })[1]).toEqual({ k: '지금', v: '\u00b10.00' });
+    expect(raceCells({ ...C, targetMs: 92410, gapMs: 3 })[1]).toEqual({ k: '차이', v: '\u00b10.00' });
   });
 
   it('아직 차이가 없으면(출발 전) 목표만', () => {
     expect(raceCells({ ...C, targetMs: 92410 })).toEqual([{ k: '목표', v: '1:32.410' }]);
   });
 
-  it('목표가 없으면(첫 판) 이름표 없는 한 칸 「첫 기록 — 비교할 기록 없음」(타워 메모와 같은 말, 「목표 | 첫 기록」으로 읽히지 않게)', () => {
-    expect(raceCells({ ...C, gapMs: -500 })).toEqual([{ k: '', v: '첫 기록 — 비교할 기록 없음', plain: true }]);
+  it('목표가 없으면(첫 판) 칸이 없다 — 줄을 만들지 않는다(견줄 것이 없다)', () => {
+    expect(raceCells({ ...C, gapMs: -500 })).toEqual([]);
+    expect(raceCells(C)).toEqual([]);
   });
 });
 

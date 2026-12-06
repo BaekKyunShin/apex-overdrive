@@ -18,7 +18,7 @@ interface Entry {
 }
 
 const RACE_ENTRIES: readonly Entry[] = [
-  { action: 'resume', label: '계속하기', hint: '멈춘 자리에서 이어 달립니다' },
+  { action: 'resume', label: '계속하기', hint: '멈춘 자리에서 이어서' },
   {
     action: 'restart',
     label: '다시 시작',
@@ -38,7 +38,7 @@ const RACE_ENTRIES: readonly Entry[] = [
  * 낱말은 어디서나 같다: 「다시 시작」 「트랙·차 바꾸기」(메인의 「설정」과 헷갈리지 않게).
  */
 const CHALLENGE_ENTRIES: readonly Entry[] = [
-  { action: 'resume', label: '계속하기', hint: '멈춘 자리에서 이어 달립니다' },
+  { action: 'resume', label: '계속하기', hint: '멈춘 자리에서 이어서' },
   { action: 'restart', label: '다시 시작', hint: '신호등부터 바로 다시' },
   { action: 'setup', label: '트랙·차 바꾸기', hint: '기록 도전 설정으로' },
   { action: 'menu', label: '메뉴로', hint: '기록 도전을 끝내고 메인 메뉴로' },
@@ -52,7 +52,8 @@ const CHALLENGE_ENTRIES: readonly Entry[] = [
  * 잘못 누르기 쉬워서, 처음 누르면 그 자리에서 확인 상태가 되고 한 번 더 눌러야 실행한다. 다른 항목으로 옮기면 풀린다.
  *
  * 기록 도전(게임이 알려 주는 판의 종류)이면 목록은 계속하기 · 다시 시작 · 트랙·차 바꾸기 · 메뉴로(확인 없음),
- * ⌫(Backspace — 맥 delete)가 다시 시작이고 뒤로(계속하기)는 Esc만, 한 줄은 목표 · 지금 차이.
+ * ⌫(Backspace — 맥 delete)가 다시 시작이고 뒤로(계속하기)는 Esc만, 한 줄은 목표 · 차이(첫 판은 줄 없음).
+ * ⌫ 다시 시작은 오른쪽 키 판에만 쓴다(목록에도 있어 아래 조작 안내 줄은 레이스와 같다).
  */
 export const pause: ScreenRender = (ctx, root) => {
   const body = frame(root, '일시정지');
@@ -82,24 +83,22 @@ export const pause: ScreenRender = (ctx, root) => {
   const status = h('p', 'mn-pause__status', body);
   status.setAttribute('role', 'status');
 
-  // 지금 레이스 한 줄: 멈춘 순간의 순위 · 랩 · 최고 랩(기록 도전이면 목표 · 지금 차이).
-  if (info) {
-    const row = raceCells(info);
+  // 지금 레이스 한 줄: 멈춘 순간의 순위 · 랩 · 최고 랩(기록 도전이면 목표 · 차이, 첫 판은 칸이 없어 줄도 없다).
+  const row = info ? raceCells(info) : [];
+  if (row.length > 0) {
     const race = cells(body, row, 'mn-pause__race k-enter');
     race.el.setAttribute('role', 'group');
     race.el.setAttribute('aria-label', challenge ? '지금 기록 도전' : '지금 레이스');
     race.el.querySelectorAll('.k-cell__v').forEach((v, i) => {
       const cell = row[i];
-      if (!cell?.plain) v.classList.add('k-num');
+      v.classList.add('k-num');
       v.classList.toggle('is-empty', cell?.empty === true);
       v.classList.toggle('is-ahead', cell?.tone === 'ahead');
       v.classList.toggle('is-behind', cell?.tone === 'behind');
     });
   }
 
-  // 기록 도전의 ⌫ 다시 시작(조작 안내 줄에도 — 눌러도 된다). 키캡 글자는 운영체제에 맞춘다(맥 delete).
-  const retry: Prompt[] = challenge ? [{ keys: [retryKeyLabel()], label: '다시 시작', action: () => ctx.restart() }] : [];
-  const basePrompts: readonly Prompt[] = [MOVE_V, SELECT, ...retry, backPrompt(ctx, '계속하기'), ...fullscreenPrompt(ctx)];
+  const basePrompts: readonly Prompt[] = [MOVE_V, SELECT, backPrompt(ctx, '계속하기'), ...fullscreenPrompt(ctx)];
   const setArmed = (next: PauseAction | null): void => {
     if (next === armed) return;
     armed = next;

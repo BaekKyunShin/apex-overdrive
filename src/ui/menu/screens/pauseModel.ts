@@ -1,6 +1,5 @@
 import { RETRY_LABEL, type KeyHint } from '../../hud/ControlsHint';
 import { deltaSign, formatDelta, formatLapTime } from '../../hud/format';
-import { FIRST_RUN_NOTE } from '../../hud/LapPanel';
 import type { Cell } from '../../kit/parts';
 import type { RaceInfo } from '../types';
 
@@ -45,25 +44,23 @@ export function withRetry(hints: readonly KeyHint[], retryKey: string): KeyHint[
 }
 
 /**
- * 지금 레이스 한 줄의 칸. empty = 아직 값이 없다(흐리게 찍는다). tone = 기록 도전 차이의 색(앞섬 초록 · 뒤짐 노랑 — HUD와 같다).
- * plain = 숫자가 아닌 글자(숫자 글꼴을 쓰지 않는다).
+ * 지금 레이스 한 줄의 칸(값은 모두 숫자 글꼴). empty = 아직 값이 없다(흐리게 찍는다).
+ * tone = 기록 도전 차이의 색(앞섬 초록 · 뒤짐 노랑 — HUD와 같다).
  */
 export interface RaceCell extends Cell {
   empty?: boolean;
   tone?: 'ahead' | 'behind';
-  plain?: true;
 }
 
 /**
- * 기록 도전의 한 줄: 목표(이번 판이 겨루는 기록) · 지금(그 기록과의 시간 차, HUD 타워와 같은 표기 −0.42).
- * 출발 전이라 차이가 없으면 목표만. 첫 판(목표 없음)이면 이름표 없는 한 칸 「첫 기록 — 비교할 기록 없음」(타워 메모와 같은 말 —
- * 「목표 | 첫 기록」은 목표가 첫 기록이라는 뜻으로 읽힌다).
+ * 기록 도전의 한 줄: 목표(이번 판이 겨루는 기록) · 차이(그 기록과의 시간 차, HUD 타워와 같은 표기 −0.42).
+ * 출발 전이라 차이가 없으면 목표만. 첫 판(목표 없음)이면 칸이 없다 — 견줄 것이 없어 줄을 만들지 않는다(타워 메모가 첫 기록이라고 알린다).
  */
 function challengeCells(info: RaceInfo): RaceCell[] {
-  if (info.targetMs === undefined) return [{ k: '', v: FIRST_RUN_NOTE, plain: true }];
+  if (info.targetMs === undefined) return [];
   const cells: RaceCell[] = [{ k: '목표', v: formatLapTime(info.targetMs) }];
   if (info.gapMs !== undefined) {
-    const now: RaceCell = { k: '지금', v: formatDelta(info.gapMs) };
+    const now: RaceCell = { k: '차이', v: formatDelta(info.gapMs) };
     const sign = deltaSign(info.gapMs);
     if (sign !== 0) now.tone = sign < 0 ? 'ahead' : 'behind';
     cells.push(now);
@@ -72,7 +69,7 @@ function challengeCells(info: RaceInfo): RaceCell[] {
 }
 
 /**
- * 멈춘 순간의 레이스 맥락: 순위(P3 / 8) · 랩(1 / 3) · 이번 레이스의 내 최고 랩. 기록 도전이면 목표 · 지금 차이.
+ * 멈춘 순간의 레이스 맥락: 순위(P3 / 8) · 랩(1 / 3) · 이번 레이스의 내 최고 랩. 기록 도전이면 목표 · 차이(첫 판은 빈 배열 — 줄 없음).
  * 랩은 1 ~ 전체 랩 안으로 맞춘다(출발 전이나 결승선을 넘은 직후에도 어색한 숫자가 나오지 않게).
  */
 export function raceCells(info: RaceInfo): RaceCell[] {

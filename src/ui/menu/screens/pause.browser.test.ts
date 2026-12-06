@@ -22,6 +22,16 @@ describe('일시정지 — 목록', () => {
     expect(m.$$('.k-plate.is-on')).toHaveLength(1);
   });
 
+  it('계속하기 옆 한 줄은 「멈춘 자리에서 이어서」(레이스·기록 도전 같은 말)', () => {
+    const hint = (): string | null | undefined => item('계속하기').querySelector('.k-item__hint')?.textContent;
+    m.menu.show('pause');
+    expect(hint()).toBe('멈춘 자리에서 이어서');
+    m.menu.hide();
+    m.raceInfo = { position: 1, total: 1, lap: 1, laps: 1, kind: 'challenge', targetMs: 92410 };
+    m.menu.show('pause');
+    expect(hint()).toBe('멈춘 자리에서 이어서');
+  });
+
   it('계속하기는 바로 한다(Enter·Esc)', async () => {
     m.menu.show('pause');
     await press('{Enter}');
@@ -343,21 +353,18 @@ describe('일시정지 — 기록 도전', () => {
     expect(m.calls.resume).toBe(1);
   });
 
-  it('조작 안내 줄: 이동 · 선택 · [다시 시작 키캡] 다시 시작 · Esc 계속하기(눌러도 된다)', async () => {
+  it('조작 안내 줄은 레이스와 같다: 이동 · 선택 · Esc 계속하기(다시 시작은 목록과 오른쪽 키 판에 이미 있다)', () => {
     m.raceInfo = CH;
     m.menu.show('pause');
-    const cap = navigator.platform.startsWith('Mac') ? 'delete' : 'Backspace';
-    expect(m.prompts()).toBe(`↑↓이동Enter선택${cap}다시 시작Esc계속하기`);
-    await userEvent.click(m.$$('.mn-bar button').find((b) => b.textContent?.includes('다시 시작'))!);
-    expect(m.calls.restart).toBe(1);
+    expect(m.prompts()).toBe('↑↓이동Enter선택Esc계속하기');
   });
 
-  it('한 줄: 목표 1:32.410 · 지금 −0.42(앞서면 초록, 숫자 글꼴)', () => {
+  it('한 줄: 목표 1:32.410 · 차이 −0.42(앞서면 초록, 숫자 글꼴)', () => {
     m.raceInfo = CH;
     m.menu.show('pause');
     const race = m.$('.mn-pause__race')!;
     expect(race.getAttribute('aria-label')).toBe('지금 기록 도전');
-    expect(m.texts('.mn-pause__race .k-cell__k')).toEqual(['목표', '지금']);
+    expect(m.texts('.mn-pause__race .k-cell__k')).toEqual(['목표', '차이']);
     expect(m.texts('.mn-pause__race .k-cell__v')).toEqual(['1:32.410', '−0.42']);
     const now = m.$$('.mn-pause__race .k-cell__v')[1]!;
     expect(now.classList.contains('is-ahead')).toBe(true);
@@ -373,33 +380,33 @@ describe('일시정지 — 기록 도전', () => {
     expect(getComputedStyle(now).color).toBe('rgb(255, 210, 63)');
   });
 
-  it('첫 판(목표 없음): 이름표 없이 「첫 기록 — 비교할 기록 없음」 한 칸 — 글자라 숫자 글꼴이 아니다', () => {
+  it('첫 판(목표 없음): 한 줄이 없다(견줄 것이 없다 — 타워 메모가 첫 기록이라고 알린다)', () => {
     m.raceInfo = { position: 1, total: 1, lap: 1, laps: 1, kind: 'challenge' };
     m.menu.show('pause');
-    expect(m.$$('.mn-pause__race .k-cell')).toHaveLength(1);
-    expect(m.texts('.mn-pause__race .k-cell__k')).toEqual(['']);
-    const v = m.$('.mn-pause__race .k-cell__v')!;
-    expect(v.textContent).toBe('첫 기록 — 비교할 기록 없음');
-    expect(v.classList.contains('k-num')).toBe(false);
+    expect(m.$('.mn-pause__race')).toBeNull();
+    expect(m.$('.mn-pause')!.textContent).not.toContain('첫 기록');
   });
 
   it.each([
     [1280, 650],
     [1366, 657],
-  ] as const)('%i×%i: 첫 판 한 칸도 목록·조작 안내와 겹치지 않는다', async (w, h) => {
+  ] as const)('%i×%i: 첫 판은 목록 넷의 바닥이 메인 목록 바닥에 붙고, 조작 안내와 겹치지 않는다', async (w, h) => {
     await page.viewport(w, h);
+    m.menu.show('main');
+    for (const a of document.getAnimations()) a.finish();
+    const main = m.$('.mn-main__nav .k-list')!.getBoundingClientRect();
     m.raceInfo = { position: 1, total: 1, lap: 1, laps: 1, kind: 'challenge' };
     m.menu.show('pause');
     await document.fonts.ready;
     for (const a of document.getAnimations()) a.finish();
-    const race = m.$('.mn-pause__race')!.getBoundingClientRect();
-    const v = m.$('.mn-pause__race .k-cell__v')!.getBoundingClientRect();
-    expect(m.$('.mn-pause__nav .k-list')!.getBoundingClientRect().bottom).toBeLessThanOrEqual(race.top);
-    expect(race.bottom).toBeLessThan(m.$('.mn-bar')!.getBoundingClientRect().top);
+    const list = m.$('.mn-pause__nav .k-list')!.getBoundingClientRect();
+    expect(Math.abs(list.bottom - main.bottom)).toBeLessThan(1.5);
+    expect(list.bottom).toBeLessThan(m.$('.mn-bar')!.getBoundingClientRect().top);
     const keys = m.$('.mn-pause__keys')!.getBoundingClientRect();
-    expect(v.right <= keys.left || v.bottom <= keys.top).toBe(true);
-    // 한 줄(접히지 않는다)
-    expect(v.height).toBeLessThan(parseFloat(getComputedStyle(m.$('.mn-pause__race .k-cell__v')!).fontSize) * 2);
+    for (const hint of m.$$('.k-item__hint')) {
+      const r = hint.getBoundingClientRect();
+      if (r.width > 0) expect(r.right <= keys.left || r.bottom <= keys.top, hint.textContent ?? '').toBe(true);
+    }
   });
 
   it.each([
