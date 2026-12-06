@@ -378,7 +378,7 @@ describe('GhostCar(반투명한 차)', () => {
     const u = (colorMeshes(ghost.root!)[0]!.material as ShaderMaterial).uniforms;
     expect((u['uColor']!.value as Color).getHex()).toBe(0xdfe9ff);
     const rim = u['uRim']!.value as Color;
-    expect(rim.getHexString()).toBe('9ad7ff');
+    expect(rim.getHexString()).toBe('c4e8ff');
     ghost.dispose();
   }, 60_000);
 

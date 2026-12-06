@@ -157,8 +157,9 @@ function createGhostMaterials(): { color: ShaderMaterial; depth: ShaderMaterial 
   const uniforms = {
     ...UniformsUtils.clone(UniformsLib.fog),
     uColor: { value: new Color(0xdfe9ff) },
-    // 테두리만 아주 옅은 얼음빛 파랑: 흰 차 곁에서도 반투명한 차의 윤곽이 칠한 흰색과 갈린다(몸체는 차가운 흰빛 그대로).
-    uRim: { value: new Color(0x9ad7ff) },
+    // 테두리만 아주 옅은 얼음빛 파랑(#9ad7ff보다 옅게 — 사용자 「아주 옅은」): 흰 차 곁에서도 반투명한 차의 윤곽이 칠한 흰색과 갈린다
+    // (몸체는 차가운 흰빛 그대로).
+    uRim: { value: new Color(0xc4e8ff) },
     uOpacity: { value: GHOST_OPACITY },
     uLight: { value: 1 },
     uRimLight: { value: 1 },
