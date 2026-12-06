@@ -171,10 +171,6 @@
   color: rgba(var(--paper-rgb), 0.72);
 }
 
-.hud-ci__phrase {
-  white-space: nowrap;
-}
-
 /* 아래 두 줄(숫자 예시 · 다시 시작 키): 헤어라인 아래 같은 왼쪽 단에, 보기(딱지·키캡)가 먼저 오게 */
 .hud-ci__row {
   display: flex;
@@ -217,15 +213,13 @@
   margin-left: var(--s-16);
 }
 
-/* 「Enter 시작」: 카드 아래 오른쪽, 헤어라인으로 나눈다 */
+/* 「Enter 시작」: 카드 아래 오른쪽, 여백만으로 나눈다(선은 숫자 예시 위 하나) */
 .hud-ci__foot {
   display: flex;
   justify-content: flex-end;
   align-items: center;
   gap: var(--s-8);
   margin-top: var(--s-24);
-  padding-top: var(--s-16);
-  border-top: 1px solid var(--hair);
   font-size: var(--fs-16);
   font-weight: 600;
   color: var(--paper);

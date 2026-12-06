@@ -275,13 +275,13 @@ describe('미니맵 반투명한 차 고리', () => {
 });
 
 describe('처음 안내 카드(showChallengeIntro)', () => {
-  it('설계 2-2의 네 줄(숫자 예시 둘) + 다시 시작 키캡(받은 글자) + 아래 「Enter 시작」', () => {
+  it('설계 2-2의 네 줄(숫자 예시 둘) + 다시 시작 키캡(받은 글자) + 아래 「Enter 시작」(헤어라인 없이 여백만)', () => {
     hud.showChallengeIntro('delete', () => {});
     expect(shown('.hud-ci')).toBe(true);
     const lines = [...host.querySelectorAll('.hud-ci__line')].map((e) => e.textContent);
     expect(lines).toEqual([
       '반투명한 차 = 내 최고 기록',
-      '나와 같이 출발합니다. 이 차보다 먼저 들어오면 새 기록이 됩니다',
+      '이 차보다 먼저 들어오면 새 기록이 됩니다',
       '왼쪽 위 숫자−0.42앞서는 중+0.31뒤지는 중',
       'delete언제든 다시 시작',
     ]);
@@ -289,6 +289,10 @@ describe('처음 안내 카드(showChallengeIntro)', () => {
     expect(text('.hud-ci__line:nth-child(4) .hud-ci__label')).toBe('언제든 다시 시작');
     expect(text('.hud-ci__foot kbd')).toBe('Enter');
     expect(text('.hud-ci__foot .hud-ci__label')).toBe('시작');
+    // 아래 「Enter 시작」 위에는 선이 없다(숫자 예시 위 헤어라인 하나로 카드를 나눈다).
+    expect(getComputedStyle(q('.hud-ci__foot')).borderTopStyle).toBe('none');
+    const lastRow = q('.hud-ci__line:nth-child(4)').getBoundingClientRect();
+    expect(q('.hud-ci__foot').getBoundingClientRect().top - lastRow.bottom).toBeGreaterThanOrEqual(12);
     // 예시 숫자는 타워의 차이 딱지와 같은 모양·색(앞섬 초록 · 뒤짐 노랑)
     const [ahead, behind] = [...host.querySelectorAll<HTMLElement>('.hud-ci .hud-delta')];
     expect(ahead!.classList.contains('is-ahead')).toBe(true);

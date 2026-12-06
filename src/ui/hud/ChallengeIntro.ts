@@ -10,7 +10,7 @@ const SAMPLES = [
 
 /**
  * 기록 도전 처음 안내 카드(설계 2-2): 반투명한 차가 처음 나오는 판에서 카운트다운 전에 화면 가운데에 뜬다.
- * 네 줄(반투명한 차가 무엇인지 · 어떻게 겨루는지 · 왼쪽 위 숫자 예시 둘 · 다시 시작 키) + 아래 「Enter 시작」.
+ * 네 줄(반투명한 차가 무엇인지 · 어떻게 이기는지 · 왼쪽 위 숫자 예시 둘 · 다시 시작 키) + 아래 「Enter 시작」.
  *
  * Enter는 Game이 듣는다(KeyboardInput의 confirm) — 이 판은 키를 가로채지 않는다(일시정지 메뉴의 Enter를 빼앗지 않게).
  * 마우스로 카드를 누르면 onClose를 한 번 부르고 닫힌다. hide()는 onClose 없이 숨기기만 한다.
@@ -29,11 +29,7 @@ export class ChallengeIntro {
     this.root.setAttribute('role', 'dialog');
     this.root.setAttribute('aria-label', '기록 도전 안내');
     h('p', 'hud-ci__line hud-ci__lead', this.root, '반투명한 차 = 내 최고 기록');
-    // 좁은 창에서 두 줄이 되면 문장 사이에서만 끊는다(문장 안에서는 끊지 않는다).
-    const body = h('p', 'hud-ci__line hud-ci__body', this.root);
-    h('span', 'hud-ci__phrase', body, '나와 같이 출발합니다.');
-    body.append(' ');
-    h('span', 'hud-ci__phrase', body, '이 차보다 먼저 들어오면 새 기록이 됩니다');
+    h('p', 'hud-ci__line hud-ci__body', this.root, '이 차보다 먼저 들어오면 새 기록이 됩니다');
     // 왼쪽 위(타워) 숫자를 읽는 법: 색 이름 대신 실제 모양 그대로 둘.
     const samples = h('p', 'hud-ci__line hud-ci__row hud-ci__samples', this.root);
     h('span', 'hud-ci__where', samples, '왼쪽 위 숫자');
