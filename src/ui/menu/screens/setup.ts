@@ -2,6 +2,7 @@ import './setup.css';
 import { CAR_THUMB, carThumbBox, carThumbUrl } from '../../../data/carThumbs';
 import { surfaceOf } from '../../../data/challenge';
 import type { TrackDef } from '../../../data/tracks/types';
+import { STORAGE_WARNING } from '../../copy';
 import { h, svg } from '../../kit/dom';
 import { TRACK_MAP_H, button, cells, segmented, trackHead, type Choice, type PickHandle } from '../../kit/parts';
 import { LAP_CHOICES, OPPONENT_CHOICES, PAINTS, TIME_CHOICES, WEATHER_CHOICES, paintCss } from '../model';
@@ -33,11 +34,8 @@ function asNumerals(pick: PickHandle<number>, choices: readonly Choice<number>[]
   });
 }
 
-/** 기록 도전 설정의 고정 문구(설계 문서 2-1·2-6). */
-const CHALLENGE_TEXT = {
-  volatile: '이 브라우저에서는 기록을 저장할 수 없어 창을 닫으면 사라집니다',
-  dropped: '저장된 기록을 읽지 못해 지웠습니다',
-} as const;
+/** 깨진 기록을 버렸다는 알림(설계 문서 2-6). 저장 불가 경고는 기록 화면과 같은 문장(STORAGE_WARNING). */
+const DROPPED_NOTE = '저장된 기록을 읽지 못해 지웠습니다';
 
 /**
  * 목표 줄의 맥락 한 줄. 늘 한 줄이다: 좁은 창에서 긴 차 이름(「Mercedes-AMG GT Black Series로 세운 기록」)은 이름만 줄이고
@@ -61,8 +59,8 @@ function storageWarnings(ctx: MenuContext): string[] {
   const ghosts = ctx.on.ghosts;
   if (!ghosts) return [];
   const out: string[] = [];
-  if (!ghosts.persistent) out.push(CHALLENGE_TEXT.volatile);
-  if (ghosts.takeDropped()) out.push(CHALLENGE_TEXT.dropped);
+  if (!ghosts.persistent) out.push(STORAGE_WARNING);
+  if (ghosts.takeDropped()) out.push(DROPPED_NOTE);
   return out;
 }
 

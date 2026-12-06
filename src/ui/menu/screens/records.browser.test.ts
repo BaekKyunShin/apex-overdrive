@@ -364,11 +364,11 @@ describe('기록 — 기록 도전 줄은 조건 칸과 같은 4열 격자', () 
 });
 
 describe('기록 — 저장할 수 없는 브라우저', () => {
-  it('경고를 주의색으로 보여 준다', () => {
+  it('경고를 주의색으로 보여 준다(기록 도전 설정과 같은 문장, 마침표 없음)', () => {
     m.save.persistent = false;
     m.menu.show('records');
     const warn = m.$('.mn-warn')!;
-    expect(warn.textContent).toContain('저장할 수 없어');
+    expect(warn.textContent).toBe('이 브라우저에서는 기록을 저장할 수 없어 창을 닫으면 사라집니다');
     expect(getComputedStyle(warn).color).toBe('rgb(255, 210, 63)');
   });
 });

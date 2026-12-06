@@ -2,6 +2,7 @@ import './records.css';
 import { carThumbBox, carThumbUrl } from '../../../data/carThumbs';
 import { TRACKS } from '../../../data/tracks';
 import type { GhostStore } from '../../../save/ghostStore';
+import { STORAGE_WARNING } from '../../copy';
 import { h } from '../../kit/dom';
 import { dirFromCode } from '../../kit/focusNav';
 import { TRACK_MAP_H, button, focusable, trackHead } from '../../kit/parts';
@@ -135,7 +136,7 @@ export const records: ScreenRender = (ctx, root) => {
   h('div', 'k-label mn-rec__careerhead', career, '통산');
   statCells(career, careerStats(data.stats), 'mn-rec__totals');
 
-  if (!ctx.save.persistent) h('p', 'mn-warn mn-rec__warn k-enter', body, '이 브라우저에서는 기록을 저장할 수 없어 창을 닫으면 사라집니다.');
+  if (!ctx.save.persistent) h('p', 'mn-warn mn-rec__warn k-enter', body, STORAGE_WARNING);
 
   const toSetup = (): void => ctx.go('setup');
   // Enter: 포커스한 줄의 일(권하는 버튼 = 그 트랙의 레이스 설정, 기록 도전 줄 = 그 트랙의 기록 도전 설정), 포커스가 없으면 레이스 설정.

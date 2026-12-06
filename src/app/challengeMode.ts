@@ -14,7 +14,7 @@ import type { ShowOptions } from './showtime';
 export const STOCK_PAINT = -1;
 
 /** 첫 판(견줄 기록 없음) 타워 머리 줄 메모(설계 2-3). */
-export { FIRST_RUN_NOTE } from '../ui/hud/LapPanel';
+export { FIRST_RUN_NOTE } from '../ui/copy';
 
 /** 기록 도전 연출: 출발 전 시네마틱·결승 슬로모션 없이 신호등부터, 결승 프레임에 바로 결과 판. */
 export const CHALLENGE_SHOW: Readonly<ShowOptions> = { intro: false, finish: false };

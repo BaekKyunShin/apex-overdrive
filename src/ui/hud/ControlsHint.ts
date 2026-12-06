@@ -1,5 +1,6 @@
 import '../kit/tokens.css';
 import './controls.css';
+import { RETRY_LABEL } from '../copy';
 import { h } from './dom';
 
 /** 조작 안내 배치: 끔 · 가운데에 크게(카운트다운) · 아래(달리는 중). */
@@ -41,9 +42,6 @@ export const EXTRA_HINTS: readonly KeyHint[] = [
 
 /** 일시정지 화면 전체 목록(주행 안내의 H 대신 EXTRA_HINTS의 H). */
 export const PAUSE_HINTS: readonly KeyHint[] = [...DRIVE_HINTS, ...OTHER_HINTS.filter((k) => k.keys[0] !== 'H'), ...EXTRA_HINTS];
-
-/** 기록 도전 「다시 시작」 안내(키캡 글자는 운영체제에 따라 — `retryKeyLabel()`). */
-export const RETRY_LABEL = '다시 시작';
 
 /** 키캡 하나(또는 여럿) + 짧은 설명 묶음 한 칸. */
 function keycapItem(hint: KeyHint): HTMLElement {

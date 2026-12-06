@@ -2,9 +2,6 @@ import { ClassSlot, HiddenSlot, TextSlot, h } from './dom';
 import { deltaSign, formatDelta, formatLapTime } from './format';
 import type { HudState } from './types';
 
-/** 첫 판(견줄 기록 없음) 메모: 타워 머리 줄 오른쪽(설계 2-3). */
-export const FIRST_RUN_NOTE = '첫 기록';
-
 /** 머리 줄·기록 칸 이름표: 레이스 / 기록 도전(목표 = 겨루는 최고 기록). */
 const LABELS = {
   race: { head: '랩', best: '최고' },

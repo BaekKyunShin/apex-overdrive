@@ -1,4 +1,5 @@
-import { RETRY_LABEL, type KeyHint } from '../../hud/ControlsHint';
+import { RETRY_LABEL } from '../../copy';
+import type { KeyHint } from '../../hud/ControlsHint';
 import { deltaSign, formatDelta, formatLapTime } from '../../hud/format';
 import type { Cell } from '../../kit/parts';
 import type { RaceInfo } from '../types';
