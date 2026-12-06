@@ -2,7 +2,7 @@ import type { TimeOfDay, Weather } from '../data/conditions';
 import { SIM_STEP } from '../sim/step';
 import type { AssistLevel } from '../sim/vehicle/assistLevels';
 import { formatLapTime } from '../ui/hud/format';
-import type { OutcomeView } from './challengeOutcome';
+import { UNSAVED_NOTE, type OutcomeView } from './challengeOutcome';
 import type { ChallengeSetup } from './challengeSession';
 import type { ShowOptions } from './showtime';
 
@@ -84,13 +84,14 @@ export function ghostTimeMs(ticks: number, alpha: number): number {
 
 /**
  * 결승한 판의 결과를 낸다(finish = ChallengeSession.finish). 내다가 예상 못 한 예외가 나도 console.error로 남기고
- * 이번 시각만 있는 결과(제목·안내 없음, 'unsaved')를 돌려준다 — 결승 뒤에는 일시정지도 안 되므로 결과 판·결과 화면이 안 뜨면 플레이어가 갇힌다.
+ * 이번 시각 + 저장하지 못했다는 안내('unsaved' — 저장 못 한 판과 같은 말·같은 모양)를 돌려준다. finish는 저장 전이나 저장 중에
+ * 멈추므로 「저장하지 못했다」가 정직한 말이다. 결승 뒤에는 일시정지도 안 되므로 결과 판·결과 화면이 안 뜨면 플레이어가 갇힌다.
  */
 export function safeFinishView(finish: () => { view: OutcomeView }, lapMs: number): OutcomeView {
   try {
     return finish().view;
   } catch (e) {
     console.error('기록 도전 결과를 내지 못했다(이번 시각만 보인다)', e);
-    return { kind: 'unsaved', rows: [{ k: '이번', v: formatLapTime(lapMs) }] };
+    return { kind: 'unsaved', rows: [{ k: '이번', v: formatLapTime(lapMs) }], note: UNSAVED_NOTE };
   }
 }

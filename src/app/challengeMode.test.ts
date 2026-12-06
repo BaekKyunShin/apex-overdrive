@@ -118,13 +118,13 @@ describe('결승 결과 내기가 실패해도 결과 화면으로', () => {
     expect(safeFinishView(() => ({ view }), 92410)).toBe(view);
   });
 
-  it('예외가 나면 console.error로 남기고 이번 시각만 있는 결과(제목·안내 없음)를 돌려준다', () => {
+  it('예외가 나면 console.error로 남기고 이번 시각 + 저장하지 못했다는 안내(저장 못 한 판과 같은 말·같은 종류)를 돌려준다', () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     try {
       const view = safeFinishView(() => {
         throw new Error('부서진 기록');
       }, 92410.7);
-      expect(view).toEqual({ kind: 'unsaved', rows: [{ k: '이번', v: '1:32.410' }] });
+      expect(view).toEqual({ kind: 'unsaved', rows: [{ k: '이번', v: '1:32.410' }], note: '기록을 저장하지 못했습니다' });
       expect(error).toHaveBeenCalledTimes(1);
     } finally {
       error.mockRestore();
