@@ -1,17 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { page } from 'vitest/browser';
 import { fromBase64 } from '../core/base64';
-import { CARS } from '../data/cars';
-import { resolveConditions } from '../data/conditions';
-import { trackById } from '../data/tracks';
 import { GHOST_KEY } from '../save/ghostStore';
 import { decodeInputs, decodeMarks } from '../sim/race/ghostCodec';
-import { SoloRun } from '../sim/race/soloRun';
 import { replayLog } from '../sim/race/soloReplay';
-import { buildTrack } from '../sim/track/track';
-import { assistsFor } from '../sim/vehicle/assistLevels';
-import { calibrate } from '../sim/vehicle/calibrate';
-import { Vehicle } from '../sim/vehicle/vehicle';
+import { soloStart, startSoloRun } from '../sim/race/soloStart';
 import { App } from './App';
 import { parseLaunchParams } from './launchParams';
 
@@ -20,9 +13,9 @@ const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
 /**
  * 「기록 도전 중 차 상태는 SoloRun.tick만 바꾼다」(soloRun.ts)를 실제 Game 루프로 지킨다.
- * 주소로 기록 도전을 연 앱(자동 주행·8배속)이 한 바퀴를 돌면 저장소에 남은 조작 기록을 풀어, 기록에 적힌 것만으로
- * (차·트랙·날씨·시작 자리·보조) 새 SoloRun을 다시 달린다. Game이 기록 도전에서 차를 직접 건드리면(부스트 보상·복귀·
- * 프레임 단위 드리프트 등) 랩 시각이 어긋난다. 자동 주행은 스스로 복귀하지 않으므로 주행 중 R(트랙 복귀)을 한 번 누른다 —
+ * 주소로 기록 도전을 연 앱(자동 주행·8배속)이 한 바퀴를 돌면 저장소에 남은 조작 기록을 풀어, 기록의 칸(트랙·차·노면·보조)만으로
+ * soloStart가 지은 새 SoloRun을 다시 달린다. Game이 기록 도전에서 차를 직접 건드리거나(부스트 보상·복귀·프레임 단위 드리프트 등)
+ * soloStart와 다른 자리·조건에서 출발시키면 랩 시각이 어긋난다. 자동 주행은 스스로 복귀하지 않으므로 주행 중 R(트랙 복귀)을 한 번 누른다 —
  * Game이 복귀를 SoloRun에 맡기지 않고 직접 하면 조작 기록에 복귀가 남지 않거나 다시 달린 랩이 어긋난다.
  *
  * 자동 주행 판은 원래 조작을 남기지 않는다: 시험 스위치 keepinputs=1(개발·시험 빌드에서만 — 배포 빌드는 무시,
@@ -80,14 +73,8 @@ describe('기록 도전 — 저장된 조작 기록만으로 같은 랩 시각�
     const log = decodeInputs(fromBase64(e.inputs));
     // R은 SoloRun이 다음 틱 시작에 한 복귀로 조작 기록에 남는다(Game이 차를 직접 옮기면 여기 없다).
     expect(log.recovers, '트랙 복귀가 조작 기록에 한 번').toHaveLength(1);
-    const def = trackById(e.trackId)!;
-    const track = buildTrack(def.layout);
-    const vehicle = new Vehicle(calibrate(CARS.find((c) => c.id === e.carId)!));
-    vehicle.placeAt(track, e.startS, e.lateral);
-    const run = replayLog(
-      new SoloRun(vehicle, { track, startS: def.startS, gripScale: resolveConditions(e.timeOfDay, e.weather).grip, assists: assistsFor(e.assists) }),
-      log,
-    );
+    // 시작 자리·출발선·그립·보조·부스트는 기록의 칸(트랙·차·노면·보조)으로 soloStart가 다시 낸다(1-b 검증 서버와 같은 길).
+    const run = replayLog(startSoloRun(soloStart(e)), log);
     expect(run.lapMs).toBe(e.lapMs);
     expect(run.ticks).toBe(log.ticks);
     // 10m 표지(저장은 Float32)도 같다 — 랩 시각만 우연히 맞는 일이 없게.

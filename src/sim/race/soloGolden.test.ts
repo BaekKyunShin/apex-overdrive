@@ -3,22 +3,21 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { fromBase64, toBase64 } from '../../core/base64';
 import { CARS } from '../../data/cars';
-import { resolveConditions } from '../../data/conditions';
+import { SURFACE_GRIP } from '../../data/challenge';
 import { TRACKS, trackById } from '../../data/tracks';
 import type { TrackDef } from '../../data/tracks/types';
 import { purePursuitSteer } from '../ai/purePursuit';
 import { targetSpeed } from '../ai/testDriver';
 import { buildTrack, type Track } from '../track/track';
-import { assistsFor, type AssistLevel } from '../vehicle/assistLevels';
-import { calibrate } from '../vehicle/calibrate';
+import type { AssistLevel } from '../vehicle/assistLevels';
 import { flatTrack } from '../vehicle/testTracks';
 import { emptyInput, type DriverInput } from '../vehicle/types';
-import { Vehicle } from '../vehicle/vehicle';
+import type { Vehicle } from '../vehicle/vehicle';
 import { decodeInputs, encodeInputs } from './ghostCodec';
 import { GhostRecorder } from './ghostRecorder';
-import { gridSlots } from './session';
-import { SoloRun } from './soloRun';
+import type { SoloRun } from './soloRun';
 import { replayLog } from './soloReplay';
+import { soloStart, soloStartOn, startSoloRun, type SoloStart } from './soloStart';
 
 /**
  * 기록 도전 물리 기준값: 경우(트랙 × 보조 단계 × 각본)마다 저장해 둔 조작 기록(출발 신호부터 30초)을 새 SoloRun에서 다시 돌려
@@ -30,7 +29,7 @@ const CHANGED = `물리·트랙·차 데이터가 바뀌어 기록 도전 기준
 const FILE = fileURLToPath(new URL('./soloGolden.json', import.meta.url));
 const TICKS = 3600;
 const CAR = CARS.find((c) => c.id === 'porsche-911-gt3-rs')!;
-const DRY_GRIP = resolveConditions('day', 'clear').grip;
+const DRY_GRIP = SURFACE_GRIP.dry;
 
 interface End {
   x: number;
@@ -51,7 +50,8 @@ const END_KEYS = ['x', 'z', 'yaw', 'speed', 'nitro', 'marks'] as const satisfies
 interface Case {
   key: string;
   build: () => Track;
-  startS: number;
+  /** 지은 트랙 → 시작 상태(기록 도전·검증과 같은 soloStart). */
+  start: (track: Track) => SoloStart;
   level: AssistLevel;
   script: 'race' | 'pulses';
 }
@@ -59,7 +59,7 @@ interface Case {
 const onTrack = (def: TrackDef, level: AssistLevel): Case => ({
   key: level === 0 ? def.id : `${def.id}@level${level}`,
   build: () => buildTrack(def.layout),
-  startS: def.startS,
+  start: (track) => soloStart({ trackId: def.id, carId: CAR.id, surface: 'dry', assists: level }, track),
   level,
   script: 'race',
 });
@@ -68,7 +68,7 @@ const CASES: readonly Case[] = [
   ...TRACKS.map((def) => onTrack(def, 0)),
   onTrack(trackById('city')!, 1),
   onTrack(trackById('proving')!, 2),
-  { key: 'flat@level1', build: flatTrack, startS: 0, level: 1, script: 'pulses' },
+  { key: 'flat@level1', build: flatTrack, start: (track) => soloStartOn({ track, startS: 0 }, CAR, 'dry', 1), level: 1, script: 'pulses' },
 ];
 
 interface Golden {
@@ -78,10 +78,7 @@ interface Golden {
 }
 
 function freshRun(c: Case, track: Track): SoloRun {
-  const slot = gridSlots(1, c.startS, track.length)[0]!;
-  const v = new Vehicle(calibrate(CAR));
-  v.placeAt(track, slot.s, slot.lateral);
-  return new SoloRun(v, { track, startS: c.startS, gripScale: DRY_GRIP, assists: assistsFor(c.level) });
+  return startSoloRun(c.start(track));
 }
 
 function endOf(run: SoloRun): End {

@@ -70,7 +70,7 @@ import { SceneVeil } from '../ui/sceneVeil';
 import { ModelCache, ModelSwap } from './carSwap';
 import type { OutcomeView } from './challengeOutcome';
 import { CHALLENGE_SHOW, FIRST_RUN_NOTE, challengeCountdown, challengeSetupOf, ghostTimeMs, keepsChallengeInputs, overlapFade, safeFinishView, sameChallengeSetup } from './challengeMode';
-import { ChallengeSession, type ChallengeSetup, type ChallengeStart } from './challengeSession';
+import { ChallengeSession, type ChallengeSetup } from './challengeSession';
 import { DebugOverlay, type ResolutionInfo } from './DebugOverlay';
 import { devKeysActive } from './devKeys';
 import { DriveAssist } from './driveAssist';
@@ -725,7 +725,7 @@ export class Game {
       width: r.spec.dims.width,
       color: new Color(r.paint),
     }));
-    const challenge = this.kind === 'challenge' ? this.prepareChallenge(slots[mine]!) : undefined;
+    const challenge = this.kind === 'challenge' ? this.prepareChallenge() : undefined;
     this.session = new RaceSession(
       this.track.length,
       this.def.startS,
@@ -749,11 +749,12 @@ export class Game {
   }
 
   /**
-   * 기록 도전 판 준비(startRace 안, 차를 그리드 첫 칸에 세운 뒤): 같은 조건·같은 차 객체(차를 바꾸면 새 Vehicle)·같은 트랙이면
+   * 기록 도전 판 준비(startRace 안): 차는 묶음이 기록 조건으로 낸 시작 자리(soloStart — 레이스 그리드 첫 칸과 같은 자리)에 다시 세운다.
+   * 같은 조건·같은 차 객체(차를 바꾸면 새 Vehicle)·같은 트랙이면
    * 묶음을 다시 써 reset(이 페이지의 시도 수가 이어진다), 아니면 새 묶음(저장소에서 칸의 최고 기록을 목표로 푼다).
    * 반투명한 차를 이번 판 상대 기록의 차로 준비하고, 상대가 처음 생긴 판이면(안내를 본 적 없을 때) 안내 카드로 신호등을 붙잡는다.
    */
-  private prepareChallenge(start: ChallengeStart): ChallengeSession {
+  private prepareChallenge(): ChallengeSession {
     const setup = challengeSetupOf({
       carId: CARS[this.carIndex]!.id,
       paint: this.paint,
@@ -779,7 +780,7 @@ export class Game {
     }
     if (!c) {
       // 자동 주행 판은 매 틱 조작이 바뀌어 조작 기록이 너무 커진다 → 남기지 않는다(검증 불가 기록, 시험 스위치는 keepsChallengeInputs).
-      c = new ChallengeSession((this.ghosts ??= new GhostStore(null)), setup, { track: this.track, startS: this.def.startS }, this.vehicle, start, { keepInputs: this.keepInputs });
+      c = new ChallengeSession((this.ghosts ??= new GhostStore(null)), setup, this.track, this.vehicle, { keepInputs: this.keepInputs });
       this.challenge = c;
       this.challengeKey = { setup, vehicle: this.vehicle, track: this.track };
     }

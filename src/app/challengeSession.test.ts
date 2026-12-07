@@ -3,13 +3,14 @@ import { fromBase64, toBase64 } from '../core/base64';
 import { CARS } from '../data/cars';
 import { resolveConditions } from '../data/conditions';
 import { PROVING_GROUND } from '../data/tracks/proving';
-import { GhostStore } from '../save/ghostStore';
+import { GhostStore, type GhostEntry } from '../save/ghostStore';
 import type { StorageLike } from '../save/store';
 import { followLine } from '../sim/ai/testDriver';
 import { decodeInputs, decodeMarks, decodeMotion } from '../sim/race/ghostCodec';
 import { gridSlots } from '../sim/race/session';
-import { SoloRun, type SoloRunEnv } from '../sim/race/soloRun';
+import { SoloRun } from '../sim/race/soloRun';
 import { replayLog } from '../sim/race/soloReplay';
+import { soloStart, startSoloRun } from '../sim/race/soloStart';
 import { buildTrack } from '../sim/track/track';
 import { assistsFor } from '../sim/vehicle/assistLevels';
 import { calibrate } from '../sim/vehicle/calibrate';
@@ -36,12 +37,14 @@ const CAR = CARS.find((c) => c.id === 'porsche-911-gt3-rs')!;
 const slot = gridSlots(1, PROVING_GROUND.startS, track.length)[0]!;
 const START = { s: slot.s, lateral: slot.lateral };
 const SETUP: ChallengeSetup = { carId: CAR.id, paint: 0x2366c4, trackId: 'proving', timeOfDay: 'day', weather: 'clear', assists: 0 };
-const COURSE = { track, startS: PROVING_GROUND.startS };
-/** 검증(다시 달리기)이 쓰는 마른 노면·보조 0단계 환경. */
-const env = (): SoloRunEnv => ({ track, startS: PROVING_GROUND.startS, gripScale: 1, assists: assistsFor(0) });
 
 function session(store: GhostStore, setup = SETUP, options?: { keepInputs?: boolean }): ChallengeSession {
-  return new ChallengeSession(store, setup, COURSE, new Vehicle(calibrate(CAR)), START, options);
+  return new ChallengeSession(store, setup, track, new Vehicle(calibrate(CAR)), options);
+}
+
+/** 검증처럼: 기록의 칸(트랙·차·노면·보조)만으로 새 판을 지어 조작 기록을 다시 달린다. */
+function replayEntry(e: GhostEntry): SoloRun {
+  return replayLog(startSoloRun(soloStart(e, track)), decodeInputs(fromBase64(e.inputs)));
 }
 
 /** 한 판을 끝내 저장해 둔 저장소(목표가 있는 상태). */
@@ -99,10 +102,7 @@ describe('ChallengeSession', () => {
     const s = session(store);
     const lapMs = lap(s);
     const { entry } = s.finish();
-    const v = new Vehicle(calibrate(CAR));
-    v.placeAt(track, entry.startS, entry.lateral);
-    const again = replayLog(new SoloRun(v, env()), decodeInputs(fromBase64(entry.inputs)));
-    expect(again.lapMs).toBe(lapMs);
+    expect(replayEntry(entry).lapMs).toBe(lapMs);
   });
 
   it('결승 뒤에 더 달려도 기록은 결승선에서 끝난다', () => {
@@ -360,9 +360,7 @@ describe('ChallengeSession', () => {
     const { entry } = s.finish();
     expect(decodeInputs(fromBase64(entry.inputs)).ticks).toBe(s.run.ticks);
     expect(decodeMotion(fromBase64(entry.motion)).length).toBe(Math.floor(s.run.ticks / 4) + 1);
-    const v = new Vehicle(calibrate(CAR));
-    v.placeAt(track, entry.startS, entry.lateral);
-    expect(replayLog(new SoloRun(v, env()), decodeInputs(fromBase64(entry.inputs))).lapMs).toBe(lapMs);
+    expect(replayEntry(entry).lapMs).toBe(lapMs);
   });
 
   it('그립·보조는 기록 조건(날씨·보조 단계)에서 정한다', () => {

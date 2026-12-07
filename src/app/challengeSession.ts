@@ -1,12 +1,14 @@
 import { fromBase64, toBase64 } from '../core/base64';
 import { surfaceOf } from '../data/challenge';
-import { resolveConditions, type TimeOfDay, type Weather } from '../data/conditions';
+import type { TimeOfDay, Weather } from '../data/conditions';
 import type { GhostEntry, GhostStore, SubmitResult } from '../save/ghostStore';
 import { decodeMarks, decodeMotion, encodeInputs, encodeMarks, encodeMotion } from '../sim/race/ghostCodec';
 import { GhostPlayback } from '../sim/race/ghostPlayback';
 import { GhostRecorder } from '../sim/race/ghostRecorder';
-import { SoloRun, type SoloRunEnv, type SoloTick } from '../sim/race/soloRun';
-import { assistsFor, type AssistLevel } from '../sim/vehicle/assistLevels';
+import type { SoloRun, SoloTick } from '../sim/race/soloRun';
+import { soloStart, startSoloRun, type SoloStart } from '../sim/race/soloStart';
+import type { Track } from '../sim/track/track';
+import type { AssistLevel } from '../sim/vehicle/assistLevels';
 import type { DriverInput } from '../sim/vehicle/types';
 import type { Vehicle } from '../sim/vehicle/vehicle';
 import { SIM_VERSION } from '../sim/version';
@@ -20,15 +22,6 @@ export interface ChallengeSetup {
   timeOfDay: TimeOfDay;
   weather: Weather;
   assists: AssistLevel;
-}
-
-/** 코스: 트랙과 출발선(진행거리). */
-export type ChallengeCourse = Pick<SoloRunEnv, 'track' | 'startS'>;
-
-/** 출발 자리: 트랙 진행거리 s·횡오프셋(그리드 첫 칸). */
-export interface ChallengeStart {
-  s: number;
-  lateral: number;
 }
 
 export interface ChallengeOptions {
@@ -72,9 +65,9 @@ export class ChallengeSession {
   starts = 0;
   private readonly store: GhostStore;
   private readonly setup: ChallengeSetup;
-  private readonly env: SoloRunEnv;
+  /** 판마다 차를 세울 시작 상태(soloStart — 검증 서버도 기록의 칸으로 같은 것을 낸다). */
+  private readonly start: SoloStart;
   private readonly vehicle: Vehicle;
-  private readonly start: ChallengeStart;
   private readonly keepInputs: boolean;
   private readonly recorder = new GhostRecorder();
   /** 이번 판이 겨루는 기록(판을 준비할 때의 target). finish가 target을 바꿔도 끝난 판은 이것과 견준다. */
@@ -85,16 +78,16 @@ export class ChallengeSession {
 
   /**
    * 저장소에서 칸(트랙 × 노면)의 최고 기록을 목표로 풀고, 첫 판을 준비한다(차를 출발 자리에 세운다).
-   * 그립은 날씨, 보조는 보조 단계에서 정해 기록 조건과 물리가 어긋날 수 없다.
+   * 출발선·시작 자리·그립·보조·부스트는 기록 조건(트랙·차·노면·보조 단계)에서 soloStart로 정해 기록과 물리가 어긋날 수 없다.
+   * track = Game이 setup.trackId의 정의로 지은 트랙, vehicle = setup.carId로 보정한 플레이어 차(판마다 다시 쓴다).
    */
-  constructor(store: GhostStore, setup: ChallengeSetup, course: ChallengeCourse, vehicle: Vehicle, start: ChallengeStart, options: ChallengeOptions = {}) {
+  constructor(store: GhostStore, setup: ChallengeSetup, track: Track, vehicle: Vehicle, options: ChallengeOptions = {}) {
     this.store = store;
     this.setup = { ...setup };
-    this.env = { track: course.track, startS: course.startS, gripScale: resolveConditions(setup.timeOfDay, setup.weather).grip, assists: { ...assistsFor(setup.assists) } };
-    this.vehicle = vehicle;
-    this.start = { ...start };
-    this.keepInputs = options.keepInputs ?? true;
     const surface = surfaceOf(setup.weather);
+    this.start = soloStart({ trackId: setup.trackId, carId: setup.carId, surface, assists: setup.assists }, track);
+    this.vehicle = vehicle;
+    this.keepInputs = options.keepInputs ?? true;
     const best = store.slot(setup.trackId, surface)?.best;
     if (best) {
       try {
@@ -127,9 +120,7 @@ export class ChallengeSession {
   }
 
   private prepare(): SoloRun {
-    this.vehicle.placeAt(this.env.track, this.start.s, this.start.lateral);
-    this.vehicle.nitro = 1;
-    const run = new SoloRun(this.vehicle, this.env);
+    const run = startSoloRun(this.start, this.vehicle);
     this.recorder.begin(run);
     this.against = this.target;
     this.againstEntry = this.targetEntry;
@@ -192,8 +183,8 @@ export class ChallengeSession {
       assists: s.assists,
       lapMs,
       date: new Date().toISOString(),
-      startS: this.start.s,
-      lateral: this.start.lateral,
+      startS: this.start.grid.s,
+      lateral: this.start.grid.lateral,
       motion: toBase64(encodeMotion(this.recorder.motion)),
       inputs: this.keepInputs ? toBase64(encodeInputs(this.recorder.log())) : '',
       marks: toBase64(encodeMarks(run.marks)),
