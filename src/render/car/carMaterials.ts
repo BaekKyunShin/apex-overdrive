@@ -224,8 +224,21 @@ roughnessFactor = mix(roughnessFactor, 0.82, apexRubber);
  * 반투명한 차가 렌즈를 떼어 그 뒤 램프 속을 빛낸다.
  */
 export function isLampLens(m: Material): boolean {
+  return lensSide(m) !== undefined;
+}
+
+/** 램프 렌즈의 앞뒤(미등 'tail' · 전조등 'head'). 렌즈가 아니면 undefined. */
+export function lensSide(m: Material): 'tail' | 'head' | undefined {
   const lens = m.userData['apexLens'];
-  return lens === 'tail' || lens === 'head';
+  return lens === 'tail' || lens === 'head' ? lens : undefined;
+}
+
+/**
+ * tuneMaterial이 창유리로 손본 재질인가(`userData.apexGlass`, 복제에도 따라간다).
+ * 미등 렌즈가 따로 없는 차(812·720S·AMG)는 미등 덮개가 이 유리에 섞여 있다 — 반투명한 차가 뒤 램프 속에 붙은 곳을 찾아 빛낸다.
+ */
+export function isCarGlass(m: Material): boolean {
+  return m.userData['apexGlass'] === true;
 }
 
 /**
@@ -243,6 +256,7 @@ export function tuneMaterial(m: Material, kind: MaterialKind, opts: { paint?: Co
       s.opacity = Math.min(0.6, Math.max(s.opacity, 0.34));
       s.roughness = 0.02;
       s.metalness = 0;
+      s.userData['apexGlass'] = true;
       premultipliedGlass(s, 'apex-car-glass');
       return m;
     }

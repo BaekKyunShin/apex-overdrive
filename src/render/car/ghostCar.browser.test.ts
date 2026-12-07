@@ -21,7 +21,7 @@ import { CARS } from '../../data/cars';
 import { createGhostPose } from '../../sim/race/ghostPlayback';
 import type { CarSpec } from '../../sim/vehicle/types';
 import { buildCar } from './buildCar';
-import { isLampLens, lampLevels } from './carMaterials';
+import { lampLevels, lensSide } from './carMaterials';
 import { CAR_MODEL_FITS } from './carModels';
 import { GHOST_OPACITY, GhostCar } from './ghostCar';
 import { createAiCar, loadCarTemplate } from './modelCar';
@@ -61,6 +61,72 @@ const depthMeshes = (root: Object3D) => meshesOf(root).filter((m) => !(m.materia
 /** 조향 피벗 넷(앞왼·앞오·뒤왼·뒤오): 루트 바로 아래에서 차체와 메시를 뺀 나머지(실사 모델). */
 function pivots(root: Object3D, body: Object3D): Object3D[] {
   return root.children.filter((o) => o !== body && !(o as Mesh).isMesh);
+}
+
+type GhostConditions = Parameters<GhostCar['apply']>[0];
+
+/**
+ * 반투명한 차를 뒤 6.5m에서 HDR(반정밀도) 버퍼에 그려 붉은 픽셀(미등 빛: 빨강이 0.5 넘고 초록·파랑의 세 배 넘게) 무늬를 낸다.
+ * 게임처럼 반정밀도에 그린다 — 8비트 화면 버퍼는 혼합 전에 1로 잘라 램프 빛(불투명도로 나눠 둔다)이 약해진다.
+ */
+async function rearRed(id: string, conds: readonly GhostConditions[], W = 640, H = 320): Promise<{ masks: Uint8Array[]; errors: string[] }> {
+  const { r, errors } = renderer(W, H);
+  const target = new WebGLRenderTarget(W, H, { type: HalfFloatType });
+  const cam = new PerspectiveCamera(40, W / H, 0.1, 200);
+  cam.position.set(0, 1.3, -6.5);
+  cam.lookAt(0, 0.7, 0);
+  cam.updateMatrixWorld();
+  const scene = new Scene();
+  scene.background = new Color(0);
+  const ghost = new GhostCar(scene);
+  await ghost.show(specOf(id), false);
+  const pose = createGhostPose();
+  const px = new Uint16Array(W * H * 4);
+  const masks = conds.map((c) => {
+    ghost.apply(c);
+    ghost.headlights = c.headlights ? 1 : 0;
+    ghost.update(pose, cam.position, 1 / 60);
+    r.setRenderTarget(target);
+    r.render(scene, cam);
+    r.readRenderTargetPixels(target, 0, 0, W, H, px);
+    r.setRenderTarget(null);
+    const mask = new Uint8Array(W * H);
+    for (let i = 0; i < W * H; i++) {
+      const [cr, cg, cb] = [DataUtils.fromHalfFloat(px[i * 4]!), DataUtils.fromHalfFloat(px[i * 4 + 1]!), DataUtils.fromHalfFloat(px[i * 4 + 2]!)];
+      if (cr > 0.5 && cr > 3 * cg && cr > 3 * cb) mask[i] = 1;
+    }
+    return mask;
+  });
+  ghost.dispose();
+  target.dispose();
+  r.dispose();
+  return { masks, errors };
+}
+
+const countOf = (mask: Uint8Array): number => mask.reduce((n, v) => n + v, 0);
+
+/** 붉은 픽셀 중 작은 덩어리(4방향으로 이어진 픽셀 maxSize 이하 — 흩어진 점)에 든 픽셀 수. */
+function speckles(mask: Uint8Array, W: number, maxSize: number): number {
+  const seen = new Uint8Array(mask.length);
+  let n = 0;
+  for (let i = 0; i < mask.length; i++) {
+    if (!mask[i] || seen[i]) continue;
+    const stack = [i];
+    seen[i] = 1;
+    let size = 0;
+    while (stack.length) {
+      const j = stack.pop()!;
+      size++;
+      const x = j % W;
+      for (const k of [x > 0 ? j - 1 : -1, x < W - 1 ? j + 1 : -1, j - W, j + W]) {
+        if (k < 0 || k >= mask.length || !mask[k] || seen[k]) continue;
+        seen[k] = 1;
+        stack.push(k);
+      }
+    }
+    if (size <= maxSize) n += size;
+  }
+  return n;
 }
 
 /** 차 옆 8m에서 차 전체가 보이는 카메라. */
@@ -228,28 +294,70 @@ describe('GhostCar(반투명한 차)', () => {
     },
   );
 
-  it('접지 그림자 판과 램프 렌즈는 재질만 바꾸지 않고 떼어 낸다(렌즈 뒤 램프 속이 맨 앞 면이 된다)', async () => {
+  it('접지 그림자 판과 전조등 렌즈는 떼어 내고(렌즈 뒤 램프 속이 맨 앞 면이 된다), 미등 렌즈는 남겨 미등 덮개를 밝힐 때만 보인다', async () => {
     const fit = CAR_MODEL_FITS[MAZDA.id]!;
     const ref = createAiCar(await loadCarTemplate(MAZDA, fit), MAZDA, 0xffffff);
     const refDrawn: Mesh[] = [];
     ref.root.traverseVisible((o) => {
       if ((o as Mesh).isMesh) refDrawn.push(o as Mesh);
     });
-    const lenses = refDrawn.filter((m) => isLampLens(m.material as Material));
+    const heads = refDrawn.filter((m) => lensSide(m.material as Material) === 'head');
+    const tails = refDrawn.filter((m) => lensSide(m.material as Material) === 'tail');
     const plane = (m: Mesh) => m.geometry.type === 'PlaneGeometry';
-    expect(lenses.length, '마쓰다 렌즈(미등·전조등)').toBeGreaterThanOrEqual(2);
+    expect(heads.length, '마쓰다 전조등 렌즈').toBeGreaterThanOrEqual(1);
+    expect(tails.length, '마쓰다 미등 렌즈').toBeGreaterThanOrEqual(1);
     expect(refDrawn.filter(plane), '원래 차의 접지 그림자').toHaveLength(1);
 
     const ghost = new GhostCar(new Scene());
     await ghost.show(MAZDA, false);
     const all = meshesOf(ghost.root!);
     const geos = new Set(all.map((m) => m.geometry));
-    for (const l of lenses) expect(geos.has(l.geometry), '렌즈 지오메트리').toBe(false);
+    for (const l of heads) expect(geos.has(l.geometry), '전조등 렌즈 지오메트리').toBe(false);
     expect(all.filter(plane), '접지 그림자 판').toHaveLength(0);
-    // 남은 색 메시 = 그리던 메시 − 접지 그림자 − 렌즈
-    expect(colorMeshes(ghost.root!)).toHaveLength(refDrawn.length - 1 - lenses.length);
+    // 남은 색 메시 = 그리던 메시 − 접지 그림자 − 전조등 렌즈
+    const color = colorMeshes(ghost.root!);
+    expect(color).toHaveLength(refDrawn.length - 1 - heads.length);
+    const tailMeshes = color.filter((m) => tails.some((t) => t.geometry === m.geometry));
+    expect(tailMeshes).toHaveLength(tails.length);
+    for (const m of tailMeshes) {
+      // 미등 렌즈는 통째로 덮개(무늬 1)
+      const a = m.geometry.getAttribute('aGhostTail');
+      expect(a, '미등 덮개 무늬').toBeDefined();
+      expect(Math.min(...(a!.array as Float32Array))).toBe(1);
+    }
+    const v0 = (color[0]!.material as ShaderMaterial).version;
+    ghost.apply({ time: 'day', headlights: false });
+    expect(tailMeshes.every((m) => !m.visible), '낮 맑음: 렌즈 없이(램프 속이 보인다)').toBe(true);
+    ghost.apply({ time: 'night', headlights: true });
+    expect(tailMeshes.every((m) => m.visible), '밤: 미등 렌즈가 덮개로 빛난다').toBe(true);
+    ghost.apply({ time: 'day', headlights: false });
+    expect(tailMeshes.every((m) => !m.visible)).toBe(true);
+    expect((color[0]!.material as ShaderMaterial).version, '셰이더는 그대로').toBe(v0);
     ghost.dispose();
     ref.dispose();
+  }, 60_000);
+
+  it('미등 렌즈가 유리에 섞인 차(812): 뒤 램프 속에 붙은 유리 정점만 미등 덮개, 램프 속(가벼운 버전)은 덮개 무늬 없음', async () => {
+    const ghost = new GhostCar(new Scene());
+    await ghost.show(specOf('ferrari-812-competizione'), false);
+    const color = colorMeshes(ghost.root!);
+    const glass = color.filter((m) => m.geometry.getAttribute('aGhostTail'));
+    expect(glass.length, '덮개 무늬가 있는 유리').toBeGreaterThan(0);
+    let on = 0;
+    let front = 0;
+    for (const m of glass) {
+      const a = m.geometry.getAttribute('aGhostTail')!.array as Float32Array;
+      const pos = m.geometry.getAttribute('position');
+      a.forEach((v, i) => {
+        if (v > 0.5) on++;
+        // 앞쪽 유리(전조등 덮개·앞 유리)는 미등 덮개가 아니다.
+        if (v > 0 && pos.getZ(i) > 0) front++;
+      });
+    }
+    expect(on, '미등 덮개 정점').toBeGreaterThan(20);
+    expect(front, '앞쪽 유리 덮개 정점').toBe(0);
+    for (const m of color.filter((m) => m.geometry.getAttribute('aPbr'))) expect(m.geometry.getAttribute('aGhostTail'), '가벼운 버전').toBeUndefined();
+    ghost.dispose();
   }, 60_000);
 
   it('램프: 브레이크를 밟으면 미등이 브레이크등 밝기로, 전조등을 켜면 앞 램프가 밝아진다', async () => {
@@ -403,46 +511,33 @@ describe('GhostCar(반투명한 차)', () => {
   }, 60_000);
 
   // 911: 미등 속 정점 색이 어두워(밝은 부분만 빛나는 규칙으로는) 미등이 거의 빛나지 않던 차.
-  // 게임처럼 HDR(반정밀도) 버퍼에 그린다 — 8비트 화면 버퍼는 혼합 전에 1로 잘라 램프 빛(불투명도로 나눠 둔다)이 약해진다.
-  it('전조등을 켜는 조건(밤·악천후)이면 미등 속이 어두운 색이어도 미등 모양 전체가 빛난다 — 낮(전조등 끔)에는 그대로', async () => {
-    const W = 640;
-    const H = 320;
-    const { r, errors } = renderer(W, H);
-    const target = new WebGLRenderTarget(W, H, { type: HalfFloatType });
-    const cam = new PerspectiveCamera(40, W / H, 0.1, 200);
-    cam.position.set(0, 1.3, -6.5);
-    cam.lookAt(0, 0.7, 0);
-    cam.updateMatrixWorld();
-    const scene = new Scene();
-    scene.background = new Color(0);
-    const ghost = new GhostCar(scene);
-    await ghost.show(specOf('porsche-911-gt3-rs'), false);
-    const pose = createGhostPose();
-    const px = new Uint16Array(W * H * 4);
-    /** 붉은 픽셀(미등 빛: 빨강이 0.5 넘고 초록·파랑의 세 배 넘게) 수. */
-    const red = (c: { time: 'day' | 'night'; headlights: boolean }): number => {
-      ghost.apply(c);
-      ghost.update(pose, cam.position, 1 / 60);
-      r.setRenderTarget(target);
-      r.render(scene, cam);
-      r.readRenderTargetPixels(target, 0, 0, W, H, px);
-      r.setRenderTarget(null);
-      let n = 0;
-      for (let i = 0; i < px.length; i += 4) {
-        const [cr, cg, cb] = [DataUtils.fromHalfFloat(px[i]!), DataUtils.fromHalfFloat(px[i + 1]!), DataUtils.fromHalfFloat(px[i + 2]!)];
-        if (cr > 0.5 && cr > 3 * cg && cr > 3 * cb) n++;
-      }
-      return n;
-    };
-    const day = red({ time: 'day', headlights: false });
-    const night = red({ time: 'night', headlights: true });
+  it('전조등을 켜는 조건(밤·악천후)이면 미등 속이 어두운 색이어도 미등 덮개 전체가 빛난다 — 낮(전조등 끔)에는 그대로', async () => {
+    const { masks, errors } = await rearRed('porsche-911-gt3-rs', [
+      { time: 'day', headlights: false },
+      { time: 'night', headlights: true },
+    ]);
+    const [day, night] = masks.map(countOf) as [number, number];
     expect(night, `밤 ${night} · 낮 ${day}`).toBeGreaterThan(150);
     expect(night).toBeGreaterThan(day * 4);
     expect(errors).toEqual([]);
-    ghost.dispose();
-    target.dispose();
-    r.dispose();
   }, 60_000);
+
+  // 램프 무리(정점 무늬 7) 전체를 칠하던 때: 덮개 유리 바로 밑 면이 깊이 당김 사이로 듬성듬성 비치고 작은 부품까지 빛나
+  // 뒤쪽·지붕에 붉은 점이 흩어졌다(812·AMG·720S는 미등 렌즈가 유리에 섞인 차, 타이칸·SVJ는 램프 속이 잘게 나뉜 차).
+  it.each(['ferrari-812-competizione', 'mercedes-amg-gt-black-series', 'mclaren-720s', 'porsche-taycan-turbo-gt', 'lamborghini-aventador-svj'])(
+    '%s: 밤에 미등이 매끈한 덩어리로 빛나고 붉은 점이 흩어지지 않는다',
+    async (id) => {
+      const W = 640;
+      const { masks, errors } = await rearRed(id, [{ time: 'night', headlights: true }], W);
+      const mask = masks[0]!;
+      const total = countOf(mask);
+      const dots = speckles(mask, W, 6);
+      expect(total, '미등 빛').toBeGreaterThan(150);
+      expect(dots / total, `흩어진 점 ${dots} / ${total}`).toBeLessThan(0.05);
+      expect(errors).toEqual([]);
+    },
+    60_000,
+  );
 
   it('자세: 위치·노면 법선·yaw로 놓고, 앞바퀴만 기록된 조향각으로 꺾고, 속도로 바퀴를 굴린다', async () => {
     const ghost = new GhostCar(new Scene());

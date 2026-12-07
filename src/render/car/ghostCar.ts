@@ -1,6 +1,7 @@
 import {
   Color,
   DoubleSide,
+  Float32BufferAttribute,
   InstancedMesh,
   LessDepth,
   LessEqualDepth,
@@ -10,6 +11,7 @@ import {
   UniformsLib,
   UniformsUtils,
   Vector3,
+  type BufferGeometry,
   type Material,
   type Object3D,
   type Scene,
@@ -18,9 +20,10 @@ import type { Conditions } from '../../data/conditions';
 import type { GhostPose } from '../../sim/race/ghostPlayback';
 import type { CarSpec } from '../../sim/vehicle/types';
 import { buildCar, contactShadowTexture, type CarModel } from './buildCar';
-import { isLampLens, lampLevels } from './carMaterials';
+import { isCarGlass, lampLevels, lensSide } from './carMaterials';
 import { modelFitFor } from './carModels';
 import { createAiCar, loadCarTemplate } from './modelCar';
+import { tailCoverMask } from './ghostTail';
 
 /** 반투명한 차의 기본 불투명도(카메라가 가까이 오거나 기록이 끝나면 여기서 줄어든다). */
 export const GHOST_OPACITY = 0.32;
@@ -57,10 +60,12 @@ export function ghostFade(distance: number): number {
 
 const VERTEX = /* glsl */ `
 attribute vec4 aPbr;
+attribute float aGhostTail;
 varying vec3 vGhostNormal;
 varying vec3 vGhostView;
 varying vec3 vGhostColor;
 varying vec4 vGhostPbr;
+varying float vGhostTail;
 #include <common>
 #include <fog_pars_vertex>
 #include <logdepthbuf_pars_vertex>
@@ -80,6 +85,7 @@ void main() {
     vGhostColor = vec3(1.0);
   #endif
   vGhostPbr = aPbr;
+  vGhostTail = aGhostTail;
   gl_Position = projectionMatrix * mvPosition;
   #include <logdepthbuf_vertex>
   #include <fog_vertex>
@@ -90,7 +96,9 @@ void main() {
  * 조명을 받지 않는 차가운 흰빛(× 시간대 세기) + 면이 비스듬할수록 밝고 짙은 테두리(프레넬, × 테두리 세기 — 밤에도 덜 어두워진다)
  * — 밤·안개에서도 윤곽이 보인다.
  * 램프 속(가벼운 버전 정점 무늬 7, 렌즈는 뺐다)은 AI 차와 같은 규칙으로 빛나고, 그 빛은 불투명도와 상관없이 더한다.
- * 미등 속은 uTailFloor만큼은 늘 빛난다(전조등을 켜는 조건에서 1): 렌즈를 뗀 미등 속이 어두운 색인 차(911·R8)도 미등 모양이 보인다.
+ * 미등 덮개(aGhostTail — 미등 렌즈는 1, 렌즈가 유리에 섞인 차는 뒤 램프 속에 붙은 유리만, ghostTail.ts)는 uTailFloor만큼 미등 빛으로
+ * 빛난다(전조등을 켜는 조건에서 1): 미등 속이 어두운 색인 차(911·R8)도, 렌즈가 따로 없는 차(812·720S·AMG)도 미등 모양이 매끈한 한 면으로 보인다.
+ * 램프 속 전체를 칠하면 덮개 사이로 비치는 면·작은 부품이 붉은 점으로 흩어졌다.
  * 직접 만든 차(실사 모델을 못 받았을 때)는 차체에 정점 무늬(aPbr)가 없어 램프가 빛나지 않는다.
  *
  * 깊이(gl_FragDepth): 표준 깊이(가까울수록 작다)면 uDepthBias만큼 빼고, 뒤집힌 깊이(가까울수록 크다 — three가 Less를
@@ -111,23 +119,28 @@ varying vec3 vGhostNormal;
 varying vec3 vGhostView;
 varying vec3 vGhostColor;
 varying vec4 vGhostPbr;
+varying float vGhostTail;
 #include <common>
 #include <fog_pars_fragment>
 #include <logdepthbuf_pars_fragment>
 void main() {
   float nLen = length(vGhostNormal);
-  float facing = nLen > 1e-5 ? abs(dot(vGhostNormal / nLen, normalize(vGhostView))) : 1.0;
+  // 반올림으로 1을 조금 넘으면 pow(음수)가 NaN이 된다 — 잘라 둔다.
+  float facing = nLen > 1e-5 ? clamp(abs(dot(vGhostNormal / nLen, normalize(vGhostView))), 0.0, 1.0) : 1.0;
   float rim = pow(1.0 - facing, 2.0);
-  float alpha = uOpacity * (0.45 + 0.55 * rim);
+  float cover = 0.45 + 0.55 * rim;
+  float alpha = uOpacity * cover;
   vec3 color = mix(uColor * uLight, uRim * uRimLight, rim);
+  const vec3 TAIL = vec3(1.0, 0.012, 0.008);
+  vec3 lamp = vGhostTail * uTailFloor * TAIL * uLampTail;
   if (floor(vGhostPbr.w + 0.5) == 7.0) {
     bool head = vGhostPbr.z > 0.0;
     float glow = smoothstep(0.22, 0.75, dot(vGhostColor, vec3(0.299, 0.587, 0.114)));
-    if (!head) glow = max(glow, uTailFloor);
-    vec3 lamp = glow * (head ? vec3(1.0, 0.95, 0.88) * uLampHead : vec3(1.0, 0.012, 0.008) * uLampTail);
-    // 혼합 뒤 화면에 lamp × (불투명도 배수)만큼 더해지게 알파로 나눠 둔다.
-    color += lamp * (uOpacity / GHOST_OPACITY) / max(alpha, 1e-4);
+    lamp += glow * (head ? vec3(1.0, 0.95, 0.88) * uLampHead : TAIL * uLampTail);
   }
+  // 혼합 뒤 화면에 lamp × (불투명도 배수 uOpacity / GHOST_OPACITY)만큼 더해지게 알파(uOpacity × cover)로 나눠 둔다 — 불투명도는 약분해
+  // 나누지 않는다(사라지는 중에 아주 작은 알파로 나눠 반정밀도 버퍼가 넘치지 않게).
+  color += lamp / (GHOST_OPACITY * cover);
   gl_FragColor = vec4(color, alpha);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -181,8 +194,8 @@ function createGhostMaterials(): { color: ShaderMaterial; depth: ShaderMaterial 
       side: DoubleSide,
       forceSinglePass: true,
     });
-    // 정점 무늬가 없는 지오메트리(유리·직접 만든 차체)는 무늬 0(램프 아님).
-    (m as { defaultAttributeValues: Record<string, number[]> }).defaultAttributeValues = { ...m.defaultAttributeValues, aPbr: [0, 0, 0, 0] };
+    // 정점 무늬가 없는 지오메트리(유리·직접 만든 차체)는 무늬 0(램프 아님), 미등 덮개 무늬가 없으면 덮개 아님.
+    (m as { defaultAttributeValues: Record<string, number[]> }).defaultAttributeValues = { ...m.defaultAttributeValues, aPbr: [0, 0, 0, 0], aGhostTail: [0] };
     return m;
   };
   const color = make(DEPTH_BIAS);
@@ -203,24 +216,75 @@ function drawn(o: Object3D, root: Object3D): boolean {
   return true;
 }
 
+/** 유리 정점이 뒤 램프 속에서 이 거리(m) 안이면 미등 덮개(1), FAR 밖이면 아니다(0) — 사이는 부드럽게. */
+const COVER_NEAR = 0.03;
+const COVER_FAR = 0.06;
+const TAIL_ATTR = 'aGhostTail';
+
+/** 가벼운 버전 메시들에서 뒤 램프 속 정점(무늬 7, 뒤쪽)을 부모(차체·바퀴 묶음)별로 모은다 — 같은 부모의 유리와 좌표가 같다. */
+function rearLampPoints(meshes: readonly Mesh[]): Map<Object3D, number[]> {
+  const out = new Map<Object3D, number[]>();
+  for (const mesh of meshes) {
+    const pbr = mesh.geometry.getAttribute('aPbr');
+    if (!pbr || !mesh.parent) continue;
+    const pos = mesh.geometry.getAttribute('position');
+    const range = mesh.geometry.drawRange;
+    const end = Math.min(pos.count, range.start + range.count);
+    let pts = out.get(mesh.parent);
+    for (let i = range.start; i < end; i++) {
+      if (Math.round(pbr.getW(i)) !== 7 || pbr.getZ(i) >= 0) continue;
+      if (!pts) out.set(mesh.parent, (pts = []));
+      pts.push(pos.getX(i), pos.getY(i), pos.getZ(i));
+    }
+  }
+  return out;
+}
+
 /**
- * 차 모델을 반투명한 차 모습으로 한 번 바꾼다. 그리지 않는 부품(가까운 버전 전용)·접지 그림자·램프 렌즈는 떼어 내고,
- * 나머지 메시는 고스트 색 재질로 바꿔 끼우고(공용 재질은 건드리지 않는다) 같은 지오메트리로 깊이만 쓰는 짝을 자식으로 붙인다.
- * 렌즈를 떼면 그 뒤 램프 속이 맨 앞 면이 되어 빛난다.
+ * 미등 덮개 무늬(aGhostTail)를 지오메트리에 한 번 굽는다: 미등 렌즈는 통째로 1, 창유리는 뒤 램프 속에 붙은 정점만(tailCoverMask).
+ * 지오메트리는 차종 원본(AI 차와 같이 쓴다)이라 한 번 구운 무늬를 다음 반투명한 차도 그대로 쓴다 — 다른 재질은 이 속성을 읽지 않는다.
  */
-function applyGhostLook(model: CarModel, color: ShaderMaterial, depth: ShaderMaterial): void {
+function bakeTailCover(g: BufferGeometry, lamps: readonly number[] | undefined, whole: boolean): void {
+  if (g.getAttribute(TAIL_ATTR)) return;
+  const pos = g.getAttribute('position');
+  let mask: Float32Array | undefined;
+  if (whole) mask = new Float32Array(pos.count).fill(1);
+  else if (lamps) {
+    // 속성이 끼워 넣기·양자화일 수도 있어 좌표를 하나씩 읽는다.
+    const xyz = new Float32Array(pos.count * 3);
+    for (let i = 0; i < pos.count; i++) xyz.set([pos.getX(i), pos.getY(i), pos.getZ(i)], i * 3);
+    mask = tailCoverMask(xyz, lamps, COVER_NEAR, COVER_FAR);
+  }
+  if (mask) g.setAttribute(TAIL_ATTR, new Float32BufferAttribute(mask, 1));
+}
+
+/**
+ * 차 모델을 반투명한 차 모습으로 한 번 바꾼다. 그리지 않는 부품(가까운 버전 전용)·접지 그림자·전조등 렌즈는 떼어 내고,
+ * 나머지 메시는 고스트 색 재질로 바꿔 끼우고(공용 재질은 건드리지 않는다) 같은 지오메트리로 깊이만 쓰는 짝을 자식으로 붙인다.
+ * 렌즈를 떼면 그 뒤 램프 속이 맨 앞 면이 되어 빛난다. 미등 렌즈는 남기되 전조등을 켜는 조건에서만 보인다(돌려주는 목록, apply가 켜고 끈다):
+ * 그때는 렌즈가 미등 모양 전체로 빛나고, 낮 맑음에는 지금처럼 렌즈 없이 램프 속이 보인다.
+ */
+function applyGhostLook(model: CarModel, color: ShaderMaterial, depth: ShaderMaterial): Mesh[] {
   const root = model.root;
   const meshes: Mesh[] = [];
   root.traverse((o) => {
     if ((o as Mesh).isMesh) meshes.push(o as Mesh);
   });
   const shadowTex = contactShadowTexture();
+  const shown = meshes.filter((m) => drawn(m, root) && !(shadowTex && (m.material as { map?: unknown }).map === shadowTex));
+  const lamps = rearLampPoints(shown);
+  const tailLenses: Mesh[] = [];
   for (const mesh of meshes) {
-    const mat = mesh.material as Material & { map?: unknown };
-    if (!drawn(mesh, root) || (shadowTex && mat.map === shadowTex) || isLampLens(mat)) {
+    const mat = mesh.material as Material;
+    const lens = lensSide(mat);
+    if (!shown.includes(mesh) || lens === 'head') {
       mesh.removeFromParent();
       continue;
     }
+    if (lens === 'tail') {
+      bakeTailCover(mesh.geometry, undefined, true);
+      tailLenses.push(mesh);
+    } else if (isCarGlass(mat) && mesh.parent) bakeTailCover(mesh.geometry, lamps.get(mesh.parent), false);
     mesh.material = color;
     const inst = mesh as InstancedMesh;
     let pre: Mesh;
@@ -242,6 +306,7 @@ function applyGhostLook(model: CarModel, color: ShaderMaterial, depth: ShaderMat
     pre.renderOrder = DEPTH_ORDER;
     mesh.add(pre);
   }
+  return tailLenses;
 }
 
 const up = new Vector3();
@@ -274,6 +339,8 @@ export class GhostCar {
   private token = 0;
   private shown = false;
   private disposed = false;
+  /** 지금 모델의 미등 렌즈: 전조등을 켜는 조건에서만 보인다(apply). */
+  private tailLenses: Mesh[] = [];
   private readonly spin = [0, 0, 0, 0];
   private readonly steer = [0, 0, 0, 0];
 
@@ -309,11 +376,12 @@ export class GhostCar {
         return;
       }
       try {
-        applyGhostLook(model, this.color, this.depth);
+        this.tailLenses = applyGhostLook(model, this.color, this.depth);
       } catch (e) {
         model.dispose();
         throw e;
       }
+      this.showTailLenses();
       model.root.visible = false;
       this.model = model;
       this.spin.fill(0);
@@ -330,8 +398,8 @@ export class GhostCar {
   }
 
   /**
-   * 시간대·날씨: 흰빛·테두리 세기와 전조등, 전조등을 켜는 조건(밤·노을·악천후)이면 미등 모양 전체를 밝힌다
-   * (셰이더는 그대로, 유니폼만). 낮 맑음·흐림 없는 날의 모습은 바뀌지 않는다.
+   * 시간대·날씨: 흰빛·테두리 세기와 전조등, 전조등을 켜는 조건(밤·노을·악천후)이면 미등 덮개(렌즈·덮개 유리) 전체를 밝힌다
+   * (셰이더는 그대로, 유니폼과 미등 렌즈 메시를 보이고 숨기기만). 낮 맑음·흐림 없는 날의 모습은 바뀌지 않는다.
    */
   apply(c: Pick<Conditions, 'time' | 'headlights'>): void {
     const u = this.color.uniforms;
@@ -339,6 +407,13 @@ export class GhostCar {
     u['uRimLight']!.value = Math.max(LIGHT[c.time], RIM_FLOOR);
     u['uTailFloor']!.value = c.headlights ? 1 : 0;
     this.headlights = c.headlights ? 1 : 0;
+    this.showTailLenses();
+  }
+
+  /** 미등 렌즈는 미등 덮개를 밝힐 때만 보인다 — 그 밖에는 렌즈를 뗀 모습(램프 속이 맨 앞 면). */
+  private showTailLenses(): void {
+    const on = (this.color.uniforms['uTailFloor']!.value as number) > 0;
+    for (const m of this.tailLenses) m.visible = on;
   }
 
   /** 숨긴다(모델은 남겨 다음 show에서 다시 쓴다). */
@@ -398,6 +473,7 @@ export class GhostCar {
     const model = this.model;
     if (!model) return;
     this.model = undefined;
+    this.tailLenses = [];
     model.root.removeFromParent();
     model.root.traverse((o) => {
       if (o.name === 'ghost-depth' && (o as InstancedMesh).isInstancedMesh) (o as InstancedMesh).dispose();

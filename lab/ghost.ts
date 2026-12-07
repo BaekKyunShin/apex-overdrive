@@ -17,7 +17,8 @@ import { Environment } from '../src/render/env/environment';
  * URL: ?car=<id>&tod=day|sunset|night&weather=clear|rain|fog|snow&view=3q|front|side|rear|chase|far|behind|near&brake&lights
  *      &paint=ffffff(보통 차 색, 기본 2366c4 파랑)
  * 키: [ ] 차 변경, 1 낮 2 노을 3 밤, B 브레이크, L 전조등.
- * 스크린샷 스크립트는 window.__ghost로 조작한다(set({ view, tod, weather, brake, lights })) — 모델이 다 오면 documentElement.dataset.ready = '1'.
+ * 스크린샷 스크립트는 window.__ghost로 조작한다(set({ view, tod, weather, brake, lights }), 자유 시점 look({ cam, target, ghostZ }),
+ * 유니폼 시안은 __ghost.ghost) — 모델이 다 오면 documentElement.dataset.ready = '1'.
  */
 const params = new URLSearchParams(location.search);
 const canvas = document.querySelector<HTMLCanvasElement>('#c')!;
@@ -127,14 +128,28 @@ function resize(): void {
 }
 window.addEventListener('resize', resize);
 
+/** 자유 시점(look)이 있으면 VIEWS 대신 쓴다: 반투명한 차의 앞뒤 자리(ghostZ)도 같이. */
+let freeGhostZ: number | undefined;
+
 (window as unknown as { __ghost: unknown }).__ghost = {
+  ghost,
+  /** 시점을 직접 놓는다(cam·target은 [x, y, z], ghostZ는 반투명한 차의 앞뒤 자리 — 오른쪽 차선 x = −SIDE). */
+  look(o: { cam: [number, number, number]; target: [number, number, number]; ghostZ?: number }): void {
+    camera.position.set(...o.cam);
+    controls.target.set(...o.target);
+    controls.update();
+    freeGhostZ = o.ghostZ;
+  },
   async set(o: { view?: string; tod?: TimeOfDay; weather?: Weather; brake?: boolean; lights?: boolean; car?: string }): Promise<void> {
     if (o.tod) tod = o.tod;
     if (o.weather) weather = o.weather;
     if (o.tod || o.weather) applyConditions();
     if (o.brake !== undefined) brake = o.brake;
     lights = o.lights ?? tod === 'night';
-    if (o.view) setView(o.view);
+    if (o.view) {
+      freeGhostZ = undefined;
+      setView(o.view);
+    }
     if (o.car && o.car !== CARS[index]!.id) await setCar(CARS.findIndex((c) => c.id === o.car));
     await loading;
   },
@@ -153,7 +168,7 @@ renderer.setAnimationLoop((t) => {
   controls.update(dt);
   solid?.setLights({ headlights: lights ? 1 : 0, brake: brake ? 1 : 0, reverse: 0, drl: 1 });
   pose.x = -SIDE;
-  pose.z = VIEWS[view]!.ghostZ;
+  pose.z = freeGhostZ ?? VIEWS[view]!.ghostZ;
   pose.brake = brake;
   ghost.headlights = lights ? 1 : 0;
   ghost.update(pose, camera.position, dt);
