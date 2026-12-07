@@ -38,7 +38,7 @@ export class GhostRecorder {
   private ticks = 0;
   private over = false;
 
-  /** 기록 한도(MAX_RECORD_TICKS, 10분)를 넘겼는지: 넘긴 판은 더 남기지 않는다 — 남은 기록은 판의 일부라 저장하지 않는다. */
+  /** 기록 한도(MAX_RECORD_TICKS, 10분)를 넘겼는지: 넘긴 뒤로는 더 남기지 않는다 — 남은 것은 판의 앞부분뿐이라 그 판은 저장하지 않는다. */
   get overLimit(): boolean {
     return this.over;
   }
