@@ -326,11 +326,11 @@ describe('GhostCar(반투명한 차)', () => {
       expect(Math.min(...(a!.array as Float32Array))).toBe(1);
     }
     const v0 = (color[0]!.material as ShaderMaterial).version;
-    ghost.apply({ time: 'day', headlights: false });
+    ghost.apply({ time: 'day', weather: 'clear', headlights: false });
     expect(tailMeshes.every((m) => !m.visible), '낮 맑음: 렌즈 없이(램프 속이 보인다)').toBe(true);
-    ghost.apply({ time: 'night', headlights: true });
+    ghost.apply({ time: 'night', weather: 'clear', headlights: true });
     expect(tailMeshes.every((m) => m.visible), '밤: 미등 렌즈가 덮개로 빛난다').toBe(true);
-    ghost.apply({ time: 'day', headlights: false });
+    ghost.apply({ time: 'day', weather: 'clear', headlights: false });
     expect(tailMeshes.every((m) => !m.visible)).toBe(true);
     expect((color[0]!.material as ShaderMaterial).version, '셰이더는 그대로').toBe(v0);
     ghost.dispose();
@@ -466,12 +466,12 @@ describe('GhostCar(반투명한 차)', () => {
     // 셰이더를 다시 짓지 않는다: apply가 needsUpdate를 올리면 version이 바뀐다.
     const v0 = mat.version;
     const light = () => mat.uniforms['uLight']!.value as number;
-    ghost.apply({ time: 'day', headlights: false });
+    ghost.apply({ time: 'day', weather: 'clear', headlights: false });
     expect(light()).toBe(1);
     expect(ghost.headlights).toBe(0);
-    ghost.apply({ time: 'sunset', headlights: false });
+    ghost.apply({ time: 'sunset', weather: 'clear', headlights: false });
     const sunset = light();
-    ghost.apply({ time: 'night', headlights: true });
+    ghost.apply({ time: 'night', weather: 'clear', headlights: true });
     expect(light()).toBeLessThan(sunset);
     expect(light()).toBeLessThan(0.5);
     expect(light()).toBeGreaterThan(0.15);
@@ -497,12 +497,12 @@ describe('GhostCar(반투명한 차)', () => {
     // 셰이더를 다시 짓지 않는다: apply가 needsUpdate를 올리면 version이 바뀐다.
     const v0 = mat.version;
     const rim = () => mat.uniforms['uRimLight']!.value as number;
-    ghost.apply({ time: 'day', headlights: false });
+    ghost.apply({ time: 'day', weather: 'clear', headlights: false });
     expect(rim()).toBe(1);
-    ghost.apply({ time: 'day', headlights: true });
+    ghost.apply({ time: 'day', weather: 'fog', headlights: true });
     expect(rim()).toBe(1);
     for (const time of ['sunset', 'night'] as const) {
-      ghost.apply({ time, headlights: true });
+      ghost.apply({ time, weather: 'clear', headlights: true });
       expect(rim(), time).toBeGreaterThanOrEqual(0.85);
       expect(rim(), time).toBeGreaterThan(mat.uniforms['uLight']!.value as number);
     }
@@ -510,11 +510,33 @@ describe('GhostCar(반투명한 차)', () => {
     ghost.dispose();
   }, 60_000);
 
+  it('비: 몸체 흰빛은 낮추고 테두리 빛은 올린다(밝은 빗속에서 우윳빛 덩어리 대신 윤곽) — 맑음·안개는 그대로, 셰이더는 그대로', async () => {
+    const ghost = new GhostCar(new Scene());
+    await ghost.show(MAZDA, false);
+    const mat = colorMeshes(ghost.root!)[0]!.material as ShaderMaterial;
+    const v0 = mat.version;
+    const look = (c: GhostConditions): [number, number] => {
+      ghost.apply(c);
+      return [mat.uniforms['uLight']!.value as number, mat.uniforms['uRimLight']!.value as number];
+    };
+    for (const time of ['day', 'sunset', 'night'] as const) {
+      const [light, rim] = look({ time, weather: 'clear', headlights: time !== 'day' });
+      const [rainLight, rainRim] = look({ time, weather: 'rain', headlights: true });
+      expect(rainLight, time).toBeLessThan(light * 0.6);
+      expect(rainRim, time).toBeGreaterThan(rim * 1.2);
+      expect(rainRim, time).toBeGreaterThan(rainLight * 2);
+    }
+    expect(look({ time: 'day', weather: 'fog', headlights: true })).toEqual(look({ time: 'day', weather: 'clear', headlights: false }));
+    expect(look({ time: 'day', weather: 'clear', headlights: false })).toEqual([1, 1]);
+    expect(mat.version).toBe(v0);
+    ghost.dispose();
+  }, 60_000);
+
   // 911: 미등 속 정점 색이 어두워(밝은 부분만 빛나는 규칙으로는) 미등이 거의 빛나지 않던 차.
   it('전조등을 켜는 조건(밤·악천후)이면 미등 속이 어두운 색이어도 미등 덮개 전체가 빛난다 — 낮(전조등 끔)에는 그대로', async () => {
     const { masks, errors } = await rearRed('porsche-911-gt3-rs', [
-      { time: 'day', headlights: false },
-      { time: 'night', headlights: true },
+      { time: 'day', weather: 'clear', headlights: false },
+      { time: 'night', weather: 'clear', headlights: true },
     ]);
     const [day, night] = masks.map(countOf) as [number, number];
     expect(night, `밤 ${night} · 낮 ${day}`).toBeGreaterThan(150);
@@ -528,7 +550,7 @@ describe('GhostCar(반투명한 차)', () => {
     '%s: 밤에 미등이 매끈한 덩어리로 빛나고 붉은 점이 흩어지지 않는다',
     async (id) => {
       const W = 640;
-      const { masks, errors } = await rearRed(id, [{ time: 'night', headlights: true }], W);
+      const { masks, errors } = await rearRed(id, [{ time: 'night', weather: 'clear', headlights: true }], W);
       const mask = masks[0]!;
       const total = countOf(mask);
       const dots = speckles(mask, W, 6);

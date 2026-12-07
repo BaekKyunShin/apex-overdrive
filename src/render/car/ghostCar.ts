@@ -49,6 +49,17 @@ const LIGHT: Record<Conditions['time'], number> = { day: 1, sunset: 0.8, night: 
  * 낮(1)에는 몸체와 같아 모습이 그대로다.
  */
 const RIM_FLOOR = 0.85;
+/**
+ * 날씨별 배수(몸체 흰빛, 테두리 빛). 비: 장면이 어두워 노출이 올라가면 조명을 받지 않는 몸체가 밝은 빗속 회색과 섞여
+ * 20m 앞에서는 거의 안 보이고 12~16m에서는 우윳빛 덩어리가 됐다 — 몸체는 낮추고 테두리를 올려 윤곽으로 읽히게 한다.
+ * 맑음·안개·눈은 그대로(안개·밤 모습은 RIM_FLOOR로 맞춰 둔 것).
+ */
+const WEATHER_LOOK: Record<Conditions['weather'], { light: number; rim: number }> = {
+  clear: { light: 1, rim: 1 },
+  fog: { light: 1, rim: 1 },
+  rain: { light: 0.45, rim: 1.4 },
+  snow: { light: 1, rim: 1 },
+};
 
 /** 카메라 거리 → 불투명도 배수: 2m 안 0 → 6m 이상 1(smoothstep). NaN이면 0. */
 export function ghostFade(distance: number): number {
@@ -398,13 +409,14 @@ export class GhostCar {
   }
 
   /**
-   * 시간대·날씨: 흰빛·테두리 세기와 전조등, 전조등을 켜는 조건(밤·노을·악천후)이면 미등 덮개(렌즈·덮개 유리) 전체를 밝힌다
-   * (셰이더는 그대로, 유니폼과 미등 렌즈 메시를 보이고 숨기기만). 낮 맑음·흐림 없는 날의 모습은 바뀌지 않는다.
+   * 시간대·날씨: 흰빛·테두리 세기(비는 몸체를 낮추고 테두리를 올린다)와 전조등, 전조등을 켜는 조건(밤·노을·악천후)이면
+   * 미등 덮개(렌즈·덮개 유리) 전체를 밝힌다(셰이더는 그대로, 유니폼과 미등 렌즈 메시를 보이고 숨기기만). 낮 맑음 모습은 바뀌지 않는다.
    */
-  apply(c: Pick<Conditions, 'time' | 'headlights'>): void {
+  apply(c: Pick<Conditions, 'time' | 'weather' | 'headlights'>): void {
     const u = this.color.uniforms;
-    u['uLight']!.value = LIGHT[c.time];
-    u['uRimLight']!.value = Math.max(LIGHT[c.time], RIM_FLOOR);
+    const look = WEATHER_LOOK[c.weather];
+    u['uLight']!.value = LIGHT[c.time] * look.light;
+    u['uRimLight']!.value = Math.max(LIGHT[c.time], RIM_FLOOR) * look.rim;
     u['uTailFloor']!.value = c.headlights ? 1 : 0;
     this.headlights = c.headlights ? 1 : 0;
     this.showTailLenses();
