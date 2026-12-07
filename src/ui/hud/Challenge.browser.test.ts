@@ -249,7 +249,7 @@ describe('반투명한 차 이름표(setGhostTag)', () => {
 });
 
 describe('미니맵 반투명한 차 고리', () => {
-  it('kind ghost는 속 빈 고리이고 플레이어 화살 아래 층에 놓인다', () => {
+  it('kind ghost는 고리이고(속은 지도 바탕색으로 채워 흰 트랙 선이 고리 속으로 비치지 않는다 — 금지 표시로 읽혔다) 플레이어 화살 아래 층에 놓인다', () => {
     const xs: number[] = [];
     const zs: number[] = [];
     for (let i = 0; i < 400; i++) {
@@ -267,6 +267,15 @@ describe('미니맵 반투명한 차 고리', () => {
     const ring = ghost.querySelector('circle:last-child')!;
     expect(getComputedStyle(ring).fill).toBe('none');
     expect(getComputedStyle(ring).stroke).not.toBe('none');
+    // 아래 판(먹색 테)이 속을 불투명한 지도 바탕색(--ink)으로 채운다: 그 위를 지나는 트랙 선이 가려진다.
+    const base = ghost.querySelector('circle:first-child')!;
+    expect(base).not.toBe(ring);
+    const fill = getComputedStyle(base).fill;
+    expect(fill).toBe('rgb(11, 13, 17)');
+    expect(Number(getComputedStyle(base).fillOpacity)).toBe(1);
+    // 내 차(화살 — 흰 면)와 모양이 다르다.
+    expect(q('.hud-map__marker.is-player').querySelector('path')).not.toBeNull();
+    expect(ghost.querySelector('path')).toBeNull();
     const player = q('.hud-map__marker.is-player');
     expect(ghost.compareDocumentPosition(player) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     hud.update(state(), [markers[0]!], DT);

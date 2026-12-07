@@ -91,7 +91,7 @@ export interface MinimapMarker {
   x: number;
   z: number;
   yaw: number;
-  /** ghost = 기록 도전의 반투명한 차(속 빈 고리, 플레이어 아래 층). */
+  /** ghost = 기록 도전의 반투명한 차(속을 지도 바탕색으로 채운 흰 고리, 플레이어 아래 층). */
   kind: 'player' | 'rival' | 'ghost';
 }
 

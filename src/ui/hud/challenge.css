@@ -71,15 +71,19 @@
   transition: opacity 0.25s;
 }
 
-/* ── 미니맵: 반투명한 차 = 속 빈 고리(먹색 테 위 흰 고리, 플레이어 화살 아래 층) ── */
-.hud-map__ghost-edge,
-.hud-map__ghost-ring {
-  fill: none;
-}
-
+/*
+ * ── 미니맵: 반투명한 차 = 흰 고리(먹색 테 위, 플레이어 화살 아래 층) ──
+ * 고리 속은 지도 바탕색(먹색)으로 채운다: 비워 두면 흰 트랙 선이 고리를 가로질러 금지 표시(⊘)로 읽혔다.
+ * 내 차는 흰 화살이라 모양이 다르다(나란히 달리면 화살이 고리 위에 놓인다).
+ */
 .hud-map__ghost-edge {
+  fill: var(--ink);
   stroke: rgba(var(--ink-rgb), 0.8);
   stroke-width: 4.4;
+}
+
+.hud-map__ghost-ring {
+  fill: none;
 }
 
 .hud-map__ghost-ring {

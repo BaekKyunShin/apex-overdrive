@@ -116,7 +116,7 @@ export class Minimap {
     const g = svg('g', { class: `hud-map__marker is-${kind}` }, layer);
     if (kind === 'player') svg('path', { d: 'M0 -11L8 8L0 3.8L-8 8Z' }, g);
     else if (kind === 'ghost') {
-      // 속 빈 고리: 먹색 테(흰 트랙 선 위에서도 보이게) 위에 흰 고리.
+      // 고리: 먹색 판(테 + 지도 바탕색으로 채운 속 — 흰 트랙 선이 고리 속으로 비치지 않게) 위에 흰 고리.
       svg('circle', { class: 'hud-map__ghost-edge', r: 6 }, g);
       svg('circle', { class: 'hud-map__ghost-ring', r: 6 }, g);
     } else svg('circle', { r: 4.4 }, g);
