@@ -1,9 +1,11 @@
 /**
- * 물리 버전: 차량 물리·충돌·진행 판정, 또는 주행에 닿는 트랙·차 데이터(트랙 모양·차 스펙)를 바꾸면 하나 올린다.
+ * 물리 버전: 차량 물리·충돌·진행 판정, 또는 주행에 닿는 데이터(차 스펙·노면 접지·보조 묶음·트랙 모양·시작 자리)를 바꾸면 하나 올린다.
  * 기록 도전 기록에 같이 저장한다 — 반투명한 차는 움직임으로 재생하므로 버전이 달라도 보이고,
  * 화면에는 「업데이트 전 기록」만 작게 쓴다. 온라인 기록판(1-b)은 같은 버전의 조작 기록만 검증한다.
- * `src/sim/race/soloGolden.test.ts`(기록 도전 기준값)나 `src/data/handling.slow.test.ts`가 깨지면
- * (물리나 데이터가 바뀌었다는 뜻) 여기도 올리고 기준값을 다시 만든다:
- * `UPDATE_SOLO_GOLDEN=1 npx vitest run --project unit src/sim/race/soloGolden.test.ts`
+ * 알림은 기준 파일 둘이 한다 — 둘 다 만든 때의 이 값을 적어 두고, 물리가 바뀌었는데 이 값이 그대로면 실패하며 다시 만들기도 거절한다:
+ * 물리 입력 지문(`src/sim/simFingerprint.test.ts` — 데이터)과 기록 도전 기준값(`src/sim/race/soloGolden.test.ts` — 저장된 조작을 다시 돌린 끝 상태, 코드).
+ * 올린 뒤 두 파일을 함께 다시 만든다(`src/sim/versionGuard.ts`의 REGEN_BASELINES):
+ * `UPDATE_SIM_FINGERPRINT=1 UPDATE_SOLO_GOLDEN=1 npx vitest run --project unit src/sim/simFingerprint.test.ts src/sim/race/soloGolden.test.ts`
+ * (`src/data/handling.slow.test.ts`가 깨져도 물리가 바뀐 것이다.)
  */
 export const SIM_VERSION = 1;
