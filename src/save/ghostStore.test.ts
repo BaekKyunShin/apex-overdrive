@@ -29,14 +29,23 @@ const entry = (lapMs: number, carId = 'mazda-rx7'): GhostEntry => ({
   assists: 0,
   lapMs,
   date: '2026-12-05T00:00:00.000Z',
-  startS: 374,
-  lateral: -3,
   motion: 'AAAA',
   inputs: 'AAAA',
   marks: '',
 });
 
 describe('GhostStore', () => {
+  it('시작 자리 없이 읽고 쓴다 — 예전 기록에 남은 startS·lateral은 무시한다', () => {
+    const mem = new MemStorage();
+    new GhostStore(mem).submit(entry(90000));
+    expect(JSON.parse(mem.getItem(GHOST_KEY)!).slots['coast:dry'].best).not.toHaveProperty('startS');
+    const legacy = new MemStorage();
+    legacy.setItem(GHOST_KEY, JSON.stringify({ version: 1, slots: { 'coast:dry': { best: { ...entry(91000), startS: 374, lateral: -3 }, carBest: {} } } }));
+    const store = new GhostStore(legacy);
+    expect(store.dropped).toBe(false);
+    expect(store.slot('coast', 'dry')?.best?.lapMs).toBe(91000);
+  });
+
   it('첫 기록은 새 최고이자 그 차의 최고, 저장소에 남는다', () => {
     const mem = new MemStorage();
     const store = new GhostStore(mem);

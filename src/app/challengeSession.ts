@@ -183,8 +183,6 @@ export class ChallengeSession {
       assists: s.assists,
       lapMs,
       date: new Date().toISOString(),
-      startS: this.start.grid.s,
-      lateral: this.start.grid.lateral,
       motion: toBase64(encodeMotion(this.recorder.motion)),
       inputs: this.keepInputs ? toBase64(encodeInputs(this.recorder.log())) : '',
       marks: toBase64(encodeMarks(run.marks)),

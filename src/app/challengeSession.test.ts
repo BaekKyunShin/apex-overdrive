@@ -87,7 +87,11 @@ describe('ChallengeSession', () => {
     expect(f.saved).toBe(true);
     expect(f.result.newBest).toBe(true);
     expect(f.view.kind).toBe('first');
-    expect(f.entry).toMatchObject({ format: 1, sim: SIM_VERSION, ...SETUP, surface: 'dry', lapMs, startS: START.s, lateral: START.lateral });
+    expect(f.entry).toMatchObject({ format: 1, sim: SIM_VERSION, ...SETUP, surface: 'dry', lapMs });
+    // 시작 자리는 기록에 적지 않는다(검증은 기록의 칸으로 soloStart가 다시 낸다 — 보낸 값을 믿지 않는다).
+    expect(f.entry).not.toHaveProperty('startS');
+    expect(f.entry).not.toHaveProperty('lateral');
+    expect(f.entry).not.toHaveProperty('gridS');
     expect(store.slot('proving', 'dry')?.best).toEqual(f.entry);
     expect(s.target?.lapMs).toBe(lapMs);
     expect(s.targetEntry).toBe(f.entry);

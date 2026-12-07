@@ -5,7 +5,11 @@ import type { StorageLike } from './store';
 
 export const GHOST_KEY = 'apex-overdrive:ghosts';
 
-/** 칸 하나의 최고 기록: 반투명한 차 재생(움직임)·검증(조작)·시간 차(표지)를 함께 담는다. 바이트는 base64. */
+/**
+ * 칸 하나의 최고 기록: 반투명한 차 재생(움직임)·검증(조작)·시간 차(표지)를 함께 담는다. 바이트는 base64.
+ * 시작 자리·출발선·그립·보조 묶음은 적지 않는다 — 다시 달릴 때 칸(trackId·carId·surface·assists)으로 soloStart(src/sim/race/soloStart.ts)가 낸다.
+ * (그 규칙이 바뀌면 SIM_VERSION이 오른다. 1-a 개발 중 기록에 남은 startS·lateral은 읽을 때 무시한다.)
+ */
 export interface GhostEntry {
   format: 1;
   /** 기록할 때의 물리 버전(`SIM_VERSION`). */
@@ -19,9 +23,6 @@ export interface GhostEntry {
   assists: AssistLevel;
   lapMs: number;
   date: string;
-  /** 출발 자리(트랙 진행거리 s·횡오프셋): 검증이 같은 자리에서 다시 돈다. */
-  startS: number;
-  lateral: number;
   motion: string;
   inputs: string;
   marks: string;
@@ -59,8 +60,6 @@ function isEntry(v: unknown): v is GhostEntry {
     num(e.lapMs) &&
     e.lapMs > 0 &&
     str(e.date) &&
-    num(e.startS) &&
-    num(e.lateral) &&
     str(e.motion) &&
     str(e.inputs) &&
     str(e.marks)

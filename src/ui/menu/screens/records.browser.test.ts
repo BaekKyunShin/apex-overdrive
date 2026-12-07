@@ -26,8 +26,6 @@ const ghost = (over: Partial<GhostEntry> = {}): GhostEntry => ({
   assists: 0,
   lapMs: 92410,
   date: '2026-12-05T00:00:00.000Z',
-  startS: 374,
-  lateral: -3,
   motion: 'AAAA',
   inputs: 'AAAA',
   marks: '',
