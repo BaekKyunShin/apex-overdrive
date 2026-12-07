@@ -20,7 +20,9 @@ function rewardFamily(id: string, extra: Partial<ModelFit> = {}): ModelFit {
 
 /** 실사 모델 목록(차 id → 맞춤 설정). scripts/assets/cars.mjs로 받아 optimize-car.mjs로 줄여 public/assets/cars/에 둔다. */
 export const CAR_MODEL_FITS: Partial<Record<string, ModelFit>> = {
-  'mazda-rx7': maxFamily('mazda-rx7'),
+  // 범퍼 아래 빨간 렌즈는 반사판(가운데 투명 칸은 후진등) — 미등과 같은 재질이라 메시 이름으로 가린다. 이름은 GLTFLoader가 노드 이름
+  // `mazda:BumperR6_…`에서 `:`를 지운 것(노드 하나에 프리미티브 하나라 메시 이름 = 노드 이름).
+  'mazda-rx7': maxFamily('mazda-rx7', { reflector: '^mazdaBumperR' }),
   'audi-r8-v10': maxFamily('audi-r8-v10'),
   'mercedes-amg-gt-black-series': maxFamily('mercedes-amg-gt-black-series'),
   'ford-mustang-gt500': rewardFamily('ford-mustang-gt500'),

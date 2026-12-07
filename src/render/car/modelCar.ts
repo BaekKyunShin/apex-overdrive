@@ -31,12 +31,14 @@ import {
   isInvisible,
   isRubber,
   lampLevels,
+  lensKindAt,
   materialInfo,
   tuneMaterial,
   type KindRules,
   type LampUniforms,
   type MaterialKind,
 } from './carMaterials';
+import { createLampSide, type RearLenses } from './lampSide';
 import { createPartsMaterial, PATTERN } from './partsMaterial';
 import { forwardYaw, fitTransform, type ForwardAxis } from './modelFit';
 import { bodySpecFor } from './specs';
@@ -54,6 +56,8 @@ export interface ModelFit {
   paint?: string;
   brake?: string;
   head?: string;
+  /** 빨간 렌즈 중 반사판(스스로 빛나지 않는다)인 메시 이름(정규식). 반사판이 미등과 같은 재질을 쓰는 모델만(RX-7 범퍼). */
+  reflector?: string;
 }
 
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
@@ -459,6 +463,7 @@ export function kindRules(fit: ModelFit): KindRules {
     paint: fit.paint ? new RegExp(fit.paint, 'i') : /paint|body/i,
     brake: fit.brake ? new RegExp(fit.brake, 'i') : /tail|brake|rear.?light/i,
     head: fit.head ? new RegExp(fit.head, 'i') : /head.?light|projector|front.?light|drl/i,
+    ...(fit.reflector ? { reflector: new RegExp(fit.reflector, 'i') } : {}),
   };
 }
 
@@ -467,14 +472,54 @@ interface Tuned {
   lamp: LampUniforms;
 }
 
+/**
+ * 렌즈 메시는 붙은 자리(차 앞뒤)와 모델의 반사판 지정(메시 이름)으로 종류를 고친다(lensKindAt — 뒤 투명 렌즈는 덮개, 지정한 빨간 렌즈는 반사판).
+ * 종류가 바뀌는 메시에는 원래 재질의 복제를 끼운다: 재질 하나를 여러 부품이 같이 쓰는 모델(RX-7의 투명 렌즈는 앞 전조등과 뒤 덮개,
+ * 빨간 렌즈는 미등과 범퍼 반사판)도 따로 손본다. 돌려주는 것: 복제 재질 → 고친 종류.
+ */
+function placeLenses(root: Object3D, rules: KindRules, zCenter: number): Map<Material, MaterialKind> {
+  root.updateMatrixWorld(true);
+  const inv = new Matrix4().copy(root.matrixWorld).invert();
+  const toRoot = new Matrix4();
+  const box = new Box3();
+  const kindOf = new Map<Material, MaterialKind>();
+  const clones = new Map<string, Material>();
+  const placed = new Map<Material, MaterialKind>();
+  root.traverse((o) => {
+    const mesh = o as Mesh;
+    if (!mesh.isMesh || Array.isArray(mesh.material)) return;
+    const m = mesh.material;
+    let kind = kindOf.get(m);
+    if (kind === undefined) kindOf.set(m, (kind = classifyMaterial(materialInfo(m), rules)));
+    // 렌즈가 아니면 그대로.
+    if (kind !== 'headLens' && kind !== 'tailLens') return;
+    const g = mesh.geometry;
+    if (!g.boundingBox) g.computeBoundingBox();
+    toRoot.multiplyMatrices(inv, mesh.matrixWorld);
+    const rear = box.copy(g.boundingBox!).applyMatrix4(toRoot).getCenter(new Vector3()).z < zCenter;
+    const at = lensKindAt(kind, { rear, reflector: rules.reflector?.test(mesh.name) ?? false });
+    if (at === kind) return;
+    const key = `${m.uuid}|${at}`;
+    let c = clones.get(key);
+    if (!c) {
+      c = m.clone();
+      clones.set(key, c);
+      placed.set(c, at);
+    }
+    mesh.material = c;
+  });
+  return placed;
+}
+
 /** 모든 재질을 종류별로 손본다(도장은 새 재질로 바꿔 끼운다). paint: 도장색(없으면 모델 색). */
 function tuneModel(root: Object3D, fit: ModelFit, rig: Rig, paint: Color | undefined, lamp = createLampUniforms()): Tuned {
   const rules = kindRules(fit);
+  const placed = placeLenses(root, rules, (rig.zFront + rig.zRear) / 2);
   const kinds = new Map<Material, MaterialKind>();
   const replaced = new Map<Material, Material>();
   forEachMaterial(root, (m) => {
     if (kinds.has(m) || replaced.has(m)) return;
-    const kind = classifyMaterial(materialInfo(m), rules);
+    const kind = placed.get(m) ?? classifyMaterial(materialInfo(m), rules);
     const out = tuneMaterial(m, kind, { paint, metersPerUnit: rig.scale, lamp });
     kinds.set(out, kind);
     if (out !== m) replaced.set(m, out);
@@ -493,8 +538,41 @@ function tuneModel(root: Object3D, fit: ModelFit, rig: Rig, paint: Color | undef
   return { kinds, lamp };
 }
 
-/** 차 기준(루트 좌표) 앞뒤 위치로 램프 앞/뒤 표시를 굽는다. */
-function bakeLamps(root: Object3D, kinds: Map<Material, MaterialKind>, zCenter: number): void {
+/** 뒤 램프 빛 표시(lampSide.ts)에 쓰는 렌즈 삼각형(차 루트 좌표): 빨간 렌즈와 빛나지 않는 렌즈(뒤 투명 덮개·반사판). */
+function rearLenses(root: Object3D, kinds: Map<Material, MaterialKind>): RearLenses {
+  const tail: number[] = [];
+  const cover: number[] = [];
+  root.updateMatrixWorld(true);
+  const inv = new Matrix4().copy(root.matrixWorld).invert();
+  const toRoot = new Matrix4();
+  const v = new Vector3();
+  root.traverse((o) => {
+    const mesh = o as Mesh;
+    if (!mesh.isMesh || Array.isArray(mesh.material)) return;
+    const kind = kinds.get(mesh.material);
+    const out = kind === 'tailLens' ? tail : kind === 'coverLens' || kind === 'reflector' ? cover : undefined;
+    if (!out) return;
+    toRoot.multiplyMatrices(inv, mesh.matrixWorld);
+    const pos = mesh.geometry.getAttribute('position');
+    const index = mesh.geometry.index;
+    const n = index ? index.count : pos.count;
+    for (let i = 0; i < n; i++) {
+      v.fromBufferAttribute(pos, index ? index.getX(i) : i).applyMatrix4(toRoot);
+      out.push(v.x, v.y, v.z);
+    }
+  });
+  return { tail, cover };
+}
+
+/** 램프 속 정점의 빛 표시(차 루트 좌표 → 앞 +1 · 뒤 −1 · 뒤인데 미등이 아닌 곳 LAMP_OFF). */
+function lampSideOf(root: Object3D, kinds: Map<Material, MaterialKind>, rig: Pick<Rig, 'zFront' | 'zRear'>): LampSide {
+  return createLampSide((rig.zFront + rig.zRear) / 2, rearLenses(root, kinds));
+}
+
+type LampSide = (x: number, y: number, z: number) => number;
+
+/** 차 기준(루트 좌표) 위치로 램프 빛 표시를 굽는다. */
+function bakeLamps(root: Object3D, kinds: Map<Material, MaterialKind>, side: LampSide): void {
   root.updateMatrixWorld(true);
   const toRoot = new Matrix4();
   const inv = new Matrix4().copy(root.matrixWorld).invert();
@@ -504,7 +582,10 @@ function bakeLamps(root: Object3D, kinds: Map<Material, MaterialKind>, zCenter: 
     if (!mesh.isMesh || Array.isArray(mesh.material) || kinds.get(mesh.material) !== 'lamp') return;
     toRoot.multiplyMatrices(inv, mesh.matrixWorld);
     const pos = mesh.geometry.getAttribute('position');
-    bakeLampSide(mesh.geometry, (i) => v.fromBufferAttribute(pos, i).applyMatrix4(toRoot).z, zCenter);
+    bakeLampSide(mesh.geometry, (i) => {
+      v.fromBufferAttribute(pos, i).applyMatrix4(toRoot);
+      return side(v.x, v.y, v.z);
+    });
   });
 }
 
@@ -563,7 +644,7 @@ export async function loadModelCar(car: CarSpec, fit: ModelFit, paint?: number):
   // 차체(바퀴 뺀 나머지)와 바퀴마다(구르는 묶음·캘리퍼 묶음 따로) 같은 재질끼리 합쳐 그리기 횟수를 줄인다.
   mergeByMaterial(holder);
   for (const p of [...spinners, ...rig.stills]) mergeByMaterial(p);
-  bakeLamps(root, kinds, (rig.zFront + rig.zRear) / 2);
+  bakeLamps(root, kinds, lampSideOf(root, kinds, rig));
   bakeWheels(spinners, placements, kinds);
   const materials = new Set<Material>();
   forEachMaterial(root, (m) => materials.add(m));
@@ -645,9 +726,10 @@ function keepsTexture(m: Material, kind: MaterialKind): boolean {
 
 interface BakeCtx {
   kinds: Map<Material, MaterialKind>;
-  /** group 좌표 → 차 루트 좌표(램프 앞뒤 판정). */
+  /** group 좌표 → 차 루트 좌표(램프 빛 표시 판정). */
   toRoot: Matrix4;
-  zCenter: number;
+  /** 차 루트 좌표 → 램프 빛 표시(앞 +1 · 뒤 −1 · 뒤인데 미등이 아닌 곳 LAMP_OFF). */
+  lampSide: LampSide;
   /** 바퀴 묶음이면 바퀴 반지름(m)(타이어+휠 재질의 고무 띠 판정). */
   wheelRadius?: number;
 }
@@ -722,7 +804,10 @@ function liteGeometry(mesh: Mesh, toGroup: Matrix4, ctx: BakeCtx): BufferGeometr
       metal = 0;
       coat = 0;
     }
-    if (kind === 'lamp') coat = vTmp.fromBufferAttribute(pos, i).applyMatrix4(ctx.toRoot).z > ctx.zCenter ? 1 : -1;
+    if (kind === 'lamp') {
+      vTmp.fromBufferAttribute(pos, i).applyMatrix4(ctx.toRoot);
+      coat = ctx.lampSide(vTmp.x, vTmp.y, vTmp.z);
+    }
     pbr[i * 4] = rough;
     pbr[i * 4 + 1] = metal;
     pbr[i * 4 + 2] = coat;
@@ -768,7 +853,10 @@ function buildPartSet(group: Object3D, ctx: BakeCtx, skip: readonly Object3D[], 
       if (kind === 'lamp') {
         const v = new Vector3();
         const pos = g.getAttribute('position');
-        bakeLampSide(g, (i) => v.fromBufferAttribute(pos, i).applyMatrix4(ctx.toRoot).z, ctx.zCenter);
+        bakeLampSide(g, (i) => {
+          v.fromBufferAttribute(pos, i).applyMatrix4(ctx.toRoot);
+          return ctx.lampSide(v.x, v.y, v.z);
+        });
       }
       if (kind === 'wheel' && ctx.wheelRadius) bakeWheelRadial(g, ctx.wheelRadius);
       const key = `${mat.uuid}|${Object.keys(g.attributes).sort().join(',')}`;
@@ -828,13 +916,13 @@ async function buildTemplate(car: CarSpec, fit: ModelFit): Promise<CarTemplate> 
   // 도장색은 차마다 유니폼(uPaint)으로 준다: 원본에는 흰색 표시만.
   const { kinds } = tuneModel(root, fit, rig, new Color(1, 1, 1));
   root.updateMatrixWorld(true);
-  const zCenter = (rig.zFront + rig.zRear) / 2;
+  const lampSide = lampSideOf(root, kinds, rig);
   const toRoot = (g: Object3D) => new Matrix4().copy(root.matrixWorld).invert().multiply(g.matrixWorld);
-  const bodySet = buildPartSet(body, { kinds, toRoot: toRoot(body), zCenter }, pivots, 1);
+  const bodySet = buildPartSet(body, { kinds, toRoot: toRoot(body), lampSide }, pivots, 1);
   const wheels = pivots.map((steer, i) => {
     const spin = spinners[i]!;
-    const spinSet = buildPartSet(spin, { kinds, toRoot: toRoot(spin), zCenter, wheelRadius: placements[i]!.radius }, [], 1);
-    const fixedSet = buildPartSet(steer, { kinds, toRoot: toRoot(steer), zCenter }, [spin], 1);
+    const spinSet = buildPartSet(spin, { kinds, toRoot: toRoot(spin), lampSide, wheelRadius: placements[i]!.radius }, [], 1);
+    const fixedSet = buildPartSet(steer, { kinds, toRoot: toRoot(steer), lampSide }, [spin], 1);
     fixedSet.liteCastsShadow = false;
     return { position: steer.position.clone(), spin: spinSet, fixed: fixedSet };
   });

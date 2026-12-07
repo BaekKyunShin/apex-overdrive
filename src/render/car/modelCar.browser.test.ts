@@ -1,9 +1,12 @@
-import { Vector3, type Material, type Mesh, type MeshPhysicalMaterial, type Object3D } from 'three';
+import { Box3, Vector3, type Material, type Mesh, type MeshPhysicalMaterial, type MeshStandardMaterial, type Object3D } from 'three';
 import { describe, expect, it } from 'vitest';
 import { CARS } from '../../data/cars';
 import type { CarModel } from './buildCar';
+import { lensSide } from './carMaterials';
+import { LAMP_OFF } from './lampSide';
 import { CAR_MODEL_FITS } from './carModels';
 import { createAiCar, loadCarTemplate, loadModelCar } from './modelCar';
+import { PATTERN } from './partsMaterial';
 import { isCaliper, preciseBox } from './wheelFit';
 
 /**
@@ -163,6 +166,116 @@ describe('loadModelCar(실린 차 모델 12종)', () => {
         expect(Math.hypot(w.x - p.x, w.y - p.y, w.z - p.z), `바퀴 ${i}`).toBeLessThan(1e-4);
         expect(w.radius).toBeCloseTo(p.radius, 4);
       });
+      player.dispose();
+      ai.dispose();
+    },
+    60_000,
+  );
+});
+
+/** 지금 그려지는 메시 중 렌즈 종류가 side인 것. */
+function lensMeshes(root: Object3D, side: 'head' | 'tail' | 'cover'): Mesh[] {
+  const out: Mesh[] = [];
+  root.traverseVisible((o) => {
+    const mesh = o as Mesh;
+    if (mesh.isMesh && !Array.isArray(mesh.material) && lensSide(mesh.material) === side) out.push(mesh);
+  });
+  return out;
+}
+
+/** 메시의 앞뒤 자리(차 루트 좌표 z, 루트는 원점에 있다). */
+function centerZ(mesh: Mesh): number {
+  mesh.updateWorldMatrix(true, false);
+  return new Box3().setFromObject(mesh).getCenter(new Vector3()).z;
+}
+
+/** 램프 속 정점의 빛 표시(+1 앞 · −1 뒤 미등 · LAMP_OFF 뒤 미등 아님): 가까운 버전·플레이어는 aLamp, 가벼운 버전은 무늬 7 정점의 aPbr.z. */
+function lampSides(root: Object3D): { lit: number; off: number } {
+  let lit = 0;
+  let off = 0;
+  root.traverseVisible((o) => {
+    const g = (o as Mesh).geometry;
+    if (!(o as Mesh).isMesh) return;
+    const lamp = g.getAttribute('aLamp');
+    const pbr = g.getAttribute('aPbr');
+    const start = g.drawRange.start;
+    const end = Math.min(g.drawRange.start + g.drawRange.count, (lamp ?? pbr)?.count ?? 0);
+    for (let i = start; i < end; i++) {
+      let side: number;
+      if (lamp) side = lamp.getX(i);
+      else if (pbr && Math.round(pbr.getW(i)) === PATTERN.lamp) side = pbr.getZ(i);
+      else continue;
+      if (side === LAMP_OFF) off++;
+      else if (side === -1) lit++;
+    }
+  });
+  return { lit, off };
+}
+
+describe('뒤 램프(실린 차 모델 12종)', () => {
+  it('mazda-rx7: 뒤 투명 렌즈(램프 덮개·후진등)와 범퍼 반사판은 빛나지 않는 렌즈, 전조등 렌즈는 앞에만, 미등 렌즈는 범퍼에 없다', async () => {
+    const car = specOf('mazda-rx7');
+    const fit = CAR_MODEL_FITS[car.id]!;
+    const player = await loadModelCar(car, fit);
+    const ai = createAiCar(await loadCarTemplate(car, fit), car, 0xffffff);
+    ai.setNear(true);
+    for (const [name, model] of [['플레이어', player], ['AI 가까운 버전', ai]] as const) {
+      model.setLights({ headlights: 1, brake: 1, reverse: 0, drl: 1 });
+      const heads = lensMeshes(model.root, 'head');
+      const covers = lensMeshes(model.root, 'cover');
+      expect(heads.length, `${name} 전조등 렌즈`).toBeGreaterThan(0);
+      expect(covers.length, `${name} 덮개 렌즈`).toBeGreaterThan(0);
+      for (const m of heads) {
+        expect(centerZ(m), `${name} 전조등 렌즈는 앞`).toBeGreaterThan(0);
+        expect((m.material as MeshStandardMaterial).emissiveIntensity, `${name} 전조등 렌즈 발광`).toBeGreaterThan(1);
+      }
+      for (const m of covers) {
+        expect(centerZ(m), `${name} 덮개 렌즈는 뒤`).toBeLessThan(0);
+        expect((m.material as MeshStandardMaterial).emissiveIntensity, `${name} 덮개 렌즈 발광`).toBe(0);
+      }
+      // 범퍼 반사판(차 가운데 쪽 낮은 자리 — 뒤 펜더 옆 표시등 |x| 0.8은 그대로 미등 렌즈)은 붉은 렌즈지만 빛나지 않는다.
+      const inBumper = (meshes: Mesh[]): number => {
+        let n = 0;
+        const v = new Vector3();
+        for (const m of meshes) {
+          m.updateWorldMatrix(true, false);
+          const pos = m.geometry.getAttribute('position');
+          for (let i = 0; i < pos.count; i++) {
+            v.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld);
+            if (Math.abs(v.x) < 0.7 && v.y < 0.6 && v.z < 0) n++;
+          }
+        }
+        return n;
+      };
+      expect(inBumper(lensMeshes(model.root, 'tail')), `${name} 범퍼의 미등 렌즈 정점`).toBe(0);
+      const redCovers = covers.filter((m) => (m.material as MeshStandardMaterial).color.r > 0.3);
+      expect(inBumper(redCovers), `${name} 범퍼 반사판 정점`).toBeGreaterThan(50);
+    }
+    player.dispose();
+    ai.dispose();
+  }, 60_000);
+
+  it.each(ids)(
+    '%s: 뒤 램프 속 빛 표시 — RX-7만 투명 덮개 아래 미등이 아닌 곳(방향지시등·후진등 자리, 0)이 있고 나머지는 예전처럼 뒤가 모두 미등(−1)',
+    async (id) => {
+      const car = specOf(id);
+      const fit = CAR_MODEL_FITS[id]!;
+      const player = await loadModelCar(car, fit);
+      const ai = createAiCar(await loadCarTemplate(car, fit), car, 0xffffff);
+      const lite = lampSides(ai.root);
+      ai.setNear(true);
+      const near = lampSides(ai.root);
+      const own = lampSides(player.root);
+      // 플레이어와 AI 가까운 버전은 같은 원본 정점을 다른 길(합친 뒤 / 원본 계층)로 굽는다 — 좌표가 어긋나면 수가 갈린다.
+      if (id === 'mazda-rx7') expect(near, '플레이어 = AI 가까운 버전').toEqual(own);
+      for (const [name, s] of [['플레이어', own], ['AI 가벼운 버전', lite], ['AI 가까운 버전', near]] as const) {
+        if (id === 'mazda-rx7') {
+          expect(s.lit, `${name} 미등`).toBeGreaterThan(0);
+          expect(s.off, `${name} 미등이 아닌 곳`).toBeGreaterThan(0);
+        } else expect(s.off, `${name} 미등이 아닌 곳`).toBe(0);
+      }
+      // 빛나지 않는 렌즈(뒤 투명 덮개·반사판)는 RX-7에만 있다.
+      if (id !== 'mazda-rx7') for (const m of [player, ai]) expect(lensMeshes(m.root, 'cover'), '빛나지 않는 렌즈').toHaveLength(0);
       player.dispose();
       ai.dispose();
     },

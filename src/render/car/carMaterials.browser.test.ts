@@ -19,6 +19,7 @@ import {
 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { bakeLampSide, bakeWheelRadial, createLampUniforms, createPaintMaterial, tuneMaterial } from './carMaterials';
+import { LAMP_OFF } from './lampSide';
 import { createPartsMaterial, PATTERN } from './partsMaterial';
 
 const SIZE = 32;
@@ -102,10 +103,68 @@ describe('차 재질 셰이더(컴파일·결과)', () => {
     tuneMaterial(m, 'lamp', { metersPerUnit: 1, lamp });
     lamp.uLampTail.value = 5;
     const g = new PlaneGeometry(2, 2);
-    bakeLampSide(g, () => -1, 0);
+    bakeLampSide(g, () => -1);
     const c = drawQuad(m, g);
     expect(c[0]).toBeGreaterThan(200);
     expect(c[0] - c[1]).toBeGreaterThan(100);
+  });
+
+  it('램프 속: 뒤쪽이라도 미등이 아닌 곳(표시 LAMP_OFF — 빛나지 않는 렌즈만 덮은 방향지시등·후진등 자리)은 빛나지 않는다', () => {
+    const lamp = createLampUniforms();
+    const m = new MeshPhysicalMaterial({ map: whiteTexture(), roughness: 0.5 });
+    tuneMaterial(m, 'lamp', { metersPerUnit: 1, lamp });
+    lamp.uLampTail.value = 5;
+    lamp.uLampHead.value = 5;
+    const g = new PlaneGeometry(2, 2);
+    bakeLampSide(g, () => LAMP_OFF);
+    const c = drawQuad(m, g);
+    // 조명만 받은 흰 면(무채색)
+    expect(Math.abs(c[0] - c[1])).toBeLessThan(12);
+    expect(Math.abs(c[0] - c[2])).toBeLessThan(12);
+  });
+
+  it('램프 속: 앞(+1)과 뒤(−1) 정점을 잇는 면은 가운데도 빛난다(차 중심을 가로지르는 램프 조각 — 예전 그대로)', () => {
+    const lit = (side: (x: number) => number): [number, number, number] => {
+      const lamp = createLampUniforms();
+      const m = new MeshPhysicalMaterial({ map: whiteTexture(), roughness: 0.5 });
+      tuneMaterial(m, 'lamp', { metersPerUnit: 1, lamp });
+      lamp.uLampTail.value = 5;
+      lamp.uLampHead.value = 5;
+      const g = new PlaneGeometry(2, 2);
+      const pos = g.getAttribute('position');
+      bakeLampSide(g, (i) => side(pos.getX(i)));
+      return drawQuad(m, g);
+    };
+    const off = lit(() => LAMP_OFF);
+    const across = lit((x) => (x > 0 ? 1 : -1));
+    expect(Math.max(...across), `가운데 ${across} · 꺼진 면 ${off}`).toBeGreaterThan(Math.max(...off) + 60);
+  });
+
+  it('부품 재질(가벼운 버전)의 램프 속: 뒤(aPbr.z −1)는 붉게 빛나고, 미등이 아닌 곳(LAMP_OFF)은 빛나지 않는다', () => {
+    const quad = (side: number): BufferGeometry => {
+      const g = new PlaneGeometry(2, 2).toNonIndexed();
+      const n = g.getAttribute('position').count;
+      g.setAttribute('color', new Float32BufferAttribute(new Float32Array(n * 3).fill(1), 3));
+      const pbr = new Float32Array(n * 4);
+      for (let i = 0; i < n; i++) pbr.set([0.5, 0, side, PATTERN.lamp], i * 4);
+      g.setAttribute('aPbr', new Float32BufferAttribute(pbr, 4));
+      return g;
+    };
+    const m = () => createPartsMaterial({ paint: { value: new Color(1, 1, 1) }, lampHead: { value: 5 }, lampTail: { value: 5 } });
+    const tail = drawQuad(m(), quad(-1));
+    expect(tail[0] - tail[1]).toBeGreaterThan(100);
+    const off = drawQuad(m(), quad(LAMP_OFF));
+    expect(Math.abs(off[0] - off[1])).toBeLessThan(12);
+    expect(Math.abs(off[0] - off[2])).toBeLessThan(12);
+    // 앞(+1)과 뒤(−1) 정점을 잇는 면은 가운데도 빛난다(예전 그대로).
+    const g = new PlaneGeometry(2, 2).toNonIndexed();
+    const n = g.getAttribute('position').count;
+    g.setAttribute('color', new Float32BufferAttribute(new Float32Array(n * 3).fill(1), 3));
+    const pbr = new Float32Array(n * 4);
+    for (let i = 0; i < n; i++) pbr.set([0.5, 0, g.getAttribute('position').getX(i) > 0 ? 1 : -1, PATTERN.lamp], i * 4);
+    g.setAttribute('aPbr', new Float32BufferAttribute(pbr, 4));
+    const across = drawQuad(m(), g);
+    expect(Math.max(...across), `가운데 ${across} · 꺼진 면 ${off}`).toBeGreaterThan(Math.max(...off) + 60);
   });
 
   it('바퀴: 반지름 바깥 띠(고무)는 금속성이 빠져 거칠어진다', () => {

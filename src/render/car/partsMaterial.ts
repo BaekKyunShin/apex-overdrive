@@ -5,7 +5,7 @@ import { patchMaterial } from '../core/materialPatch';
 /**
  * 정점 PBR 무늬: 0 없음, 1 카본 직조, 2 타이어(트레드 홈·옆면), 3 브레이크 디스크,
  * 4 빠르게 도는 휠의 흐린 원판(aPbr.z = 스포크가 덮는 비율), 5 휠 스포크 면(빨리 돌면 흐린 원판에 자리를 내줌),
- * 6 도장(색은 uPaint, 반사 강조), 7 램프 속(aPbr.z = 앞 +1 / 뒤 −1, 밝은 부분이 빛남), 8 그릴 망(촘촘한 구멍 무늬).
+ * 6 도장(색은 uPaint, 반사 강조), 7 램프 속(aPbr.z = 앞 +1 / 뒤 −1 / 뒤인데 미등이 아닌 곳 LAMP_OFF −2, 밝은 부분이 빛남), 8 그릴 망(촘촘한 구멍 무늬).
  */
 export const PATTERN = { none: 0, carbon: 1, tire: 2, disc: 3, blurDisc: 4, spokes: 5, paint: 6, lamp: 7, grille: 8 } as const;
 
@@ -112,11 +112,11 @@ if (partPattern == 1.0) {
 }
 `;
 
-/** 램프 속: 밝은 부분이 앞은 흰빛(전조등·주간등), 뒤는 붉은빛(미등·브레이크등). */
+/** 램프 속: 밝은 부분이 앞은 흰빛(전조등·주간등), 뒤는 붉은빛(미등·브레이크등). 표시 LAMP_OFF(−2, 뒤인데 미등이 아닌 곳)는 빛나지 않는다. */
 const EMISSIVE = /* glsl */ `
 if (partPattern == 7.0) {
   float lampLum = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
-  float lampGlow = smoothstep(0.22, 0.75, lampLum);
+  float lampGlow = smoothstep(0.22, 0.75, lampLum) * (1.0 - step(1.5, abs(vPbr.z)));
   totalEmissiveRadiance += lampGlow * (vPbr.z > 0.0 ? vec3(1.0, 0.95, 0.88) * uLampHead : vec3(1.0, 0.012, 0.008) * uLampTail);
 }
 `;

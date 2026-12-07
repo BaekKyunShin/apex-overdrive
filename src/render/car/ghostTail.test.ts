@@ -39,4 +39,21 @@ describe('tailCoverMask(미등 덮개 무늬: 덮개 유리 정점이 뒤 램프
     expect(m[0]).toBe(1);
     expect(m[1]).toBe(0);
   });
+
+  it('미등이 아닌 램프 점(방향지시등·후진등 자리)이 더 가까운 유리 정점은 덮개가 아니다 — 옆 미등이 FAR 안이어도', () => {
+    // RX-7 바깥 둥근 램프: 주황 렌즈(유리)는 제 램프 속(미등 아님) 바로 위, 옆 미등 램프 속은 4cm 옆.
+    const lit = [0, 0, 0];
+    const off = [0.06, 0, 0];
+    const pos = [0.055, 0, 0.005, 0.04, 0, 0.005, 0.01, 0, 0.005];
+    const m = tailCoverMask(pos, lit, NEAR, FAR, off);
+    expect(m[0], '제 램프 속 위').toBe(0);
+    expect(m[1], '미등이 아닌 점이 조금 더 가깝다').toBe(0);
+    expect(m[2], '미등 바로 위').toBe(1);
+  });
+
+  it('미등이 아닌 램프 점을 빈 목록으로 주면 주지 않은 것과 같다(다른 11종)', () => {
+    const lit = [0, 0, 0, 1, 1, 1];
+    const pos = [0.01, 0, 0, 0.045, 0, 0, 1, 1, 1.04, 3, 3, 3];
+    expect([...tailCoverMask(pos, lit, NEAR, FAR, [])]).toEqual([...tailCoverMask(pos, lit, NEAR, FAR)]);
+  });
 });

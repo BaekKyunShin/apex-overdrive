@@ -2,6 +2,7 @@ import {
   BoxGeometry,
   Color,
   DataUtils,
+  Float32BufferAttribute,
   HalfFloatType,
   LinearSRGBColorSpace,
   Mesh,
@@ -23,7 +24,9 @@ import type { CarSpec } from '../../sim/vehicle/types';
 import { buildCar } from './buildCar';
 import { lampLevels, lensSide } from './carMaterials';
 import { CAR_MODEL_FITS } from './carModels';
-import { GHOST_OPACITY, GhostCar } from './ghostCar';
+import { GHOST_OPACITY, GhostCar, type GhostCarOptions } from './ghostCar';
+import { LAMP_OFF } from './lampSide';
+import { PATTERN } from './partsMaterial';
 import { createAiCar, loadCarTemplate } from './modelCar';
 
 const specOf = (id: string): CarSpec => CARS.find((c) => c.id === id)!;
@@ -69,7 +72,13 @@ type GhostConditions = Parameters<GhostCar['apply']>[0];
  * 반투명한 차를 뒤 6.5m에서 HDR(반정밀도) 버퍼에 그려 붉은 픽셀(미등 빛: 빨강이 0.5 넘고 초록·파랑의 세 배 넘게) 무늬를 낸다.
  * 게임처럼 반정밀도에 그린다 — 8비트 화면 버퍼는 혼합 전에 1로 잘라 램프 빛(불투명도로 나눠 둔다)이 약해진다.
  */
-async function rearRed(id: string, conds: readonly GhostConditions[], W = 640, H = 320): Promise<{ masks: Uint8Array[]; errors: string[] }> {
+async function rearRed(
+  id: string,
+  conds: readonly GhostConditions[],
+  W = 640,
+  H = 320,
+  opts: GhostCarOptions = {},
+): Promise<{ masks: Uint8Array[]; errors: string[] }> {
   const { r, errors } = renderer(W, H);
   const target = new WebGLRenderTarget(W, H, { type: HalfFloatType });
   const cam = new PerspectiveCamera(40, W / H, 0.1, 200);
@@ -78,7 +87,7 @@ async function rearRed(id: string, conds: readonly GhostConditions[], W = 640, H
   cam.updateMatrixWorld();
   const scene = new Scene();
   scene.background = new Color(0);
-  const ghost = new GhostCar(scene);
+  const ghost = new GhostCar(scene, opts);
   await ghost.show(specOf(id), false);
   const pose = createGhostPose();
   const px = new Uint16Array(W * H * 4);
@@ -294,7 +303,7 @@ describe('GhostCar(반투명한 차)', () => {
     },
   );
 
-  it('접지 그림자 판과 전조등 렌즈는 떼어 내고(렌즈 뒤 램프 속이 맨 앞 면이 된다), 미등 렌즈는 남겨 미등 덮개를 밝힐 때만 보인다', async () => {
+  it('접지 그림자 판과 전조등·뒤 투명 덮개 렌즈는 떼어 내고(렌즈 뒤 램프 속이 맨 앞 면이 된다), 미등 렌즈는 남겨 미등 덮개를 밝힐 때만 보인다', async () => {
     const fit = CAR_MODEL_FITS[MAZDA.id]!;
     const ref = createAiCar(await loadCarTemplate(MAZDA, fit), MAZDA, 0xffffff);
     const refDrawn: Mesh[] = [];
@@ -302,9 +311,11 @@ describe('GhostCar(반투명한 차)', () => {
       if ((o as Mesh).isMesh) refDrawn.push(o as Mesh);
     });
     const heads = refDrawn.filter((m) => lensSide(m.material as Material) === 'head');
+    const covers = refDrawn.filter((m) => lensSide(m.material as Material) === 'cover');
     const tails = refDrawn.filter((m) => lensSide(m.material as Material) === 'tail');
     const plane = (m: Mesh) => m.geometry.type === 'PlaneGeometry';
     expect(heads.length, '마쓰다 전조등 렌즈').toBeGreaterThanOrEqual(1);
+    expect(covers.length, '마쓰다 뒤 투명 덮개 렌즈').toBeGreaterThanOrEqual(1);
     expect(tails.length, '마쓰다 미등 렌즈').toBeGreaterThanOrEqual(1);
     expect(refDrawn.filter(plane), '원래 차의 접지 그림자').toHaveLength(1);
 
@@ -313,10 +324,11 @@ describe('GhostCar(반투명한 차)', () => {
     const all = meshesOf(ghost.root!);
     const geos = new Set(all.map((m) => m.geometry));
     for (const l of heads) expect(geos.has(l.geometry), '전조등 렌즈 지오메트리').toBe(false);
+    for (const l of covers) expect(geos.has(l.geometry), '덮개 렌즈 지오메트리').toBe(false);
     expect(all.filter(plane), '접지 그림자 판').toHaveLength(0);
-    // 남은 색 메시 = 그리던 메시 − 접지 그림자 − 전조등 렌즈
+    // 남은 색 메시 = 그리던 메시 − 접지 그림자 − 전조등·덮개 렌즈
     const color = colorMeshes(ghost.root!);
-    expect(color).toHaveLength(refDrawn.length - 1 - heads.length);
+    expect(color).toHaveLength(refDrawn.length - 1 - heads.length - covers.length);
     const tailMeshes = color.filter((m) => tails.some((t) => t.geometry === m.geometry));
     expect(tailMeshes).toHaveLength(tails.length);
     for (const m of tailMeshes) {
@@ -358,6 +370,25 @@ describe('GhostCar(반투명한 차)', () => {
     expect(front, '앞쪽 유리 덮개 정점').toBe(0);
     for (const m of color.filter((m) => m.geometry.getAttribute('aPbr'))) expect(m.geometry.getAttribute('aGhostTail'), '가벼운 버전').toBeUndefined();
     ghost.dispose();
+  }, 60_000);
+
+  it('RX-7: 뒤 방향지시등(주황 렌즈)은 옆 미등에 붙어 있어도 미등 덮개가 아니다 — 빨간 미등 렌즈만 덮개', async () => {
+    const ref = createAiCar(await loadCarTemplate(MAZDA, CAR_MODEL_FITS[MAZDA.id]!), MAZDA, 0xffffff);
+    const nameOf = new Map<unknown, string>();
+    ref.root.traverse((o) => {
+      if ((o as Mesh).isMesh) nameOf.set((o as Mesh).geometry, ((o as Mesh).material as Material).name);
+    });
+    const ghost = new GhostCar(new Scene());
+    await ghost.show(MAZDA, false);
+    const orange = colorMeshes(ghost.root!).filter((m) => /orange/i.test(nameOf.get(m.geometry) ?? ''));
+    expect(orange.length, '주황 렌즈').toBeGreaterThan(0);
+    for (const m of orange) {
+      const a = m.geometry.getAttribute('aGhostTail');
+      expect(a, '덮개 무늬를 구웠다').toBeDefined();
+      expect(Math.max(...(a!.array as Float32Array)), '주황 렌즈의 미등 덮개 무늬').toBe(0);
+    }
+    ghost.dispose();
+    ref.dispose();
   }, 60_000);
 
   it('램프: 브레이크를 밟으면 미등이 브레이크등 밝기로, 전조등을 켜면 앞 램프가 밝아진다', async () => {
@@ -560,6 +591,32 @@ describe('GhostCar(반투명한 차)', () => {
     },
     60_000,
   );
+
+  it('램프 속(가벼운 버전 무늬 7)의 빛 표시: 뒤(−1)는 붉게 빛나고, 뒤인데 미등이 아닌 곳(LAMP_OFF)은 빛나지 않는다', async () => {
+    // 직접 만든 차 뒤 30cm에 흰 램프 속 판 하나를 붙인다(그 판만 정점 무늬가 있다).
+    const withLampPlate = (side: number): GhostCarOptions => ({
+      load: async (spec) => {
+        const model = buildCar(spec);
+        const g = new PlaneGeometry(1.2, 0.5).toNonIndexed();
+        const n = g.getAttribute('position').count;
+        g.setAttribute('color', new Float32BufferAttribute(new Float32Array(n * 3).fill(1), 3));
+        const pbr = new Float32Array(n * 4);
+        for (let i = 0; i < n; i++) pbr.set([0.5, 0, side, PATTERN.lamp], i * 4);
+        g.setAttribute('aPbr', new Float32BufferAttribute(pbr, 4));
+        const plate = new Mesh(g, new MeshBasicMaterial());
+        plate.position.set(0, 0.8, -MAZDA.dims.length / 2 - 0.3);
+        plate.rotation.y = Math.PI;
+        model.root.add(plate);
+        return model;
+      },
+    });
+    const night = [{ time: 'night', weather: 'clear', headlights: true }] as const;
+    const tail = await rearRed(MAZDA.id, night, 640, 320, withLampPlate(-1));
+    const off = await rearRed(MAZDA.id, night, 640, 320, withLampPlate(LAMP_OFF));
+    expect(countOf(tail.masks[0]!), '미등(−1)').toBeGreaterThan(2000);
+    expect(countOf(off.masks[0]!), '미등이 아닌 곳(LAMP_OFF)').toBeLessThan(50);
+    expect([...tail.errors, ...off.errors]).toEqual([]);
+  }, 60_000);
 
   it('자세: 위치·노면 법선·yaw로 놓고, 앞바퀴만 기록된 조향각으로 꺾고, 속도로 바퀴를 굴린다', async () => {
     const ghost = new GhostCar(new Scene());

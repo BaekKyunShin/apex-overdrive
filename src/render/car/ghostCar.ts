@@ -146,7 +146,8 @@ void main() {
   vec3 lamp = vGhostTail * uTailFloor * TAIL * uLampTail;
   if (floor(vGhostPbr.w + 0.5) == 7.0) {
     bool head = vGhostPbr.z > 0.0;
-    float glow = smoothstep(0.22, 0.75, dot(vGhostColor, vec3(0.299, 0.587, 0.114)));
+    // 빛 표시 LAMP_OFF(−2, 뒤인데 미등이 아닌 곳 — 빛나지 않는 렌즈만 덮은 방향지시등·후진등 자리)는 빛나지 않는다(lampSide.ts).
+    float glow = smoothstep(0.22, 0.75, dot(vGhostColor, vec3(0.299, 0.587, 0.114))) * (1.0 - step(1.5, abs(vGhostPbr.z)));
     lamp += glow * (head ? vec3(1.0, 0.95, 0.88) * uLampHead : TAIL * uLampTail);
   }
   // 혼합 뒤 화면에 lamp × (불투명도 배수 uOpacity / GHOST_OPACITY)만큼 더해지게 알파(uOpacity × cover)로 나눠 둔다 — 불투명도는 약분해
@@ -232,25 +233,33 @@ const COVER_NEAR = 0.03;
 const COVER_FAR = 0.06;
 const TAIL_ATTR = 'aGhostTail';
 
-/** 가벼운 버전 메시들에서 뒤 램프 속 정점(무늬 7, 뒤쪽)을 부모(차체·바퀴 묶음)별로 모은다 — 같은 부모의 유리와 좌표가 같다. */
-function rearLampPoints(meshes: readonly Mesh[]): Map<Object3D, number[]> {
-  const out = new Map<Object3D, number[]>();
+/** 뒤 램프 속 점(xyz 나열): 미등(빛 표시 −1)과 미등이 아닌 곳(LAMP_OFF — RX-7의 방향지시등·후진등·반사판 자리). */
+interface RearLampPoints {
+  lit: number[];
+  off: number[];
+}
+
+/** 가벼운 버전 메시들에서 뒤 램프 속 정점(무늬 7, 빛 표시 −1·LAMP_OFF)을 부모(차체·바퀴 묶음)별로 모은다 — 같은 부모의 유리와 좌표가 같다. */
+function rearLampPoints(meshes: readonly Mesh[]): Map<Object3D, RearLampPoints> {
+  const out = new Map<Object3D, RearLampPoints>();
   for (const mesh of meshes) {
     const pbr = mesh.geometry.getAttribute('aPbr');
     if (!pbr || !mesh.parent) continue;
     const pos = mesh.geometry.getAttribute('position');
     let pts = out.get(mesh.parent);
     for (let i = 0; i < pos.count; i++) {
-      if (Math.round(pbr.getW(i)) !== 7 || pbr.getZ(i) >= 0) continue;
-      if (!pts) out.set(mesh.parent, (pts = []));
-      pts.push(pos.getX(i), pos.getY(i), pos.getZ(i));
+      // 앞(+1)은 빼고, 뒤(−1)는 미등, LAMP_OFF(−2)는 미등이 아닌 곳.
+      const side = pbr.getZ(i);
+      if (Math.round(pbr.getW(i)) !== 7 || side > -0.5) continue;
+      if (!pts) out.set(mesh.parent, (pts = { lit: [], off: [] }));
+      (side < -1.5 ? pts.off : pts.lit).push(pos.getX(i), pos.getY(i), pos.getZ(i));
     }
   }
   return out;
 }
 
-/** 구운 무늬가 어떤 규칙으로 구워졌는지(지오메트리 userData) — 거리 상수를 바꾸면 다음 로드에 다시 굽는다. */
-const COVER_KEY = `${COVER_NEAR}|${COVER_FAR}`;
+/** 구운 무늬가 어떤 규칙으로 구워졌는지(지오메트리 userData) — 거리 상수·규칙(off: 미등이 아닌 램프 속 빼기)을 바꾸면 다음 로드에 다시 굽는다. */
+const COVER_KEY = `${COVER_NEAR}|${COVER_FAR}|off`;
 
 /** 이미 이 규칙으로 구운 미등 덮개 무늬가 있는가. */
 function hasTailCover(g: BufferGeometry): boolean {
@@ -258,11 +267,12 @@ function hasTailCover(g: BufferGeometry): boolean {
 }
 
 /**
- * 미등 덮개 무늬(aGhostTail)를 지오메트리에 한 번 굽는다: 미등 렌즈는 통째로 1(whole), 창유리는 뒤 램프 속에 붙은 정점만(tailCoverMask).
+ * 미등 덮개 무늬(aGhostTail)를 지오메트리에 한 번 굽는다: 미등 렌즈는 통째로 1(whole), 창유리는 뒤 램프 속(미등)에 붙은 정점만(tailCoverMask —
+ * 미등이 아닌 램프 속이 더 가까운 정점은 뺀다).
  * 지오메트리는 차종 원본(AI 차와 같이 쓴다)이고 램프 점도 같은 원본의 가벼운 버전에서만 모으므로, 한 번 구운 무늬를 다음 반투명한 차도
  * 그대로 쓴다(거리 상수가 바뀌면 COVER_KEY로 알아보고 다시 굽는다). 다른 재질은 이 속성을 읽지 않는다.
  */
-function bakeTailCover(g: BufferGeometry, lamps: readonly number[] | undefined, whole: boolean): void {
+function bakeTailCover(g: BufferGeometry, lamps: RearLampPoints | undefined, whole: boolean): void {
   if (hasTailCover(g)) return;
   const pos = g.getAttribute('position');
   let mask: Float32Array;
@@ -275,14 +285,14 @@ function bakeTailCover(g: BufferGeometry, lamps: readonly number[] | undefined, 
       xyz[i * 3 + 1] = pos.getY(i);
       xyz[i * 3 + 2] = pos.getZ(i);
     }
-    mask = tailCoverMask(xyz, lamps, COVER_NEAR, COVER_FAR);
+    mask = tailCoverMask(xyz, lamps.lit, COVER_NEAR, COVER_FAR, lamps.off);
   } else mask = new Float32Array(pos.count);
   g.setAttribute(TAIL_ATTR, new Float32BufferAttribute(mask, 1));
   g.userData['ghostTailKey'] = COVER_KEY;
 }
 
 /**
- * 차 모델을 반투명한 차 모습으로 한 번 바꾼다. 그리지 않는 부품(가까운 버전 전용)·접지 그림자·전조등 렌즈는 떼어 내고,
+ * 차 모델을 반투명한 차 모습으로 한 번 바꾼다. 그리지 않는 부품(가까운 버전 전용)·접지 그림자·전조등 렌즈·뒤 투명 덮개 렌즈(RX-7)는 떼어 내고,
  * 나머지 메시는 고스트 색 재질로 바꿔 끼우고(공용 재질은 건드리지 않는다) 같은 지오메트리로 깊이만 쓰는 짝을 자식으로 붙인다.
  * 렌즈를 떼면 그 뒤 램프 속이 맨 앞 면이 되어 빛난다. 미등 렌즈는 남기되 전조등을 켜는 조건에서만 보인다(돌려주는 목록, apply가 켜고 끈다):
  * 그때는 렌즈가 미등 모양 전체로 빛나고, 낮 맑음에는 지금처럼 렌즈 없이 램프 속이 보인다.
@@ -296,12 +306,12 @@ function applyGhostLook(model: CarModel, color: ShaderMaterial, depth: ShaderMat
   const shadowTex = contactShadowTexture();
   const shown = meshes.filter((m) => drawn(m, root) && !(shadowTex && (m.material as { map?: unknown }).map === shadowTex));
   // 아직 무늬를 굽지 않은 유리가 있을 때만 램프 점을 모은다(같은 차를 다시 보이면 건너뛴다).
-  const lamps = shown.some((m) => isCarGlass(m.material as Material) && !hasTailCover(m.geometry)) ? rearLampPoints(shown) : new Map<Object3D, number[]>();
+  const lamps = shown.some((m) => isCarGlass(m.material as Material) && !hasTailCover(m.geometry)) ? rearLampPoints(shown) : new Map<Object3D, RearLampPoints>();
   const tailLenses: Mesh[] = [];
   for (const mesh of meshes) {
     const mat = mesh.material as Material;
     const lens = lensSide(mat);
-    if (!shown.includes(mesh) || lens === 'head') {
+    if (!shown.includes(mesh) || lens === 'head' || lens === 'cover') {
       mesh.removeFromParent();
       continue;
     }

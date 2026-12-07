@@ -17,7 +17,7 @@ import { patchMaterial } from '../core/materialPatch';
  * 실사 차 모델 재질 손보기: 이름·속성으로 종류를 고르고(classifyMaterial), 종류마다 사실적인 값·셰이더를 준다.
  * - 도장: 클리어코트 + 아주 은은한 메탈릭 플레이크 + 반사 강조
  * - 유리·렌즈: 반사는 투명도와 상관없이 그대로 더하고(프레넬), 비치는 쪽만 틴트로 어둡게(미리 곱한 알파)
- * - 램프 속: 텍스처 밝은 부분이 앞은 흰빛, 뒤는 붉은빛으로 빛난다(블룸)
+ * - 램프 속: 텍스처 밝은 부분이 앞은 흰빛, 뒤는 붉은빛으로 빛난다(블룸). 뒤에서 미등이 아닌 곳(빛나지 않는 렌즈만 덮은 곳)은 빛나지 않는다(lampSide.ts)
  * - 바퀴(타이어+휠 한 재질): 바깥 띠를 고무(무광·비금속)로
  */
 export type MaterialKind =
@@ -25,6 +25,8 @@ export type MaterialKind =
   | 'glass'
   | 'tailLens'
   | 'headLens'
+  | 'coverLens'
+  | 'reflector'
   | 'lamp'
   | 'wheel'
   | 'rubber'
@@ -51,6 +53,8 @@ export interface KindRules {
   paint: RegExp;
   brake: RegExp;
   head: RegExp;
+  /** 빨간 렌즈 중 반사판인 메시 이름(없으면 반사판 없음). 재질이 아니라 메시 이름으로 본다(lensKindAt). */
+  reflector?: RegExp;
 }
 
 export function materialInfo(m: Material): MaterialInfo {
@@ -88,6 +92,19 @@ export function classifyMaterial(m: MaterialInfo, rules: KindRules): MaterialKin
   if (/interior|seat|belt/i.test(n)) return 'interior';
   if (/calip|callip/i.test(n)) return 'caliper';
   return 'other';
+}
+
+/**
+ * 렌즈 메시 하나의 종류를 붙은 자리와 모델 지정으로 고친다(재질은 이름으로만 고르는데, 한 재질을 여러 부품이 같이 쓰는 모델이 있다).
+ * - 뒤에 붙은 투명(전조등) 렌즈는 덮개 렌즈: 뒤 램프 덮개·후진등 렌즈는 전조등처럼 빛나지 않는다. RX-7은 투명 렌즈 재질 하나를
+ *   앞 전조등과 뒤 램프 덮개(미등·방향지시등·가운데 판을 덮는 띠)·범퍼 후진등에 같이 써서 뒤 띠 전체가 전조등 세기로 하얗게 빛났다.
+ * - 모델이 반사판으로 정한 빨간 렌즈(`ModelFit.reflector`)는 반사판: 스스로 빛나지 않는다(RX-7 범퍼 — 미등과 같은 재질).
+ * 다른 종류는 그대로.
+ */
+export function lensKindAt(kind: MaterialKind, at: { rear: boolean; reflector: boolean }): MaterialKind {
+  if (kind === 'headLens' && at.rear) return 'coverLens';
+  if (kind === 'tailLens' && at.reflector) return 'reflector';
+  return kind;
 }
 
 /** 도장 반사 강조(직접 만든 차체와 같은 방식, 실시간 반사가 들어와 조금 낮춤). */
@@ -203,11 +220,11 @@ export function createLampUniforms(): LampUniforms {
   return { uLampHead: { value: 0 }, uLampTail: { value: 0 } };
 }
 
-/** 램프 속(텍스처 아틀라스): 밝은 부분이 앞(aLamp>0)은 흰빛, 뒤는 붉은빛으로 빛난다. */
+/** 램프 속(텍스처 아틀라스): 밝은 부분이 앞(aLamp +1)은 흰빛, 뒤(−1)는 붉은빛으로 빛난다. LAMP_OFF(−2, 뒤인데 미등이 아닌 곳)는 빛나지 않는다. */
 const LAMP_GLOW = /* glsl */ `
 {
   float apexLum = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
-  float apexGlow = smoothstep(0.22, 0.75, apexLum);
+  float apexGlow = smoothstep(0.22, 0.75, apexLum) * (1.0 - step(1.5, abs(vLamp)));
   totalEmissiveRadiance += apexGlow * (vLamp > 0.0 ? vec3(1.0, 0.95, 0.88) * uLampHead : vec3(1.0, 0.012, 0.008) * uLampTail);
 }
 `;
@@ -220,12 +237,12 @@ roughnessFactor = mix(roughnessFactor, 0.82, apexRubber);
 `;
 
 /**
- * tuneMaterial이 미등·전조등 렌즈로 손본 재질이면 그 앞뒤(미등 'tail' · 전조등 'head'), 아니면 undefined.
- * 손볼 때 `userData.apexLens`를 남긴다(복제에도 따라간다). 반투명한 차는 전조등 렌즈를 떼고 미등 렌즈를 미등 덮개로 빛낸다(ghostCar.ts).
+ * tuneMaterial이 렌즈로 손본 재질이면 그 종류(미등 'tail' · 전조등 'head' · 빛나지 않는 렌즈 'cover' — 뒤 투명 덮개·반사판), 아니면 undefined.
+ * 손볼 때 `userData.apexLens`를 남긴다(복제에도 따라간다). 반투명한 차는 전조등·빛나지 않는 렌즈를 떼고 미등 렌즈를 미등 덮개로 빛낸다(ghostCar.ts).
  */
-export function lensSide(m: Material): 'tail' | 'head' | undefined {
+export function lensSide(m: Material): 'tail' | 'head' | 'cover' | undefined {
   const lens = m.userData['apexLens'];
-  return lens === 'tail' || lens === 'head' ? lens : undefined;
+  return lens === 'tail' || lens === 'head' || lens === 'cover' ? lens : undefined;
 }
 
 /**
@@ -255,24 +272,32 @@ export function tuneMaterial(m: Material, kind: MaterialKind, opts: { paint?: Co
       premultipliedGlass(s, 'apex-car-glass');
       return m;
     }
-    case 'tailLens': {
+    case 'tailLens':
+    case 'reflector': {
+      // 반사판은 미등 렌즈와 같은 붉은 렌즈이되 빛나지 않는다(발광 0 — 램프 밝기 목록에도 넣지 않는다).
+      const lit = kind === 'tailLens';
       s.color?.setRGB(0.45, 0.012, 0.01);
       s.opacity = Math.min(0.7, Math.max(s.opacity, 0.45));
       s.roughness = 0.03;
       s.metalness = 0;
-      s.emissive?.setRGB(1, 0.012, 0.008);
+      if (lit) s.emissive?.setRGB(1, 0.012, 0.008);
+      else s.emissive?.setRGB(0, 0, 0);
       s.emissiveIntensity = 0;
-      s.userData['apexLens'] = 'tail';
+      s.userData['apexLens'] = lit ? 'tail' : 'cover';
       premultipliedGlass(s, 'apex-car-glass');
       return m;
     }
-    case 'headLens': {
+    case 'headLens':
+    case 'coverLens': {
+      // 덮개 렌즈는 전조등 렌즈와 같은 맑은 면이되 빛나지 않는다(발광 0 — 램프 밝기 목록에도 넣지 않는다).
+      const head = kind === 'headLens';
       s.opacity = Math.min(0.3, Math.max(s.opacity, 0.08));
       s.roughness = 0.02;
       s.metalness = 0;
-      s.emissive?.setRGB(1, 0.96, 0.9);
+      if (head) s.emissive?.setRGB(1, 0.96, 0.9);
+      else s.emissive?.setRGB(0, 0, 0);
       s.emissiveIntensity = 0;
-      s.userData['apexLens'] = 'head';
+      s.userData['apexLens'] = head ? 'head' : 'cover';
       premultipliedGlass(s, 'apex-car-glass');
       return m;
     }
@@ -342,11 +367,11 @@ export function tuneMaterial(m: Material, kind: MaterialKind, opts: { paint?: Co
   }
 }
 
-/** 램프 지오메트리에 앞(+1)/뒤(−1) 표시를 굽는다. zOf(i) = i번째 정점의 차 기준 앞뒤 좌표(m). */
-export function bakeLampSide(g: BufferGeometry, zOf: (i: number) => number, zCenter: number): void {
+/** 램프 지오메트리에 빛 표시(앞 +1 · 뒤 −1 · 뒤인데 미등이 아닌 곳 LAMP_OFF)를 굽는다. sideOf(i) = i번째 정점의 표시(lampSide.ts). */
+export function bakeLampSide(g: BufferGeometry, sideOf: (i: number) => number): void {
   const n = g.getAttribute('position').count;
   const a = new Float32Array(n);
-  for (let i = 0; i < n; i++) a[i] = zOf(i) > zCenter ? 1 : -1;
+  for (let i = 0; i < n; i++) a[i] = sideOf(i);
   g.setAttribute('aLamp', new Float32BufferAttribute(a, 1));
 }
 

@@ -1,6 +1,6 @@
 import { MeshPhysicalMaterial } from 'three';
 import { describe, expect, it } from 'vitest';
-import { classifyMaterial, createLampUniforms, glassColor, isCarGlass, isInvisible, isRubber, lampLevels, lensSide, tuneMaterial, type MaterialInfo } from './carMaterials';
+import { classifyMaterial, createLampUniforms, glassColor, isCarGlass, isInvisible, isRubber, lampLevels, lensKindAt, lensSide, tuneMaterial, type MaterialInfo } from './carMaterials';
 
 const fit = { paint: /paint_material/i, brake: /red_glass|light.*red|tail/i, head: /^$/i };
 const info = (name: string, extra: Partial<MaterialInfo> = {}): MaterialInfo => ({ name, opacity: 1, transmission: 0, hasMap: false, hasMetalnessMap: false, ...extra });
@@ -55,6 +55,23 @@ describe('classifyMaterial(차 재질 종류 고르기)', () => {
   });
 });
 
+describe('lensKindAt(렌즈 메시가 붙은 자리·모델이 정한 반사판)', () => {
+  const at = (rear: boolean, reflector = false) => ({ rear, reflector });
+  it('뒤에 붙은 투명(전조등) 렌즈는 덮개 렌즈: 뒤 램프 덮개·후진등 렌즈는 전조등처럼 빛나지 않는다(RX-7은 앞뒤가 한 재질)', () => {
+    expect(lensKindAt('headLens', at(true))).toBe('coverLens');
+    expect(lensKindAt('headLens', at(false))).toBe('headLens');
+  });
+  it('모델이 반사판으로 정한 빨간 렌즈는 반사판: 미등 렌즈와 같은 재질이어도 빛나지 않는다(RX-7 범퍼)', () => {
+    expect(lensKindAt('tailLens', at(true, true))).toBe('reflector');
+    expect(lensKindAt('tailLens', at(true))).toBe('tailLens');
+  });
+  it('다른 종류는 자리·반사판 지정과 상관없이 그대로', () => {
+    for (const kind of ['glass', 'lamp', 'paint', 'other'] as const) {
+      for (const rear of [true, false]) for (const reflector of [true, false]) expect(lensKindAt(kind, at(rear, reflector))).toBe(kind);
+    }
+  });
+});
+
 describe('glassColor(유리 겉면 색)', () => {
   const TINT = [0.012, 0.016, 0.02];
   it('무채색 유리는 밝기와 상관없이 모두 같은 짙은 틴트(흰색·회색 유리를 그대로 두면 창이 뿌옇게 뜬다)', () => {
@@ -101,10 +118,12 @@ describe('lampLevels(램프 밝기)', () => {
 });
 
 describe('lensSide·isCarGlass(반투명한 차가 미등 덮개를 찾는다 — 렌즈는 통째로, 유리는 뒤 램프 속에 붙은 곳만 빛낸다)', () => {
-  const tuned = (kind: 'tailLens' | 'headLens' | 'glass' | 'plastic') => tuneMaterial(new MeshPhysicalMaterial({ transparent: true, opacity: 0.3 }), kind, { metersPerUnit: 1, lamp: createLampUniforms() });
-  it('렌즈의 앞뒤: 미등 tail · 전조등 head, 그 밖은 없음', () => {
+  const tuned = (kind: 'tailLens' | 'headLens' | 'coverLens' | 'reflector' | 'glass' | 'plastic') => tuneMaterial(new MeshPhysicalMaterial({ transparent: true, opacity: 0.3 }), kind, { metersPerUnit: 1, lamp: createLampUniforms() });
+  it('렌즈의 앞뒤: 미등 tail · 전조등 head · 뒤 투명 덮개 cover, 그 밖은 없음', () => {
     expect(lensSide(tuned('tailLens'))).toBe('tail');
     expect(lensSide(tuned('headLens').clone())).toBe('head');
+    expect(lensSide(tuned('coverLens').clone())).toBe('cover');
+    expect(lensSide(tuned('reflector'))).toBe('cover');
     expect(lensSide(tuned('glass'))).toBeUndefined();
     expect(lensSide(new MeshPhysicalMaterial())).toBeUndefined();
   });
@@ -113,6 +132,23 @@ describe('lensSide·isCarGlass(반투명한 차가 미등 덮개를 찾는다 �
     expect(tuned('headLens').userData['apexLens']).toBe('head');
     expect(tuned('glass').userData['apexLens']).toBeUndefined();
     expect(lensSide(tuned('tailLens').clone())).toBe('tail');
+  });
+  it('덮개 렌즈는 전조등 렌즈와 같은 모습(맑고 매끈한 면)이지만 빛나지 않는다', () => {
+    const cover = tuned('coverLens') as MeshPhysicalMaterial;
+    const head = tuned('headLens') as MeshPhysicalMaterial;
+    expect(cover.opacity).toBe(head.opacity);
+    expect(cover.roughness).toBe(head.roughness);
+    expect(cover.emissive.getHex()).toBe(0);
+    expect(cover.emissiveIntensity).toBe(0);
+    expect(isCarGlass(cover)).toBe(false);
+  });
+  it('반사판은 미등 렌즈와 같은 모습(붉은 렌즈)이지만 빛나지 않는다', () => {
+    const reflector = tuned('reflector') as MeshPhysicalMaterial;
+    const tail = tuned('tailLens') as MeshPhysicalMaterial;
+    expect(reflector.color.getHex()).toBe(tail.color.getHex());
+    expect(reflector.opacity).toBe(tail.opacity);
+    expect(reflector.emissive.getHex()).toBe(0);
+    expect(reflector.emissiveIntensity).toBe(0);
   });
   it('발광색이 같아도 표시가 없으면 렌즈가 아니다(원래 모델의 흰 발광 실내 등)', () => {
     expect(lensSide(new MeshPhysicalMaterial({ transparent: true, emissive: 0xffffff }))).toBeUndefined();
