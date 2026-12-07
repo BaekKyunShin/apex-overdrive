@@ -14,10 +14,11 @@ export function tailCoverMask(positions: ArrayLike<number>, lamps: ArrayLike<num
   const out = new Float32Array(n);
   const count = Math.floor(lamps.length / 3);
   if (count === 0) return out;
-  // 칸 크기 far의 격자: 한 정점은 둘레 27칸만 본다(램프 점 수만 개 × 유리 정점 수천 개).
+  // 칸 크기 far의 격자: 한 정점은 둘레 27칸만 본다(램프 점 수만 개 × 유리 정점 수천 개). 칸 번호는 정수 해시(겹치면 한 목록에
+  // 남의 점이 섞일 뿐 거리는 실제로 재므로 결과는 같다).
   const cell = far;
-  const key = (x: number, y: number, z: number): string => `${x},${y},${z}`;
-  const grid = new Map<string, number[]>();
+  const key = (x: number, y: number, z: number): number => Math.imul(x, 73856093) ^ Math.imul(y, 19349663) ^ Math.imul(z, 83492791);
+  const grid = new Map<number, number[]>();
   for (let i = 0; i < count; i++) {
     const k = key(Math.floor(lamps[i * 3]! / cell), Math.floor(lamps[i * 3 + 1]! / cell), Math.floor(lamps[i * 3 + 2]! / cell));
     let list = grid.get(k);
@@ -25,6 +26,7 @@ export function tailCoverMask(positions: ArrayLike<number>, lamps: ArrayLike<num
     list.push(i);
   }
   const far2 = far * far;
+  const near2 = near * near;
   for (let v = 0; v < n; v++) {
     const x = positions[v * 3]!;
     const y = positions[v * 3 + 1]!;
@@ -33,7 +35,7 @@ export function tailCoverMask(positions: ArrayLike<number>, lamps: ArrayLike<num
     const cy = Math.floor(y / cell);
     const cz = Math.floor(z / cell);
     let best = far2;
-    for (let dx = -1; dx <= 1; dx++)
+    search: for (let dx = -1; dx <= 1; dx++)
       for (let dy = -1; dy <= 1; dy++)
         for (let dz = -1; dz <= 1; dz++) {
           const list = grid.get(key(cx + dx, cy + dy, cz + dz));
@@ -44,6 +46,8 @@ export function tailCoverMask(positions: ArrayLike<number>, lamps: ArrayLike<num
             const ez = lamps[i * 3 + 2]! - z;
             const d2 = ex * ex + ey * ey + ez * ez;
             if (d2 < best) best = d2;
+            // near 안이면 더 볼 것 없이 1.
+            if (best <= near2) break search;
           }
         }
     if (best >= far2) continue;

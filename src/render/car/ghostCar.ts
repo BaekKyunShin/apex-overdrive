@@ -239,10 +239,8 @@ function rearLampPoints(meshes: readonly Mesh[]): Map<Object3D, number[]> {
     const pbr = mesh.geometry.getAttribute('aPbr');
     if (!pbr || !mesh.parent) continue;
     const pos = mesh.geometry.getAttribute('position');
-    const range = mesh.geometry.drawRange;
-    const end = Math.min(pos.count, range.start + range.count);
     let pts = out.get(mesh.parent);
-    for (let i = range.start; i < end; i++) {
+    for (let i = 0; i < pos.count; i++) {
       if (Math.round(pbr.getW(i)) !== 7 || pbr.getZ(i) >= 0) continue;
       if (!pts) out.set(mesh.parent, (pts = []));
       pts.push(pos.getX(i), pos.getY(i), pos.getZ(i));
@@ -251,22 +249,36 @@ function rearLampPoints(meshes: readonly Mesh[]): Map<Object3D, number[]> {
   return out;
 }
 
+/** 구운 무늬가 어떤 규칙으로 구워졌는지(지오메트리 userData) — 거리 상수를 바꾸면 다음 로드에 다시 굽는다. */
+const COVER_KEY = `${COVER_NEAR}|${COVER_FAR}`;
+
+/** 이미 이 규칙으로 구운 미등 덮개 무늬가 있는가. */
+function hasTailCover(g: BufferGeometry): boolean {
+  return g.getAttribute(TAIL_ATTR) !== undefined && g.userData['ghostTailKey'] === COVER_KEY;
+}
+
 /**
- * 미등 덮개 무늬(aGhostTail)를 지오메트리에 한 번 굽는다: 미등 렌즈는 통째로 1, 창유리는 뒤 램프 속에 붙은 정점만(tailCoverMask).
- * 지오메트리는 차종 원본(AI 차와 같이 쓴다)이라 한 번 구운 무늬를 다음 반투명한 차도 그대로 쓴다 — 다른 재질은 이 속성을 읽지 않는다.
+ * 미등 덮개 무늬(aGhostTail)를 지오메트리에 한 번 굽는다: 미등 렌즈는 통째로 1(whole), 창유리는 뒤 램프 속에 붙은 정점만(tailCoverMask).
+ * 지오메트리는 차종 원본(AI 차와 같이 쓴다)이고 램프 점도 같은 원본의 가벼운 버전에서만 모으므로, 한 번 구운 무늬를 다음 반투명한 차도
+ * 그대로 쓴다(거리 상수가 바뀌면 COVER_KEY로 알아보고 다시 굽는다). 다른 재질은 이 속성을 읽지 않는다.
  */
 function bakeTailCover(g: BufferGeometry, lamps: readonly number[] | undefined, whole: boolean): void {
-  if (g.getAttribute(TAIL_ATTR)) return;
+  if (hasTailCover(g)) return;
   const pos = g.getAttribute('position');
-  let mask: Float32Array | undefined;
+  let mask: Float32Array;
   if (whole) mask = new Float32Array(pos.count).fill(1);
   else if (lamps) {
     // 속성이 끼워 넣기·양자화일 수도 있어 좌표를 하나씩 읽는다.
     const xyz = new Float32Array(pos.count * 3);
-    for (let i = 0; i < pos.count; i++) xyz.set([pos.getX(i), pos.getY(i), pos.getZ(i)], i * 3);
+    for (let i = 0; i < pos.count; i++) {
+      xyz[i * 3] = pos.getX(i);
+      xyz[i * 3 + 1] = pos.getY(i);
+      xyz[i * 3 + 2] = pos.getZ(i);
+    }
     mask = tailCoverMask(xyz, lamps, COVER_NEAR, COVER_FAR);
-  }
-  if (mask) g.setAttribute(TAIL_ATTR, new Float32BufferAttribute(mask, 1));
+  } else mask = new Float32Array(pos.count);
+  g.setAttribute(TAIL_ATTR, new Float32BufferAttribute(mask, 1));
+  g.userData['ghostTailKey'] = COVER_KEY;
 }
 
 /**
@@ -283,7 +295,8 @@ function applyGhostLook(model: CarModel, color: ShaderMaterial, depth: ShaderMat
   });
   const shadowTex = contactShadowTexture();
   const shown = meshes.filter((m) => drawn(m, root) && !(shadowTex && (m.material as { map?: unknown }).map === shadowTex));
-  const lamps = rearLampPoints(shown);
+  // 아직 무늬를 굽지 않은 유리가 있을 때만 램프 점을 모은다(같은 차를 다시 보이면 건너뛴다).
+  const lamps = shown.some((m) => isCarGlass(m.material as Material) && !hasTailCover(m.geometry)) ? rearLampPoints(shown) : new Map<Object3D, number[]>();
   const tailLenses: Mesh[] = [];
   for (const mesh of meshes) {
     const mat = mesh.material as Material;
