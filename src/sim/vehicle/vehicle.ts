@@ -201,7 +201,10 @@ export class Vehicle {
     this.placeAt(track, this.q.s, 0);
   }
 
-  /** 트랙 진행거리 s, 횡오프셋 lateral 위치에 정지 상태로 놓는다. */
+  /**
+   * 트랙 진행거리 s, 횡오프셋 lateral 위치에 정지 상태로 놓는다.
+   * 부스트 게이지(nitro) 말고는 새로 만든 차와 같은 상태가 된다 — 같은 조작이면 같은 주행이 나와야 한다(기록 도전 재현).
+   */
   placeAt(track: Track, s: number, lateral = 0): void {
     const i = Math.round(s / track.spacing) % track.count;
     const tx = track.tx[i]!;
@@ -210,33 +213,70 @@ export class Vehicle {
     this.x = track.px[i]! + (tz / h) * lateral;
     this.z = track.pz[i]! + (-tx / h) * lateral;
     this.yaw = Math.atan2(tx, tz);
-    this.vx = 0;
-    this.vy = 0;
-    this.vz = 0;
-    this.yawRate = 0;
     this.q.index = -1;
     track.query(this.x, track.py[i]!, this.z, this.q);
     this.y = this.q.height;
     this.prevGround = this.y;
     this.hasPrevGround = false;
-    this.accelX = 0;
-    this.accelZ = 0;
-    this.accelLong = 0;
-    this.accelLat = 0;
-    this.bodyPitch = 0;
-    this.bodyRoll = 0;
-    this.pitchVel = 0;
-    this.rollVel = 0;
-    this.airborne = false;
-    this.gearbox.gear = 1;
-    this.steering.reset();
-    this.brakeRamp = 0;
-    this.reverseTimer = 0;
+    this.resetDynamics();
+  }
+
+  /** 움직임·엔진·변속·조향·보조·바퀴 상태를 새 차와 같게 되돌린다. 위치와 부스트 게이지는 그대로. */
+  private resetDynamics(): void {
+    this.vx = 0;
+    this.vy = 0;
+    this.vz = 0;
+    this.yawRate = 0;
     this.speed = 0;
     this.lateralSpeed = 0;
+    this.accelLong = 0;
+    this.accelLat = 0;
+    this.airborne = false;
+    this.airTime = 0;
+    this.landingImpact = 0;
+    this.rpm = this.params.engine.idleRpm;
+    this.throttle = 0;
+    this.brake = 0;
+    this.steerAngle = 0;
+    this.nitroActive = false;
+    this.drifting = false;
+    this.driftMode = false;
+    this.driftKick = 0;
+    this.bodyPitch = 0;
+    this.bodyRoll = 0;
+    this.rearSlipAngle = 0;
+    this.frontSlipAngle = 0;
+    this.bodySlipAngle = 0;
+    this.tireLateralForce = 0;
+    this.loadFactor = 1;
+    this.limiter = false;
+    this.accelX = 0;
+    this.accelZ = 0;
+    this.pitchVel = 0;
+    this.rollVel = 0;
+    this.limiterTimer = 0;
+    this.reverseTimer = 0;
+    this.brakeRamp = 0;
+    this.driftIntent = 0;
     this.brakeHeld = 0;
     this.tapGrace = 0;
-    this.driftKick = 0;
+    this.kickDir = 0;
+    this.prevBeta = 0;
+    this.gearbox.reset();
+    this.steering.reset();
+    for (const w of this.wheels) {
+      w.load = 0;
+      w.slipAngle = 0;
+      w.usage = 0;
+      w.skid = 0;
+      w.locked = false;
+      w.spinning = false;
+      w.surface = 'asphalt';
+      w.steer = 0;
+      w.spin = 0;
+      w.spinRate = 0;
+      w.compression = 0;
+    }
   }
 
   /** 현재 방향으로 속도를 준다(테스트·리셋용). */

@@ -279,6 +279,69 @@ describe('조작 안내', () => {
     expect(hintLayout({ ...base, phase: 'race', sinceGo: 30, manual: true })).toBe('normal');
     expect(hintLayout({ ...base, manual: true })).toBe('big');
   });
+
+  it('조용한 판(기록 도전 다시 시작): 큰 안내 없이 끔, H로 켠 값은 따른다', () => {
+    expect(hintLayout({ phase: 'grid', sinceGo: 0, quiet: true })).toBe('off');
+    expect(hintLayout({ phase: 'race', sinceGo: 1, quiet: true })).toBe('off');
+    expect(hintLayout({ phase: 'grid', sinceGo: 0, quiet: true, manual: true })).toBe('big');
+    expect(hintLayout({ phase: 'race', sinceGo: 1, quiet: true, manual: true })).toBe('normal');
+  });
+});
+
+describe('연출 옵션 바꾸기(기록 도전)', () => {
+  it('setOptions({ intro: false, finish: false }) 뒤에는 시네마틱 없이 그리드, 결승 프레임에 바로 결과표(슬로모션·결승 카메라 없음)', () => {
+    const s = new Showtime(FULL);
+    s.setOptions(FAST);
+    expect(s.begin(true)).toBe('grid');
+    run(s, 1, 'racing');
+    const events = s.update(1 / 60, 'finished');
+    expect(events).toEqual(['finish', 'results']);
+    expect(s.simScale).toBe(1);
+    expect(s.camera).toBeNull();
+    expect(s.letterbox).toBe(0);
+  });
+
+  it('다시 켜면 원래 연출', () => {
+    const s = new Showtime(FAST);
+    s.setOptions(FULL);
+    expect(s.begin()).toBe('intro');
+  });
+
+  it('밖에서 넘긴 옵션 객체를 나중에 바꿔도 따라가지 않는다', () => {
+    const opts = { intro: false, finish: false };
+    const s = new Showtime(FULL);
+    s.setOptions(opts);
+    opts.intro = true;
+    expect(s.begin()).toBe('grid');
+  });
+});
+
+describe('다시 시작 암전', () => {
+  it('begin(false, 길이, dip): 연출을 꺼도 dip초 동안 검은 화면에서 열린다', () => {
+    const s = new Showtime(FAST);
+    s.begin(false, INTRO_DURATION, SHOW.retryDip);
+    expect(SHOW.retryDip).toBe(0.2);
+    expect(s.phase).toBe('grid');
+    expect(s.fade).toBe(1);
+    run(s, 0.1);
+    expect(s.fade).toBeGreaterThan(0.2);
+    expect(s.fade).toBeLessThan(0.8);
+    run(s, 0.12);
+    expect(s.fade).toBe(0);
+  });
+
+  it('dip을 주지 않으면 전과 같다: 연출을 끄면 암전 없음, 켜면 다시 하기는 dipOut초', () => {
+    const fast = new Showtime(FAST);
+    fast.begin(false);
+    expect(fast.fade).toBe(0);
+    const full = new Showtime(FULL);
+    full.begin(false);
+    expect(full.fade).toBe(1);
+    run(full, SHOW.dipOut * 0.6);
+    expect(full.fade).toBeGreaterThan(0);
+    run(full, SHOW.dipOut * 0.5);
+    expect(full.fade).toBe(0);
+  });
 });
 
 describe('트랙별 시네마틱 길이(항공 첫 컷)', () => {

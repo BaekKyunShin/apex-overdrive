@@ -41,6 +41,7 @@ function make(): Made {
   const handlers: MenuHandlers = {
     preview: (id, paint) => previews.push([id, paint]),
     start: noop,
+    startChallenge: noop,
     restart: noop,
     backToMenu: noop,
     resume: noop,

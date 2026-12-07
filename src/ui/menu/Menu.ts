@@ -19,26 +19,35 @@ import { quality } from './screens/quality';
 import { records } from './screens/records';
 import { results } from './screens/results';
 import { settings } from './screens/settings';
-import { setup } from './screens/setup';
+import { challenge, setup } from './screens/setup';
 import { title } from './screens/title';
-import type { MenuContext, MenuHandlers, MenuScreen, ScreenHandle, ScreenRender } from './types';
+import type { MenuContext, MenuHandlers, MenuScreen, RaceKind, ScreenHandle, ScreenRender } from './types';
 
 export { PAINTS } from './model';
-export type { MenuContext, MenuHandlers, MenuScreen, ScreenHandle, ScreenRender } from './types';
+export type { MenuContext, MenuHandlers, MenuScreen, RaceKind, ScreenHandle, ScreenRender } from './types';
 
-const SCREENS: Readonly<Record<MenuScreen, ScreenRender>> = { title, main, garage, setup, records, settings, credits, pause, results, quality };
+const SCREENS: Readonly<Record<MenuScreen, ScreenRender>> = { title, main, garage, setup, challenge, records, settings, credits, pause, results, quality };
 
 /**
  * 이력이 비었을 때 뒤로(Esc/Backspace) 가는 곳: 그 화면의 윗단계. 평소에는 온 화면(이력)으로 돌아간다.
  * 일시정지는 레이스로 돌아가고, 타이틀·결과는 뒤가 없다.
  */
-const PARENT: Readonly<Partial<Record<MenuScreen, MenuScreen>>> = { main: 'title', garage: 'main', setup: 'main', records: 'main', settings: 'main', credits: 'main', quality: 'setup' };
+const PARENT: Readonly<Partial<Record<MenuScreen, MenuScreen>>> = {
+  main: 'title',
+  garage: 'main',
+  setup: 'main',
+  challenge: 'main',
+  records: 'main',
+  settings: 'main',
+  credits: 'main',
+  quality: 'setup',
+};
 
 /** 이 화면에 닿으면 이력을 비운다(메뉴의 출발점). */
 const HOME: ReadonlySet<MenuScreen> = new Set<MenuScreen>(['title', 'main']);
 
 /**
- * 메뉴(타이틀 → 메인 → 차고 → 레이스 설정 → (품질 안내) → 출발), 기록·설정·크레딧, 일시정지, 결과 뒤 행동.
+ * 메뉴(타이틀 → 메인 → 차고 → 레이스 설정·기록 도전 → (품질 안내) → 출발), 기록·설정·크레딧, 일시정지, 결과 뒤 행동.
  * 3D 장면은 뒤에서 계속 그려지고 메뉴는 그 위에 겹친 DOM이다. 장면이 주인공이라 화면 가장자리(왼쪽·아래)만 쓴다.
  *
  * 이 클래스는 화면 전환·키 입력 분배·조작 안내 줄·진입 연출만 맡는다. 화면 내용은 `screens/<이름>.ts`.
@@ -48,7 +57,8 @@ const HOME: ReadonlySet<MenuScreen> = new Set<MenuScreen>(['title', 'main']);
  *
  * - root: 화면 전체를 덮는 빈 `section.mn-screen.mn-screen--<이름>`. 화면이 바뀌면 메뉴가 통째로 지운다.
  * - ctx(MenuContext): 저장 데이터(`save`), 고른 차(`car`·`selectCar`·`selectPaint`), 전환(`go`·`back` — 아래 "뒤로 가기"),
- *   게임 동작(`startRace`·`restart`·`toMenu`·`resume`·`on.previewConditions`), 포커스 범위(`focus`), `setPrompts`.
+ *   게임 동작(`startRace`·`startChallenge`·`restart`·`toMenu`·`toChallengeSetup`·`resume`·`on.previewConditions`),
+ *   지금 준비 중인 종류(`preparing` — 레이스 설정·기록 도전 중 마지막으로 연 것), 포커스 범위(`focus`), `setPrompts`.
  * - 돌려주는 ScreenHandle: `prompts`(조작 안내 줄), `focus?`(처음 포커스할 항목), `onKey?`(공통 처리보다 먼저, true면 끝),
  *   `dispose?`(정리).
  * - 값 하나를 바꿀 때 화면을 다시 그리지 않는다(`ctx.go(같은 화면)` 금지): 바뀐 글자·클래스만 고친다.
@@ -80,6 +90,8 @@ export class Menu {
   private handle: ScreenHandle | null = null;
   private carIndex: number;
   private paintIndex: number;
+  /** 지금 준비 중인 종류(마지막으로 연 설정 화면). 차고의 Enter·품질 안내의 출발이 따른다. */
+  private preparing: RaceKind = 'race';
 
   constructor(parent: HTMLElement, save: SaveStore, handlers: MenuHandlers) {
     this.root = h('div', 'mn k-root', parent);
@@ -140,6 +152,8 @@ export class Menu {
   /** 화면을 그린다. mark = 돌아온 화면에서 포커스를 둘 자리(떠날 때 적어 둔 것). */
   private open(screen: MenuScreen, mark: FocusMark | null = null): void {
     if (HOME.has(screen)) this.history.clear();
+    if (HOME.has(screen) || screen === 'setup') this.preparing = 'race';
+    else if (screen === 'challenge') this.preparing = 'challenge';
     this.dropView();
     this.screen = screen;
     this.root.hidden = false;
@@ -185,6 +199,9 @@ export class Menu {
       get paintIndex() {
         return menu.paintIndex;
       },
+      get preparing() {
+        return menu.preparing;
+      },
       go: (screen) => this.go(screen),
       back: () => this.back(),
       selectCar: (index) => {
@@ -197,15 +214,8 @@ export class Menu {
         this.save.update((d) => (d.last.paint = this.paint));
         this.on.preview(this.car.id, this.paint);
       },
-      startRace: () => {
-        // 처음 출발할 때 이 PC에 낮은 품질을 권하면 먼저 묻는다(답하면 qualityAdvice가 비어 다시 묻지 않는다).
-        if (this.screen !== 'quality' && this.on.qualityAdvice?.()) {
-          this.go('quality');
-          return;
-        }
-        this.hide();
-        this.on.start();
-      },
+      startRace: () => this.begin('race'),
+      startChallenge: () => this.begin('challenge'),
       restart: () => {
         this.hide();
         this.on.restart();
@@ -214,12 +224,31 @@ export class Menu {
         this.on.backToMenu();
         this.show('main');
       },
+      toChallengeSetup: () => {
+        this.on.backToMenu();
+        this.show('challenge');
+      },
       resume: () => {
         this.hide();
         this.on.resume();
       },
       setPrompts: (prompts) => this.bar.set(prompts),
     };
+  }
+
+  /**
+   * 출발(레이스·기록 도전): 처음 출발할 때 이 PC에 낮은 품질을 권하면 먼저 묻는다(답하면 qualityAdvice가 비어 다시 묻지 않는다).
+   * 품질 안내 화면은 preparing(지금 준비 중인 종류)으로 출발한다.
+   */
+  private begin(kind: RaceKind): void {
+    if (this.screen !== 'quality' && this.on.qualityAdvice?.()) {
+      this.preparing = kind;
+      this.go('quality');
+      return;
+    }
+    this.hide();
+    if (kind === 'challenge') this.on.startChallenge();
+    else this.on.start();
   }
 
   private back(): void {

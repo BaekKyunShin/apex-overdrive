@@ -60,3 +60,37 @@ describe('진행 중인 레이스 요약(일시정지 화면용)', () => {
     expect(raceInfo(source(s))).toBeUndefined();
   });
 });
+
+describe('기록 도전 요약(일시정지 한 줄: 목표 · 지금 차이)', () => {
+  /** 기록 도전 세션: 플레이어 혼자, 랩 Infinity(SoloRun 랩 시각으로 끝낸다). */
+  function solo(): RaceSession {
+    return new RaceSession(LENGTH, 0, Infinity, [{ id: 'player', isPlayer: true, s: () => -6 }], { countdownSeconds: 1, holdSeconds: 0 });
+  }
+
+  it('목표와 지금 차이를 싣고, 순위·랩은 1 / 1(랩 수 Infinity를 그대로 쓰지 않는다)', () => {
+    const s = solo();
+    expect(raceInfo({ mode: 'race', session: s, challenge: { targetMs: 92410, gapMs: -420 } })).toEqual({
+      position: 1,
+      total: 1,
+      lap: 1,
+      laps: 1,
+      kind: 'challenge',
+      targetMs: 92410,
+      gapMs: -420,
+    });
+  });
+
+  it('첫 판(목표 없음)·출발 전(차이 없음)이면 그 값은 비운다', () => {
+    const info = raceInfo({ mode: 'race', session: solo(), challenge: {} })!;
+    expect(info.kind).toBe('challenge');
+    expect('targetMs' in info).toBe(false);
+    expect('gapMs' in info).toBe(false);
+  });
+
+  it('끝났거나 메뉴 배경이면 레이스처럼 없다', () => {
+    const s = solo();
+    expect(raceInfo({ mode: 'menu', session: s, challenge: {} })).toBeUndefined();
+    s.finishPlayer(1000);
+    expect(raceInfo({ mode: 'race', session: s, challenge: {} })).toBeUndefined();
+  });
+});

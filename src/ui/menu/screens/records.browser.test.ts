@@ -1,4 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { page, userEvent } from 'vitest/browser';
+import { CARS } from '../../../data/cars';
+import type { GhostEntry } from '../../../save/ghostStore';
+import { SIM_VERSION } from '../../../sim/version';
 import { mount, press, repeatKey, type Mounted } from './screenTestKit';
 
 let m: Mounted;
@@ -9,19 +13,60 @@ afterEach(() => m.dispose());
 
 const lap = { carId: 'porsche-911-gt3-rs', timeOfDay: 'sunset', weather: 'rain' } as const;
 
+/** 기록 도전 기록 한 칸(해안 코스 마른 노면, 911). */
+const ghost = (over: Partial<GhostEntry> = {}): GhostEntry => ({
+  format: 1,
+  sim: SIM_VERSION,
+  trackId: 'coast',
+  surface: 'dry',
+  carId: 'porsche-911-gt3-rs',
+  paint: -1,
+  timeOfDay: 'day',
+  weather: 'clear',
+  assists: 0,
+  lapMs: 92410,
+  date: '2026-12-05T00:00:00.000Z',
+  motion: 'AAAA',
+  inputs: 'AAAA',
+  marks: '',
+  ...over,
+});
+
 describe('기록 — 빈 상태', () => {
-  it('메뉴에서 고를 수 있는 트랙만, 빈 시간과 무엇을 하면 채워지는지를 보여 준다', () => {
+  it('메뉴에서 고를 수 있는 트랙만, 레이스 기록이 없으면 큰 빈 시간 대신 한 줄 + 그리로 가는 버튼', async () => {
     m.menu.show('records');
     // 트랙 머리는 킷 부품(메인·레이스 설정과 같은 모양): 지도 + 이름 + 영문·길이.
     expect(m.texts('.mn-record .k-track__name')).toEqual(['크레센트 베이 서킷', '네오 시티 서킷']);
     expect(m.texts('.mn-record .k-track__sub')).toEqual(['Crescent Bay Circuit · 3.5 km', 'Neo City Circuit · 3.3 km']);
     expect(m.$$('.mn-record .k-track__map')).toHaveLength(2);
-    const time = m.$('.mn-record__v')!;
-    expect(time.textContent).toBe('--:--.---');
-    expect(time.classList.contains('is-empty')).toBe(true);
-    expect(m.$('.mn-record__invite')!.textContent).toContain('완주하면');
+    expect(m.$('.mn-record__v')).toBeNull();
+    expect(m.$('.mn-record__hero')).toBeNull();
+    // 아래 기록 도전 줄에 기록이 있을 수 있어 「레이스」 기록이 없다고 범위를 밝힌다. 설명 문장은 없다.
+    expect(m.$('.mn-record__lead')!.textContent).toBe('아직 레이스 기록이 없습니다');
+    expect(m.$('.mn-record__invite')!.textContent).toBe('아직 레이스 기록이 없습니다레이스 설정으로');
+    // 글과 버튼이 한 줄
+    await document.fonts.ready;
+    for (const a of document.getAnimations()) a.finish();
+    const mid = (el: Element): number => (el.getBoundingClientRect().top + el.getBoundingClientRect().bottom) / 2;
+    expect(Math.abs(mid(m.$('.mn-record__lead')!) - mid(m.$('.mn-record__invite .k-btn')!))).toBeLessThan(3);
     expect(m.$('.mn-record__thumb')).toBeNull();
     expect(m.$('.mn-record__cells')).toBeNull();
+  });
+
+  it('1920×1080: 한 트랙만 레이스 기록이 있어도 두 트랙 칸이 다 들어간다(목록 끝 흐림 없음)', async () => {
+    await page.viewport(1920, 1080);
+    m.save.recordLap('coast', 83184, lap);
+    m.save.recordRace({ position: 1, distanceM: 9900 });
+    m.ghosts.submit(ghost());
+    m.menu.show('records');
+    await document.fonts.ready;
+    for (const a of document.getAnimations()) a.finish();
+    const list = m.$('.mn-rec__list')!;
+    expect(list.scrollHeight).toBeLessThanOrEqual(list.clientHeight + 1);
+    expect(list.classList.contains('is-more')).toBe(false);
+    const rows = m.$$('.mn-record__chal');
+    expect(rows).toHaveLength(2);
+    expect(rows[1]!.getBoundingClientRect().bottom).toBeLessThanOrEqual(list.getBoundingClientRect().bottom + 1);
   });
 
   it('권하는 버튼이 포커스를 받고(흰 판 하나), Enter로 그 트랙을 고른 채 레이스 설정으로 간다', async () => {
@@ -114,39 +159,238 @@ describe('기록 — 기록이 있을 때', () => {
 });
 
 describe('기록 — 화면보다 길 때', () => {
-  it('목록만 스크롤된다: 방향키로 움직이고 조작 안내 줄에 알린다. 통산 통계는 제자리', async () => {
+  it('목록만 스크롤된다: 방향키로 줄을 옮기면 목록이 그 트랙 칸을 따라간다. 통산 통계는 제자리', async () => {
+    m.save.recordLap('coast', 83184, lap);
     m.save.recordLap('city', 83184, lap);
     m.save.recordLap('proving', 61240, lap);
-    // 낮은 화면: 두 칸이 다 들어가지 않는다.
+    // 낮은 화면: 세 칸이 다 들어가지 않는다.
     m.host.style.inset = '0 0 auto 0';
     m.host.style.height = '460px';
     m.menu.show('records');
+    for (const a of document.getAnimations()) a.finish();
     const list = m.$('.mn-rec__list')!;
     expect(list.scrollHeight).toBeGreaterThan(list.clientHeight);
-    expect(m.prompts()).toContain('스크롤');
+    expect(m.prompts()).toContain('↑↓이동');
     expect(list.classList.contains('is-more')).toBe(true);
     const career = m.$('.mn-rec__career')!.getBoundingClientRect();
     expect(career.bottom).toBeLessThanOrEqual(m.host.getBoundingClientRect().bottom);
+    const rows = m.$$('.mn-record__chal');
+    const visible = (el: Element): boolean => {
+      const a = list.getBoundingClientRect();
+      const b = el.getBoundingClientRect();
+      return b.top >= a.top - 1 && b.bottom <= a.bottom + 1;
+    };
+    for (let i = 0; i < 3; i++) {
+      await press('{ArrowDown}');
+      expect(m.focused()).toBe(rows[i]);
+      expect(visible(rows[i]!)).toBe(true);
+    }
+    const atLast = list.scrollTop;
+    expect(atLast).toBeGreaterThan(0);
+    // 끝에서 돌아 첫 줄로: 목록이 위로 돌아온다. 칸이 목록보다 크면 그 줄이 목록 바닥에 붙어 줄 위로 칸이 보인다.
     await press('{ArrowDown}');
-    expect(list.scrollTop).toBeGreaterThan(0);
-    await press('{ArrowUp}');
-    expect(list.scrollTop).toBe(0);
+    expect(m.focused()).toBe(rows[0]);
+    expect(visible(rows[0]!)).toBe(true);
+    expect(list.scrollTop).toBeLessThan(atLast);
+    expect(Math.abs(rows[0]!.getBoundingClientRect().bottom - list.getBoundingClientRect().bottom)).toBeLessThan(2);
   });
 
-  it('다 들어가면 스크롤 안내가 없다', () => {
+  it('칸이 목록에 다 들어가면 방향키로 옮긴 줄의 트랙 칸째로 보인다(트랙 이름부터)', async () => {
+    await page.viewport(1280, 650);
+    m.save.recordLap('coast', 83184, lap);
+    m.save.recordLap('city', 83184, lap);
+    m.save.recordLap('proving', 61240, lap);
+    m.menu.show('records');
+    for (const a of document.getAnimations()) a.finish();
+    const list = m.$('.mn-rec__list')!;
+    const names = m.$$('.mn-record .k-track__name');
+    const visible = (el: Element): boolean => {
+      const a = list.getBoundingClientRect();
+      const b = el.getBoundingClientRect();
+      return b.top >= a.top - 1 && b.bottom <= a.bottom + 1;
+    };
+    for (let i = 0; i < 3; i++) {
+      await press('{ArrowDown}');
+      expect(visible(names[i]!), `트랙 ${i}`).toBe(true);
+      expect(visible(m.focused()!)).toBe(true);
+    }
+  });
+
+  it('다 들어가면 목록 끝 흐림이 없다', async () => {
+    await page.viewport(1600, 1500);
     m.save.recordLap('city', 83184, lap);
     m.menu.show('records');
-    expect(m.prompts()).not.toContain('스크롤');
     expect(m.$('.mn-rec__list')!.classList.contains('is-more')).toBe(false);
   });
 });
 
+describe('기록 — 기록 도전 줄', () => {
+  const row = (i: number): HTMLElement => m.$$('.mn-record__chal')[i]!;
+  const texts = (el: Element, sel: string): string[] => [...el.querySelectorAll(sel)].map((e) => e.textContent ?? '');
+
+  it('트랙마다 한 줄: 노면 세 칸, 기록이 없으면 빈 시간(흐리게)', () => {
+    m.menu.show('records');
+    expect(m.$$('.mn-record__chal')).toHaveLength(2);
+    for (let i = 0; i < 2; i++) {
+      expect(row(i).querySelector('.mn-record__chal-k')?.textContent).toBe('기록 도전');
+      expect(texts(row(i), '.mn-record__chal-s')).toEqual(['마른 노면', '젖은 노면', '눈 덮인 노면']);
+      expect(texts(row(i), '.mn-record__chal-v')).toEqual(['--:--.---', '--:--.---', '--:--.---']);
+      expect(row(i).querySelectorAll('.mn-record__chal-v.is-empty')).toHaveLength(3);
+      expect(row(i).querySelector('.mn-record__chal-car')).toBeNull();
+    }
+    expect(row(0).getAttribute('aria-label')).toBe('크레센트 베이 서킷 기록 도전 — 마른 노면 기록 없음, 젖은 노면 기록 없음, 눈 덮인 노면 기록 없음');
+  });
+
+  it('한 노면에만 기록이 있으면 그 칸만 시각(숫자 글꼴) + 그 차(짧은 이름)', () => {
+    m.ghosts.submit(ghost({ surface: 'wet', weather: 'rain', lapMs: 95120 }));
+    m.menu.show('records');
+    expect(texts(row(0), '.mn-record__chal-v')).toEqual(['--:--.---', '1:35.120', '--:--.---']);
+    expect(texts(row(0), '.mn-record__chal-car')).toEqual(['911 GT3 RS']);
+    const v = row(0).querySelectorAll('.mn-record__chal-v')[1]!;
+    expect(v.classList.contains('is-empty')).toBe(false);
+    expect(getComputedStyle(v).fontFamily).toContain('Barlow Semi Condensed');
+    // 다른 트랙에는 섞이지 않는다.
+    expect(texts(row(1), '.mn-record__chal-v')).toEqual(['--:--.---', '--:--.---', '--:--.---']);
+    expect(row(0).getAttribute('aria-label')).toContain('젖은 노면 1:35.120 911 GT3 RS');
+  });
+
+  it('레이스 최고 랩이 이 화면에서 가장 큰 숫자다(기록 도전 줄은 그보다 작다)', () => {
+    m.save.recordLap('coast', 83184, lap);
+    m.ghosts.submit(ghost());
+    m.menu.show('records');
+    const size = (el: Element): number => parseFloat(getComputedStyle(el).fontSize);
+    expect(size(row(0).querySelector('.mn-record__chal-v')!)).toBeLessThan(size(m.$('.mn-record__v')!));
+  });
+
+  it('그 줄에서 Enter → 그 트랙을 고른 채 기록 도전 설정, Esc는 기록으로(그 줄에 포커스)', async () => {
+    m.save.recordLap('coast', 83184, lap);
+    m.save.recordLap('city', 64512, lap);
+    m.menu.show('records');
+    // 읽는 화면(레이스 기록이 다 있다): 처음에는 포커스가 없고 Enter는 레이스 설정.
+    expect(m.focused()).toBeNull();
+    expect(m.prompts()).toContain('Enter레이스 설정');
+    await press('{ArrowDown}');
+    await press('{ArrowDown}');
+    expect(m.focused()).toBe(row(1));
+    expect(m.$$('.k-plate.is-on')).toHaveLength(1);
+    expect(m.prompts()).toContain('Enter기록 도전');
+    await press('{Enter}');
+    expect(m.screen()).toBe('challenge');
+    expect(m.save.data.last.trackId).toBe('city');
+    await press('{Escape}');
+    expect(m.screen()).toBe('records');
+    expect(m.focused()).toBe(row(1));
+  });
+
+  it('마우스로 눌러도 같다(올리면 포커스)', async () => {
+    m.menu.show('records');
+    await userEvent.hover(row(1));
+    expect(m.focused()).toBe(row(1));
+    expect(m.prompts()).toContain('Enter기록 도전');
+    await userEvent.click(row(1));
+    expect(m.screen()).toBe('challenge');
+    expect(m.save.data.last.trackId).toBe('city');
+  });
+
+  it('첫 트랙이 비어 있으면 처음 포커스는 여전히 그 트랙의 권하는 버튼(레이스 설정으로)', () => {
+    m.save.recordLap('city', 83184, lap);
+    m.menu.show('records');
+    expect(m.focused()?.textContent).toBe('레이스 설정으로');
+    expect(m.focused()?.closest('.mn-record')).toBe(m.$('.mn-record'));
+    expect(m.prompts()).toContain('Enter레이스 설정');
+  });
+
+  it('뒤 트랙만 비어 있으면(목록 아래로 밀려 흐림에 덮일 수 있다) 처음에는 포커스가 없고, ↓로 간다', async () => {
+    m.save.recordLap('coast', 83184, lap);
+    m.menu.show('records');
+    expect(m.focused()).toBeNull();
+    await press('{ArrowDown}');
+    expect(m.focused()).toBe(row(0));
+    await press('{ArrowDown}');
+    expect(m.focused()?.textContent).toBe('레이스 설정으로');
+  });
+
+  it.each([
+    [1280, 650],
+    [1366, 657],
+    [1920, 1080],
+  ] as const)('%i×%i: 긴 차 이름도 칸 안에서 줄이고, 줄은 단 밖으로 나가지 않는다', async (w, h) => {
+    await page.viewport(w, h);
+    for (const [surface, weather] of [['dry', 'clear'], ['wet', 'rain'], ['snow', 'snow']] as const) {
+      m.ghosts.submit(ghost({ surface, weather, carId: 'mercedes-amg-gt-black-series', lapMs: 151234 }));
+    }
+    m.menu.show('records');
+    for (const a of document.getAnimations()) a.finish();
+    const body = m.$('.mn-records')!.getBoundingClientRect();
+    const cells = [...row(0).querySelectorAll<HTMLElement>('.mn-record__chal-cell')].map((c) => c.getBoundingClientRect());
+    for (let i = 1; i < cells.length; i++) expect(cells[i]!.left).toBeGreaterThanOrEqual(cells[i - 1]!.right);
+    for (const el of row(0).querySelectorAll('*')) expect(el.getBoundingClientRect().right).toBeLessThanOrEqual(body.right + 0.5);
+    for (const car of row(0).querySelectorAll<HTMLElement>('.mn-record__chal-car')) {
+      expect(car.getBoundingClientRect().right).toBeLessThanOrEqual(car.parentElement!.getBoundingClientRect().right + 0.5);
+      expect(parseFloat(getComputedStyle(car).fontSize)).toBeGreaterThanOrEqual(12);
+    }
+  });
+});
+
+describe('기록 — 기록 도전 칸의 차 이름', () => {
+  // 모델 이름은 「812 Competi…」 「GT Black Ser…」처럼 잘리고 브랜드가 없어 알아보기 어려웠다 — 짧은 이름(shortName)을 쓴다.
+  it.each([
+    [1280, 650],
+    [1366, 657],
+    [1920, 1080],
+  ] as const)('%i×%i: 12종 짧은 이름이 노면 세 칸 어디서나 말줄임 없이 든다(레이스 기록·날짜 열이 있어 칸이 가장 좁을 때)', async (w, h) => {
+    await page.viewport(w, h);
+    m.save.recordLap('coast', 83184, lap);
+    for (const [i, car] of CARS.entries()) {
+      // 앞 차보다 빠른 기록이라 칸마다 이 차가 최고 기록이 된다.
+      const lapMs = 200_000 - (i + 1) * 1000;
+      for (const [surface, weather] of [['dry', 'clear'], ['wet', 'rain'], ['snow', 'snow']] as const) m.ghosts.submit(ghost({ surface, weather, carId: car.id, lapMs }));
+      m.menu.show('records');
+      await document.fonts.ready;
+      for (const a of document.getAnimations()) a.finish();
+      const names = [...m.$$('.mn-record__chal')[0]!.querySelectorAll<HTMLElement>('.mn-record__chal-car')];
+      expect(names.map((e) => e.textContent)).toEqual([car.shortName, car.shortName, car.shortName]);
+      for (const el of names) expect(el.scrollWidth, `${car.shortName} ${el.scrollWidth}px > ${el.clientWidth}px`).toBeLessThanOrEqual(el.clientWidth);
+    }
+  });
+});
+
+describe('기록 — 기록 도전 줄은 조건 칸과 같은 4열 격자', () => {
+  it.each([
+    [1280, 650],
+    [1366, 657],
+    [1920, 1080],
+  ] as const)('%i×%i: 1열 이름표 = 시간대, 2–4열 노면 = 날씨·평균 속도·날짜 — 글자 왼쪽 끝이 위아래로 맞고, 값은 제 칸 안', async (w, h) => {
+    await page.viewport(w, h);
+    m.save.recordLap('coast', 83184, lap);
+    for (const [surface, weather] of [['dry', 'clear'], ['wet', 'rain'], ['snow', 'snow']] as const) {
+      m.ghosts.submit(ghost({ surface, weather, carId: 'mercedes-amg-gt-black-series', lapMs: 151234 }));
+    }
+    m.menu.show('records');
+    await document.fonts.ready;
+    for (const a of document.getAnimations()) a.finish();
+    const sec = m.$('.mn-record')!;
+    const left = (el: Element): number => el.getBoundingClientRect().left;
+    const stat = [...sec.querySelectorAll('.mn-record__cells .k-cell__k')];
+    expect(stat.map((e) => e.textContent)).toEqual(['시간대', '날씨', '평균 속도', '날짜']);
+    const chal = sec.querySelector('.mn-record__chal')!;
+    const heads = [chal.querySelector('.mn-record__chal-k')!, ...chal.querySelectorAll('.mn-record__chal-s')];
+    expect(heads).toHaveLength(4);
+    heads.forEach((el, i) => expect(left(el), el.textContent ?? '').toBeCloseTo(left(stat[i]!), 0));
+    // 값(조건 칸·기록 도전 칸 모두)은 다음 열을 넘지 않는다.
+    for (const cell of [...sec.querySelectorAll<HTMLElement>('.mn-record__cells .k-cell'), ...chal.querySelectorAll<HTMLElement>('.mn-record__chal-cell')]) {
+      const box = cell.getBoundingClientRect();
+      for (const el of cell.querySelectorAll('*')) expect(el.getBoundingClientRect().right, el.textContent ?? '').toBeLessThanOrEqual(box.right + 0.5);
+    }
+  });
+});
+
 describe('기록 — 저장할 수 없는 브라우저', () => {
-  it('경고를 주의색으로 보여 준다', () => {
+  it('경고를 주의색으로 보여 준다(기록 도전 설정과 같은 문장, 마침표 없음)', () => {
     m.save.persistent = false;
     m.menu.show('records');
     const warn = m.$('.mn-warn')!;
-    expect(warn.textContent).toContain('저장할 수 없어');
+    expect(warn.textContent).toBe('이 브라우저에서는 기록을 저장할 수 없어 창을 닫으면 사라집니다');
     expect(getComputedStyle(warn).color).toBe('rgb(255, 210, 63)');
   });
 });

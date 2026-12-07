@@ -21,6 +21,7 @@ import { DEFAULT_STEERING } from '../input/steeringFilter';
 import { ChaseCamera, DEFAULT_CHASE } from '../render/camera/chase';
 import { finishPose, introDuration, introPose, introShot, newPose, type CamPose, type CarPose, type StartLine } from '../render/camera/cinematic';
 import { buildCar, type CarModel } from '../render/car/buildCar';
+import { GhostCar, loadGhostModel } from '../render/car/ghostCar';
 import { lodPolicy } from '../render/car/carLod';
 import { modelFitFor } from '../render/car/carModels';
 import { loadModelCar } from '../render/car/modelCar';
@@ -43,13 +44,15 @@ import { AiDriver } from '../sim/ai/driver';
 import { purePursuitSteer } from '../sim/ai/purePursuit';
 import { buildRacingLine, type RacingLine } from '../sim/ai/racingLine';
 import { createContact, resolveCarPair, resolveWalls, type Contact } from '../sim/collision/collision';
-import { DriftScore } from '../sim/race/drift';
+import { DriftScore, driftNitro } from '../sim/race/drift';
 import { NEAR_MISS, NearMissDetector, nearMissNitro, nearMissPoints, type NearMissEvent } from '../sim/race/nearMiss';
 import { OvertakeTracker, overtakeNitro, overtakePoints, type OvertakeEvent } from '../sim/race/overtake';
+import { createGhostPose } from '../sim/race/ghostPlayback';
 import { RaceSession, gridSlots } from '../sim/race/session';
 import { SKILL_LABEL, SkillChain, chainNitro, type SkillKind } from '../sim/race/skillChain';
 import { slipstreamFactor, slipstreamFrom } from '../sim/race/slipstream';
 import { SlipstreamScore } from '../sim/race/slipstreamScore';
+import { SIM_STEP as STEP } from '../sim/step';
 import { SURFACES } from '../sim/track/surfaces';
 import { buildTrack, type Track } from '../sim/track/track';
 import type { AssistLevel } from '../sim/vehicle/assistLevels';
@@ -60,9 +63,14 @@ import { CinemaOverlay } from '../ui/hud/Cinema';
 import { Curtain } from '../ui/hud/Curtain';
 import { ControlsHint } from '../ui/hud/ControlsHint';
 import { formatLapTime } from '../ui/hud/format';
-import { Hud, type HudState, type MinimapMarker, type ResultRow, type SectorColor, type StandingRow } from '../ui/hud/Hud';
+import { Hud, tagPlacement, type HudState, type MinimapMarker, type ResultRow, type SectorColor, type StandingRow } from '../ui/hud/Hud';
+import { retryKeyLabel } from '../ui/kit/platform';
+import { GhostStore } from '../save/ghostStore';
 import { SceneVeil } from '../ui/sceneVeil';
 import { ModelCache, ModelSwap } from './carSwap';
+import type { OutcomeView } from './challengeOutcome';
+import { CHALLENGE_SHOW, FIRST_RUN_NOTE, challengeCountdown, challengeSetupOf, ghostTimeMs, keepsChallengeInputs, overlapFade, safeFinishView, sameChallengeSetup } from './challengeMode';
+import { ChallengeSession, type ChallengeSetup } from './challengeSession';
 import { DebugOverlay, type ResolutionInfo } from './DebugOverlay';
 import { devKeysActive } from './devKeys';
 import { DriveAssist } from './driveAssist';
@@ -71,17 +79,16 @@ import { FixedStepper } from './fixedStep';
 import { PeriodSampler } from './framePeriod';
 import type { LaunchParams } from './launchParams';
 import { rivalLineup, type RivalEntry } from './lineup';
-import { MenuStage, STAGE, Settled, inCameraZone, isStageScreen, openSide, stageCar, stageFocus, stageToWorld, type StageFocus, type StageRoom } from './menuStage';
+import { MenuStage, STAGE, Settled, inCameraZone, openSide, stageCar, stageFocus, stageFor, stageRivalsAfter, stageToWorld, type StageFocus, type StageRoom } from './menuStage';
 import { PerfProbe, type PerfReading } from './perfProbe';
 import { raceInfo } from './raceInfo';
 import { Rivals } from './Rivals';
 import { ShiftKick } from './shiftKick';
 import { TrackPreview } from './trackPreview';
-import { Showtime, cooldownPedals, hintLayout, showOptionsFor, type ShowEvent } from './showtime';
+import { SHOW, Showtime, cooldownPedals, hintLayout, showOptionsFor, type ShowEvent, type ShowOptions } from './showtime';
 import { comfortFromQuery, SPEED_FEEL, SpeedFeel } from './speedFeel';
 import { openTuningPanel } from './TuningPanel';
 
-const STEP = 1 / 120;
 /** 이보다 센 충돌(속도 변화 m/s)이면 스킬 체인이 끊긴다. 가볍게 스치는 것은 봐준다. */
 const CHAIN_BREAK = 4;
 
@@ -107,7 +114,11 @@ export interface RaceSetup {
   weather: Weather;
   laps: number;
   opponents: number;
+  /** 달리는 종류(없으면 레이스). challenge = 기록 도전: 상대 0대·정지 출발 한 바퀴를 내 최고 기록의 반투명한 차와 겨룬다(랩·상대 수는 무시). */
+  kind?: 'race' | 'challenge';
 }
+/** 반투명한 차 이름표를 띄우는 높이(차 지붕 위, m). */
+const GHOST_TAG_HEIGHT = 1.6;
 /** 셰이더 미리 컴파일을 기다리는 상한(ms): 넘으면 그냥 끼운다(처음 그릴 때 컴파일된다). */
 const WARM_TIMEOUT_MS = 2000;
 /** 상대 차 원본 받기를 플레이어 차 실사 모델이 올 때까지 미루는 상한(ms). 메뉴 첫 화면에는 상대 차가 안 보이므로 길게 둔다. */
@@ -234,6 +245,8 @@ export class Game {
   private paused = false;
   /** 메뉴가 지금 보여 주는 화면(배경 카메라 구도를 고르는 데 쓴다). */
   private menuStage: MenuScreen = 'title';
+  /** 메뉴 배경에 상대 차(출발 그리드)를 세우는가: 구도가 있는 화면으로 옮길 때만 바뀐다(stageRivalsAfter). */
+  private stageRivals = true;
   /** 메뉴 배경 카메라: 화면별 구도·전환·숨쉬기(menuStage.ts). */
   private readonly stage = new MenuStage('title');
   /** 그리드에서 카메라가 설 수 있는 쪽(벽까지 더 먼 쪽)과 거리. */
@@ -270,6 +283,8 @@ export class Game {
   onRaceFinished?: (r: RaceSummary) => void;
   private readonly timeScale: number;
   private readonly autopilot: boolean;
+  /** 기록 도전 판이 조작 기록을 남기는가(자동 주행 판은 아니다 — 시험 스위치 keepinputs는 개발·시험 빌드에서만, keepsChallengeInputs). */
+  private readonly keepInputs: boolean;
   private readonly devModel: boolean;
   private autoDriver?: AiDriver;
   private readonly hudState: HudState = {
@@ -341,10 +356,52 @@ export class Game {
   private impact = 0;
   private impactRest = 0;
   private lastImpact = 0;
+  /** 레이스 연출 옵션(주소의 cine·자동 주행·배속으로 정한 것). 기록 도전은 CHALLENGE_SHOW, 레이스로 돌아가면 이것. */
+  private readonly raceShow: ShowOptions;
+  private readonly uiRoot: HTMLElement;
+  /** HUD 크기(CSS px): 반투명한 차 이름표 자리. 창 크기가 바뀔 때만 잰다(캔버스 버퍼 크기는 해상도 자동 조절·DPR로 다르다). */
+  private readonly viewport = { w: 1, h: 1 };
+  // ── 기록 도전: 혼자 정지 출발 한 바퀴를 내 최고 기록의 반투명한 차와 겨룬다(설계 docs/plans/2026-12-05-time-trial-design.md) ──
+  /** 달리는 종류. 메뉴 배경은 늘 레이스 그리드라 showMenu가 race로 되돌린다. */
+  private kind: 'race' | 'challenge' = 'race';
+  /** 이번 판 묶음(SoloRun·기록기·목표·저장). 같은 조건·같은 차 객체·같은 트랙이면 다시 시작마다 다시 쓴다(challengeKey). */
+  private challenge?: ChallengeSession;
+  private challengeKey?: { setup: ChallengeSetup; vehicle: Vehicle; track: Track };
+  /** 반투명한 차(처음 목표가 생긴 판에 만든다). 반사 프로브(probeCars)에는 넣지 않는다. */
+  private ghost?: GhostCar;
+  /** 반투명한 차 모델의 셰이더까지 준비됐는지: 그 전에는 보이지 않는다(처음 보일 때 멈칫하지 않게). */
+  private ghostReady = false;
+  /** 지금 반투명한 차로 보이려는 차 id와, 늦게 끝난 준비를 버리는 번호. */
+  private ghostCarId?: string;
+  private ghostToken = 0;
+  /** 반투명한 차와 내 차가 앞뒤·옆으로 맞닿는 중심 거리(m, 두 차 길이·너비의 평균): 겹침 흐림(overlapFade) 기준. */
+  private ghostReachAlong = 4.5;
+  private ghostReachLat = 1.9;
+  private readonly ghostPose = createGhostPose();
+  private readonly ghostMarker: MinimapMarker = { x: 0, z: 0, yaw: 0, kind: 'ghost' };
+  private readonly tagPoint = new Vector3();
+  /** 미니맵 표식 중 플레이어·상대 몫(그 뒤에 반투명한 차 고리를 붙였다 뗀다). */
+  private markerBase = 0;
+  /** 처음 안내 카드가 신호등을 붙잡고 있다(그동안 세션 시계를 돌리지 않는다). */
+  private introHold = false;
+  /** 기록 도전 처음 안내 카드를 봤는지(App이 저장 값 seen.challengeIntro로 정하고, 카드를 닫으면 참). */
+  introSeen = false;
+  /** 그 페이지의 첫 기록 도전 판에 큰 조작 안내를 띄웠다(트랙·차를 바꿔 묶음을 새로 만들어도 다시 띄우지 않는다). */
+  private challengeHintShown = false;
+  /** 이번 판은 큰 조작 안내 없이(그 페이지 첫 판 뒤). */
+  private challengeQuiet = false;
+  /** 기록 도전 기록 저장소(App이 넣는다). 없으면 첫 판에 메모리 저장소를 만든다. */
+  ghosts?: GhostStore;
+  /** 기록 도전 한 판이 끝나 결과 판을 띄운 뒤 한 번(App: 메뉴 결과 화면). */
+  onChallengeFinished?: (view: OutcomeView) => void;
+  /** 처음 안내 카드를 닫았을 때 한 번(App: seen.challengeIntro 저장). */
+  onIntroSeen?: () => void;
 
   constructor(canvas: HTMLCanvasElement, uiRoot: HTMLElement, params: LaunchParams) {
     this.quality = qualitySettings(params.quality);
     this.autoResolution = params.autoResolution;
+    this.uiRoot = uiRoot;
+    this.raceShow = showOptionsFor(params);
     this.pipeline = new RenderPipeline(canvas, this.scene, this.camera, this.quality);
     this.renderer = this.pipeline.renderer;
     this.env = new Environment(this.scene, this.renderer, this.quality);
@@ -352,11 +409,13 @@ export class Game {
     const def = (params.track && trackById(params.track)) || TRACKS[0]!;
     this.raceSeed = params.seed ?? 7;
     this.laps = params.laps ?? def.laps;
-    this.rivalCount = params.opponents ?? RIVAL_COUNT;
+    // 주소로 기록 도전(mode=challenge): App이 곧바로 기록 도전으로 바꾸므로 상대 차를 세우지 않는다(원본을 받기 시작하지 않게).
+    this.rivalCount = params.mode === 'challenge' ? 0 : (params.opponents ?? RIVAL_COUNT);
     this.timeScale = params.timeScale;
     // 배속이면 한 프레임에 더 많은 물리 스텝을 허용한다.
     this.stepper = new FixedStepper(STEP, 8 * this.timeScale);
     this.autopilot = params.autopilot;
+    this.keepInputs = keepsChallengeInputs(params, import.meta.env.DEV);
     this.devModel = params.devModel;
     this.precipitation = new Precipitation(this.scene, this.quality.maxParticles * 3);
     this.fx = new CarFx(this.scene, this.quality.maxParticles);
@@ -387,7 +446,7 @@ export class Game {
     this.debug = new DebugOverlay(uiRoot, params.debug);
     this.hint = new ControlsHint(uiRoot, { fullscreen: document.fullscreenEnabled === true });
     this.cinema = new CinemaOverlay(uiRoot);
-    this.show = new Showtime(showOptionsFor(params));
+    this.show = new Showtime(this.raceShow);
     this.listenShowKeys();
 
     this.applyConditions(false);
@@ -458,6 +517,19 @@ export class Game {
     return this.def.id;
   }
 
+  /** 지금 차·색·트랙·조건·랩·상대 수(주소로 바로 달릴 때 기록 도전을 같은 설정으로 시작하는 데 쓴다). */
+  get setup(): RaceSetup {
+    return {
+      carId: CARS[this.carIndex]!.id,
+      paint: this.paint,
+      trackId: this.def.id,
+      timeOfDay: this.time,
+      weather: this.weather,
+      laps: this.laps,
+      opponents: this.rivalCount,
+    };
+  }
+
   /**
    * 다른 트랙으로 바꾼다(레이스 설정의 트랙 미리보기 등). 같은 트랙이거나 없는 id면 아무것도 하지 않는다.
    * 메뉴 배경이면 새 트랙의 출발 그리드에 같은 상대들을 세우고, 달리는 중이면 새 트랙에서 시네마틱부터 다시 시작한다.
@@ -507,6 +579,7 @@ export class Game {
     // 반사맵 굽기·하늘 사진 받기로 몇 프레임 튄다: 해상도 자동 조절이 이것을 느린 것으로 보지 않게.
     this.drs.reset();
     this.slipFx.apply(this.conditions);
+    this.ghost?.apply(this.conditions);
     if (announce) this.flash(`${TIME_LABEL[this.time]} · ${WEATHER_LABEL[this.weather]}`);
   }
 
@@ -629,8 +702,10 @@ export class Game {
   /**
    * 그리드에 줄 세우고 신호등부터 다시 시작한다. rivalCount = AI 상대 수(메뉴 배경은 늘 가득 찬 그리드).
    * lineup = 상대 그리드(기본: 지금 플레이어 차에 맞춘 것). 서 있던 차와 같은 차종·같은 색이면 화면 모델을 다시 쓴다.
+   * 기록 도전이면(상대 0대 → 그리드 첫 칸) 판 묶음을 준비하고, 세션은 랩 Infinity로 둔다(SoloRun 랩 시각으로 끝낸다).
+   * retry = 기록 도전 다시 시작(신호등이 짧다).
    */
-  private startRace(rivalCount = this.rivalCount, lineup: readonly RivalEntry[] = rivalLineup(CARS[this.carIndex]!, rivalCount, this.raceSeed)): void {
+  private startRace(rivalCount = this.rivalCount, lineup: readonly RivalEntry[] = rivalLineup(CARS[this.carIndex]!, rivalCount, this.raceSeed), retry = false): void {
     const total = 1 + rivalCount;
     const slots = gridSlots(total, this.def.startS, this.track.length);
     const mine = Math.min(PLAYER_GRID, total - 1);
@@ -650,17 +725,19 @@ export class Game {
       width: r.spec.dims.width,
       color: new Color(r.paint),
     }));
+    const challenge = this.kind === 'challenge' ? this.prepareChallenge() : undefined;
     this.session = new RaceSession(
       this.track.length,
       this.def.startS,
-      this.laps,
+      challenge ? Infinity : this.laps,
       [{ id: 'player', isPlayer: true, s: () => this.vehicle.q.s }, ...this.rivals.list.map((r) => ({ id: r.id, isPlayer: false, s: () => r.vehicle.q.s }))],
-      { countdownSeconds: 4, holdSeconds: 0.3 + Math.random() * 0.7 },
+      { countdownSeconds: challenge ? challengeCountdown(retry) : 4, holdSeconds: 0.3 + Math.random() * 0.7 },
     );
     this.markers.length = 0;
     this.markers.push({ x: 0, z: 0, yaw: 0, kind: 'player' });
     if (this.autopilot) this.autoDriver = new AiDriver(this.track, this.line, v, { pace: 0.97, seed: 99, gripScale: this.conditions.grip });
     for (let i = 0; i < rivalCount; i++) this.markers.push({ x: 0, z: 0, yaw: 0, kind: 'rival' });
+    this.markerBase = this.markers.length;
     this.drift.total = 0;
     this.resetJuice();
     this.sectorColors.fill(null);
@@ -669,6 +746,137 @@ export class Game {
     this.rivals.savePrev();
     this.chase.snap(this.cameraTarget());
     this.far.snap(this.cameraTarget());
+  }
+
+  /**
+   * 기록 도전 판 준비(startRace 안): 차는 묶음이 기록 조건으로 낸 시작 자리(soloStart — 레이스 그리드 첫 칸과 같은 자리)에 다시 세운다.
+   * 같은 조건·같은 차 객체(차를 바꾸면 새 Vehicle)·같은 트랙이면 묶음을 다시 써 reset(목표·바로 전 판 시각이 이어진다),
+   * 아니면 새 묶음(저장소에서 칸의 최고 기록을 목표로 푼다).
+   * 반투명한 차를 이번 판 상대 기록의 차로 준비하고, 상대가 처음 생긴 판이면(안내를 본 적 없을 때) 안내 카드로 신호등을 붙잡는다.
+   */
+  private prepareChallenge(): ChallengeSession {
+    const setup = challengeSetupOf({
+      carId: CARS[this.carIndex]!.id,
+      paint: this.paint,
+      trackId: this.def.id,
+      timeOfDay: this.time,
+      weather: this.weather,
+      assists: this.assist.level,
+    });
+    const key = this.challengeKey;
+    const old = this.challenge;
+    let c: ChallengeSession | undefined;
+    if (old && key && key.vehicle === this.vehicle && key.track === this.track && sameChallengeSetup(key.setup, setup)) {
+      try {
+        // reset은 아직 내지 않은 결승 판을 먼저 낸다: 그것이 실패하면 묶음을 버리고 새로 만든다(다시 시작이 막히지 않게).
+        old.reset();
+        c = old;
+      } catch (e) {
+        console.error('기록 도전 판을 다시 준비하지 못해 새로 만든다', e);
+      }
+    } else if (old?.run.lapMs !== undefined) {
+      // 버리는 묶음에 결승선을 지나고 아직 내지 않은 판이 있으면 먼저 낸다(기록을 잃지 않게, 이미 냈으면 아무 일도 없다).
+      safeFinishView(() => old.finish(), old.run.lapMs);
+    }
+    if (!c) {
+      // 자동 주행 판은 매 틱 조작이 바뀌어 조작 기록이 너무 커진다 → 남기지 않는다(검증 불가 기록, 시험 스위치는 keepsChallengeInputs).
+      c = new ChallengeSession((this.ghosts ??= new GhostStore(null)), setup, this.track, this.vehicle, { keepInputs: this.keepInputs });
+      this.challenge = c;
+      this.challengeKey = { setup, vehicle: this.vehicle, track: this.track };
+    }
+    this.showGhost(c);
+    this.challengeQuiet = this.challengeHintShown;
+    this.challengeHintShown = true;
+    this.hud.hideChallengeIntro();
+    this.introHold = false;
+    if (c.opponent && !this.introSeen) {
+      this.introHold = true;
+      this.hud.showChallengeIntro(retryKeyLabel(), this.closeIntro);
+    }
+    return c;
+  }
+
+  /** 처음 안내 카드 닫기(Enter·카드 클릭 같은 길): 신호등을 풀고, 본 것으로 저장한다(App). */
+  private readonly closeIntro = (): void => {
+    if (!this.introHold) return;
+    this.introHold = false;
+    this.hud.hideChallengeIntro();
+    this.introSeen = true;
+    this.onIntroSeen?.();
+  };
+
+  /**
+   * 반투명한 차를 이번 판 상대(opponentEntry)의 차로 준비한다(판을 준비할 때만 — 신기록 직후 바뀌는 target이 아니다).
+   * 받는 순서는 상대 차 받기 문(플레이어 차 먼저)을 따르고, 받은 뒤 셰이더를 미리 컴파일해 처음 보일 때 멈칫하지 않게 한다.
+   * 상대가 없거나(첫 판) 모르는 차면 숨긴다. 받기·모습 바꾸기에 실패하면 반투명한 차 없이 달린다.
+   */
+  private showGhost(c: ChallengeSession): void {
+    const id = c.opponentEntry?.carId;
+    const spec = id === undefined ? undefined : CARS.find((s) => s.id === id);
+    const token = ++this.ghostToken;
+    if (!spec) {
+      this.ghost?.hide();
+      return;
+    }
+    const ghost = (this.ghost ??= this.createGhost());
+    const mine = CARS[this.carIndex]!.dims;
+    this.ghostReachAlong = (mine.length + spec.dims.length) / 2;
+    this.ghostReachLat = (mine.width + spec.dims.width) / 2;
+    if (spec.id !== this.ghostCarId) this.ghostReady = false;
+    this.ghostCarId = spec.id;
+    // 같은 차가 이미 준비돼 있으면(다시 시작) show는 그 모델을 그대로 다시 보이기만 하므로 셰이더 컴파일을 건너뛴다.
+    const shown = ghost.show(spec, this.devModel);
+    const ready = this.ghostReady ? shown : shown.then(() => (ghost.root ? this.precompile(ghost.root) : undefined));
+    ready
+      .then(() => {
+        if (token === this.ghostToken) this.ghostReady = true;
+      })
+      .catch((e: unknown) => {
+        if (token !== this.ghostToken) return;
+        this.ghostCarId = undefined;
+        console.warn(`반투명한 차를 보이지 못해 그 없이 달립니다: ${spec.id}`, e);
+      });
+  }
+
+  /**
+   * 반투명한 차·이름표·미니맵 고리 한 프레임: 이번 판 상대(opponent — 신기록 직후 바뀌는 target이 아니다)의 기록을
+   * 화면의 내 차와 같은 시각(ghostTimeMs)으로 놓는다(출발 전은 0초 자세). 기록이 끝나면 1초 동안 흐려지며 사라지고,
+   * 내 차와 겹치면(출발 그리드·같은 줄) 흐려지고 나란히 달리면 다 보인다(overlapFade). 미니맵에 고리를 붙일지(기록이 아직 보이는지)를 돌려준다.
+   */
+  private updateGhost(c: ChallengeSession, alpha: number, dt: number): boolean {
+    const ghost = this.ghost;
+    const target = c.opponent;
+    if (!ghost || !target || !this.ghostReady) {
+      this.hud.setGhostTag(null);
+      return false;
+    }
+    const t = ghostTimeMs(c.run.ticks, alpha);
+    const pose = target.poseAt(t, this.ghostPose);
+    const fade = target.fadeAt(t);
+    const car = this.carView.model.root.position;
+    const near = overlapFade(pose.x - car.x, pose.z - car.z, this.vehicle.yaw, this.ghostReachAlong, this.ghostReachLat);
+    ghost.update(pose, this.camera.position, dt, fade * near);
+    // 이름표: 차 지붕 위(노면 법선 쪽)를 화면에 투영. 화면 밖·15m 안·120m 밖이면 숨긴다(tagPlacement).
+    const root = ghost.root;
+    let tag = null;
+    if (root?.visible) {
+      const h = GHOST_TAG_HEIGHT;
+      const p = this.tagPoint.set(pose.x + pose.nx * h, pose.y + pose.ny * h, pose.z + pose.nz * h);
+      const distance = this.camera.position.distanceTo(root.position);
+      tag = tagPlacement(p.project(this.camera), distance, this.viewport);
+    }
+    this.hud.setGhostTag(tag);
+    const m = this.ghostMarker;
+    m.x = pose.x;
+    m.z = pose.z;
+    m.yaw = pose.yaw;
+    return fade > 0;
+  }
+
+  private createGhost(): GhostCar {
+    const ghost = new GhostCar(this.scene, { load: (spec, dev) => this.rivals.loads.run(() => loadGhostModel(spec, dev)) });
+    ghost.apply(this.conditions);
+    return ghost;
   }
 
   /** 완주 결과표: 아직 못 들어온 AI는 남은 거리를 평균 속도로 나눠 도착 시각을 어림한다. */
@@ -728,10 +936,13 @@ export class Game {
     });
   }
 
-  /** 새 레이스 연출 시작. withIntro = false(다시 하기)면 시네마틱 없이 검은 화면에서 열리며 바로 카운트다운. */
-  private beginShow(withIntro: boolean): void {
+  /**
+   * 새 레이스 연출 시작. withIntro = false(다시 하기)면 시네마틱 없이 검은 화면에서 열리며 바로 카운트다운.
+   * dip = 검은 화면에서 열리는 시간(초, 기록 도전 다시 시작 SHOW.retryDip). 없으면 Showtime 기본.
+   */
+  private beginShow(withIntro: boolean, dip?: number): void {
     // 트랙에 항공 첫 컷(해안 코스의 바다)이 있으면 시네마틱이 그만큼 길다.
-    const phase = this.show.begin(withIntro, introDuration(this.def.introAerial));
+    const phase = this.show.begin(withIntro, introDuration(this.def.introAerial), dip);
     this.introStamp = performance.now();
     this.cooldown = false;
     this.finishFlash = 0;
@@ -765,7 +976,8 @@ export class Game {
         this.onFinishLine();
         break;
       case 'results':
-        this.showResults();
+        if (this.kind === 'challenge') this.finishChallenge();
+        else this.showResults();
         break;
     }
   }
@@ -781,6 +993,56 @@ export class Game {
     const best = me.progress.bestLapMs;
     this.cinema.showFinish(pos, this.session.entrants.length, formatLapTime(me.finishedAtMs), best === undefined ? undefined : formatLapTime(best));
     if (pos <= 3) this.cinema.celebrate(pos);
+  }
+
+  /**
+   * 기록 도전 결승(연출 없음 → 결승 프레임에 results): 기록을 내고 결과 판을 띄운다. 결과 판이 미니맵·계기·타워를 걷는다
+   * (Hud.showChallengeResult), 주행 조작 안내는 updateShowScreen이 끈다. 위쪽 알림 NEW BEST·결승 연출(setCinema)은 쓰지 않는다 —
+   * 결과 판 제목과 겹친다. 차는 레이스처럼 감속 주행(cooldown)으로 선다. 반투명한 차는 다음 판을 준비할 때 바뀐다.
+   *
+   * 저장(저장소 전체 직렬화·setItem, 칸당 100KB 넘게)은 결승 프레임에서 하지 않는다(사파리에서 멈칫한다) → 다음 작업으로 미룬다.
+   * 그 사이 다시 시작(reset)이 먼저 왔으면 reset이 이미 냈으니 아무것도 하지 않는다.
+   */
+  private finishChallenge(): void {
+    const c = this.challenge;
+    if (!c) return;
+    const finished = c.run;
+    setTimeout(() => {
+      if (c.run !== finished) return;
+      // 내다가 실패해도 결과 판·결과 화면은 띄운다(결승 뒤에는 일시정지도 안 되어 갇힌다).
+      const view = safeFinishView(() => c.finish(), finished.lapMs ?? 0);
+      if (this.challenge !== c || this.kind !== 'challenge' || this.mode !== 'race') return;
+      this.hud.showChallengeResult(view);
+      if (view.kind === 'best') this.rewardVoice?.record();
+      this.onChallengeFinished?.(view);
+    }, 0);
+  }
+
+  /**
+   * 기록 도전 다시 시작(주행·카운트다운의 ⌫, 메뉴의 다시 시작): 장면은 그대로 두고 차·판만 되돌려 0.2초 암전 뒤 짧은 신호등부터.
+   */
+  private retryChallenge(): void {
+    this.hud.hideChallengeIntro();
+    this.startRace(this.rivalCount, [], true);
+    this.beginShow(false, SHOW.retryDip);
+  }
+
+  /**
+   * 달리는 종류를 바꾼다: 연출 옵션(기록 도전은 시네마틱·결승 연출 없음)·HUD 기록 도전 표시·조작 안내의 다시 시작 키.
+   * 레이스로 돌아가면 기록 도전에서만 쓰는 것(타워 메모·이름표·안내 카드·결과 판·반투명한 차)을 모두 걷는다.
+   */
+  private setKind(kind: 'race' | 'challenge'): void {
+    this.kind = kind;
+    const challenge = kind === 'challenge';
+    this.show.setOptions(challenge ? CHALLENGE_SHOW : this.raceShow);
+    this.hud.setSolo(challenge);
+    this.hint.setRetryKey(challenge ? retryKeyLabel() : undefined);
+    if (challenge) return;
+    this.introHold = false;
+    this.ghostToken++;
+    this.ghost?.hide();
+    this.hud.setGhostTag(null);
+    this.hudState.deltaMs = undefined;
   }
 
   /** 결승 뒤 자동 운전: 피트 벽 쪽으로 비켜 서며 부드럽게 세운다(플레이어 입력 대신). */
@@ -857,7 +1119,13 @@ export class Game {
   private updateShowScreen(): void {
     const s = this.show;
     this.cinema.update({ letterbox: s.letterbox, title: s.title, fade: s.fade, skippable: s.phase === 'intro' });
-    this.hint.setLayout(hintLayout({ phase: s.phase, sinceGo: s.phase === 'race' ? s.t : 0, manual: this.hintManual }));
+    const challenge = this.kind === 'challenge';
+    // 기록 도전: 안내 카드가 떠 있거나 결승선을 지나면(결과 판 · 메뉴 결과 화면 안내 줄) 끈다. 큰 안내는 그 페이지 첫 판에만.
+    const layout =
+      challenge && (this.introHold || this.session.phase === 'finished')
+        ? 'off'
+        : hintLayout({ phase: s.phase, sinceGo: s.phase === 'race' ? s.t : 0, manual: this.hintManual, quiet: challenge && this.challengeQuiet });
+    this.hint.setLayout(layout);
     if (s.phase !== this.shownPhase) {
       this.shownPhase = s.phase;
       document.documentElement.dataset.phase = s.phase;
@@ -885,6 +1153,9 @@ export class Game {
     }
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    // 이름표는 HUD 좌표(CSS px)에 놓는다: 프레임마다 읽지 않게 여기서만 잰다.
+    this.viewport.w = this.uiRoot.clientWidth || w;
+    this.viewport.h = this.uiRoot.clientHeight || h;
     // 창 크기가 바뀌면 화면비(투영)가 바뀌어 지난 프레임 기록으로는 움직임을 잘못 잰다: 다음 한 프레임은 번지지 않게.
     // (해상도 자동 조절은 투영이 그대로라 기록을 이어 쓴다.)
     this.pipeline.motionBlur?.resetHistory();
@@ -946,19 +1217,36 @@ export class Game {
     };
   }
 
+  /** 주행 중 키(달리는 중·멈추지 않았을 때만 불린다). 기록 도전 다시 시작이면 이번 프레임은 새 판(신호등)으로 이어 간다. */
   private handleKeys(): void {
     const kb = this.keyboard;
+    const c = this.kind === 'challenge' ? this.challenge : undefined;
+    if (c) {
+      // 안내 카드는 Enter를 직접 듣지 않는다: 여기(Enter)와 카드 클릭이 같은 닫기를 부른다.
+      if (this.introHold) {
+        if (kb.wasPressed('confirm')) this.closeIntro();
+      } else if (kb.wasPressed('retry') && this.mode === 'race' && !this.paused && this.session.phase !== 'finished') {
+        // ⌫ 다시 시작: 주행·카운트다운에서. 결과 판·일시정지에서는 메뉴가 받는다.
+        this.retryChallenge();
+        return;
+      }
+    }
     // 트랙 복귀는 경주 중에만(결과표의 R 다시 하기는 메뉴가 받는다. 출발 전·결승 연출 중에는 무시).
     if (kb.wasPressed('reset') && this.show.phase === 'race') {
-      this.vehicle.recover(this.track);
-      this.savePrev();
-      this.chase.snap(this.cameraTarget());
-      this.far.snap(this.cameraTarget());
+      if (c) {
+        // 기록 도전: 차 상태는 SoloRun.tick만 바꾼다 — 다음 틱 시작에 복귀(조작 기록과 맞춘다). 카메라는 그 틱 뒤에 붙인다.
+        c.run.requestRecover();
+      } else {
+        this.vehicle.recover(this.track);
+        this.savePrev();
+        this.chase.snap(this.cameraTarget());
+        this.far.snap(this.cameraTarget());
+      }
     }
     if (kb.wasPressed('camera')) {
       this.cameraMode = this.cameraMode === 'chase' ? 'far' : this.cameraMode === 'far' ? 'hood' : 'chase';
     }
-    // 개발 키([ ] 차 변경 · T 주행 보조): 개발 서버에서 달리는 중에만(devKeys.ts).
+    // 개발 키([ ] 차 변경 · T 주행 보조): 개발 서버에서 달리는 중에만, 기록 도전에서는 받지 않는다(devKeys.ts).
     if (!this.devKeys) return;
     const delta = (kb.wasPressed('devCarNext') ? 1 : 0) - (kb.wasPressed('devCarPrev') ? 1 : 0);
     if (delta !== 0) {
@@ -972,7 +1260,7 @@ export class Game {
 
   /** 개발 키를 지금 받는지: 개발 서버에서, 달리는 중(카운트다운·경주)에만. 일시정지·메뉴·결승 뒤에는 무시한다. */
   private get devKeys(): boolean {
-    return devKeysActive({ dev: import.meta.env.DEV, mode: this.mode, paused: this.paused, phase: this.show.phase });
+    return devKeysActive({ dev: import.meta.env.DEV, mode: this.mode, paused: this.paused, phase: this.show.phase, kind: this.kind });
   }
 
   /** 개발 키 1~3 시간대 · 4~7 날씨. */
@@ -1016,6 +1304,8 @@ export class Game {
   showMenu(): void {
     this.mode = 'menu';
     this.paused = false;
+    // 메뉴 배경은 늘 레이스 그리드(기록 도전 표시·반투명한 차를 걷는다). 기록 도전 묶음은 남겨 같은 조건으로 다시 오면 이어 쓴다.
+    this.setKind('race');
     this.hud.setVisible(false);
     this.hud.hideResults();
     this.hud.setCinema(false);
@@ -1087,14 +1377,17 @@ export class Game {
   /** 메뉴 화면이 바뀌었다: 배경 카메라 구도를 그 화면에 맞춘다(일시정지·결과는 레이스 장면 위라 해당 없음). */
   setMenuStage(screen: MenuScreen): void {
     this.menuStage = screen;
+    this.stageRivals = stageRivalsAfter(screen, this.stageRivals);
     // 차고에 들어올 때 타던 차는 보관함에서 밀려나지 않게 한다: 여러 대를 둘러보다 되돌아가도 바로 나온다.
     if (screen === 'garage') this.carModels.pin(this.carKey());
-    if (isStageScreen(screen)) this.stage.setScreen(screen, this.stageFresh);
+    const shot = stageFor(screen);
+    if (shot) this.stage.setScreen(shot, this.stageFresh);
   }
 
-  /** 진행 중인 레이스 요약(일시정지 화면용): 순위·랩·이번 레이스 최고 랩. 레이스 중이 아니면 없음. */
+  /** 진행 중인 레이스 요약(일시정지 화면용): 순위·랩·이번 레이스 최고 랩, 기록 도전이면 목표·지금 차이. 레이스 중이 아니면 없음. */
   raceSnapshot(): RaceInfo | undefined {
-    return raceInfo({ mode: this.mode, session: this.session });
+    const c = this.kind === 'challenge' ? this.challenge : undefined;
+    return raceInfo({ mode: this.mode, session: this.session, challenge: c && { targetMs: c.opponent?.lapMs, gapMs: c.gapMs() } });
   }
 
   /** 메뉴가 지금 보여 주는 화면. */
@@ -1216,11 +1509,15 @@ export class Game {
     this.curtain.set(tp.opacity);
   }
 
-  /** 고른 설정(트랙·시간대·날씨·차·랩·상대)을 적용하고 메뉴를 떠나 시네마틱부터 시작한다. */
+  /**
+   * 고른 설정(트랙·시간대·날씨·차·랩·상대)을 적용하고 메뉴를 떠나 시네마틱부터 시작한다.
+   * 기록 도전이면 상대 0대·한 바퀴, 시네마틱 없이 신호등부터.
+   */
   private applyRace(setup: RaceSetup): void {
-    this.laps = setup.laps;
-    this.rivalCount = setup.opponents;
-    this.hudState.totalLaps = setup.laps;
+    const challenge = setup.kind === 'challenge';
+    this.laps = challenge ? 1 : setup.laps;
+    this.rivalCount = challenge ? 0 : setup.opponents;
+    this.hudState.totalLaps = this.laps;
     const def = setup.trackId === undefined ? undefined : trackById(setup.trackId);
     if (def && def !== this.def) {
       // 트랙을 바꾸면 어차피 반사맵을 다시 구우므로, 시간대·날씨를 먼저 정해 두고 한 번만 적용한다.
@@ -1237,14 +1534,19 @@ export class Game {
     }
     this.leaveMenu();
     this.gridRefresh.cancel();
+    this.setKind(challenge ? 'challenge' : 'race');
     this.startRace();
-    // 메뉴에서 출발: 출발 전 시네마틱부터.
-    this.beginShow(true);
+    // 메뉴에서 출발: 레이스는 출발 전 시네마틱부터(기록 도전은 연출 옵션이 시네마틱을 끈다).
+    this.beginShow(!challenge);
   }
 
-  /** 같은 설정으로 다시 시작(결과 화면·일시정지에서): 시네마틱 없이 바로 카운트다운. */
+  /** 같은 설정으로 다시 시작(결과 화면·일시정지에서): 시네마틱 없이 바로 카운트다운. 기록 도전은 ⌫와 같은 길. */
   restartRace(): void {
     this.leaveMenu();
+    if (this.kind === 'challenge') {
+      this.retryChallenge();
+      return;
+    }
     this.startRace();
     this.beginShow(false);
   }
@@ -1253,6 +1555,9 @@ export class Game {
   private leaveMenu(): void {
     this.mode = 'race';
     this.paused = false;
+    // 메뉴에서 누른 Enter·⌫가 첫 주행 프레임에 안내 카드 닫기·다시 시작으로 새지 않게 쌓인 눌림을 지운다.
+    // KeyboardInput의 keydown 리스너가 Menu 것보다 먼저 등록돼 있어야 한다(App.ts: 키 기록 → 메뉴 처리 → 여기서 지움).
+    this.keyboard.clearPresses();
     // 기다리던 트랙 미리보기는 버린다(출발은 고른 트랙으로 이미 바꿨다, beginRace). 덮인 가림막은 평소처럼 걷힌다.
     this.trackPreview.drop();
     this.pipeline.clearFocus();
@@ -1262,6 +1567,11 @@ export class Game {
 
   get inMenu(): boolean {
     return this.mode === 'menu';
+  }
+
+  /** 지금(또는 방금 끝난) 판의 종류. 메뉴 배경으로 돌아가면 레이스(showMenu). 메뉴 결과 화면의 키가 이것을 따른다. */
+  get raceKind(): 'race' | 'challenge' {
+    return this.kind;
   }
 
   /** 레이스 중이고 아직 끝나지 않았는지(일시정지 가능). */
@@ -1278,8 +1588,16 @@ export class Game {
     this.paused = p;
     if (p) this.audio?.suspend();
     else this.audio?.resume();
-    // 일시정지 화면이 조작 안내 전체를 보여 주므로 HUD 쪽 한 줄은 숨긴다(다시 달리면 원래 규칙대로).
-    if (p) this.hint.setVisible(false);
+    if (p) {
+      // 일시정지 화면이 조작 안내 전체를 보여 주므로 HUD 쪽 한 줄은 숨긴다(다시 달리면 원래 규칙대로). 안내 카드도 그 아래 숨긴다.
+      this.hint.setVisible(false);
+      this.hud.hideChallengeIntro();
+      return;
+    }
+    // 일시정지 화면에서 누른 Enter·⌫가 첫 프레임에 새지 않게(leaveMenu와 같은 까닭, 리스너 순서는 App.ts).
+    this.keyboard.clearPresses();
+    // 안내 카드로 신호등을 붙잡고 있던 판이면 카드를 다시 띄운다.
+    if (this.introHold) this.hud.showChallengeIntro(retryKeyLabel(), this.closeIntro);
   }
 
   /** 메뉴 배경: 물리는 멈추고, 지금 메뉴 화면의 구도(menuStage.ts)로 출발 그리드의 차를 비춘다. draw = 거짓이면 그리기만 건너뛴다. */
@@ -1374,6 +1692,7 @@ export class Game {
 
   /**
    * 메뉴 배경: 카메라가 다니는 자리(열린 쪽 옆줄의 바로 앞뒤 칸)와 구도 가장자리에 걸리는 자리(같은 줄 바로 뒤)에 선 AI 차를 숨긴다.
+   * 상대 차를 세우지 않는 화면(기록 도전 설정 — stageShowsRivals, 거기서 넘어간 품질 안내도)이면 모두 숨긴다.
    * 앞쪽 그리드는 남아 뒤에서 보는 숏의 배경이 된다(규칙은 menuStage.ts inCameraZone).
    * 실사 모델이 도착하면 차 뿌리가 바뀌므로 매 프레임 맞춘다. 레이스를 시작하면 AI 차를 새로 세우므로 되돌릴 것은 없다.
    */
@@ -1383,12 +1702,13 @@ export class Game {
     const shown = this.stageProbeCars;
     shown.length = 0;
     const list = this.rivals.list;
+    const rivals = this.stageRivals;
     for (let i = 0; i < list.length; i++) {
       const at = list[i]!.view.model.root;
       const dx = at.position.x - car.x;
       const dz = at.position.z - car.z;
       // 왼쪽 = (fz, −fx)
-      at.visible = !inCameraZone(this.stageRoom, dx * fx + dz * fz, dx * fz - dz * fx);
+      at.visible = rivals && !inCameraZone(this.stageRoom, dx * fx + dz * fz, dx * fz - dz * fx);
       if (at.visible) shown.push(this.probeCars[i]!);
     }
   }
@@ -1401,12 +1721,17 @@ export class Game {
    */
   private warm(model: CarModel): Promise<void> {
     model.setEnvironment(this.probe.ready ? this.probe.texture : null, this.scene.environmentIntensity);
+    return this.precompile(model.root);
+  }
+
+  /** root 아래 셰이더를 합성기 입력 버퍼를 묶은 채 뒤에서 컴파일한다(warm 참고). 다 되거나 너무 오래 걸리면 끝난다. */
+  private precompile(root: Object3D): Promise<void> {
     const r = this.renderer;
     const target = r.getRenderTarget();
     let compiled: Promise<unknown>;
     try {
       r.setRenderTarget(this.pipeline.composer.inputBuffer);
-      compiled = r.compileAsync(model.root, this.camera, this.scene);
+      compiled = r.compileAsync(root, this.camera, this.scene);
     } catch {
       compiled = Promise.resolve();
     } finally {
@@ -1492,6 +1817,8 @@ export class Game {
     this.handleKeys();
 
     const v = this.vehicle;
+    // 기록 도전 묶음(레이스면 없음). 다시 시작은 handleKeys에서 같은 묶음을 reset한다.
+    const c = this.kind === 'challenge' ? this.challenge : undefined;
     const env = { track: this.track, gripScale: this.conditions.grip, assists: this.assist.assists };
     const { steps, alpha } = this.stepper.advance(dt);
     // 이번 프레임 가장 센 충돌(벽·차), 없으면 닿은 채 긁는 접점: 불꽃용.
@@ -1507,49 +1834,75 @@ export class Game {
     const racing = this.session.canDrive;
     const all = this.allVehicles;
     let wallHit = false;
-    for (let i = 0; i < steps; i++) {
-      this.savePrev();
-      this.rivals.savePrev();
-      if (racing) {
-        // 슬립스트림: 앞차 뒤에 붙으면 공기저항이 줄고 니트로가 조금씩 찬다(누구 뒤인지도 기억: 슬립스트림 추월).
-        const slip = this.slipLead(v);
-        if (this.cooldown) this.coolDownInput();
-        else if (this.autoDriver) this.autoDriver.update(STEP, all, this.input);
-        v.step(STEP, this.input, { ...env, dragScale: 1 - 0.3 * slip });
-        v.nitro = Math.min(1, v.nitro + slip * STEP * 0.04);
-        this.rivals.step(STEP, all, this.conditions.grip, (rv) => 1 - 0.3 * slipstreamFactor(rv, all));
-      }
-      // 차끼리 충돌(플레이어가 낀 충돌만 화면 흔들림·소리)
-      this.rivalHits.fill(0);
-      for (let a = 0; a < all.length; a++)
-        for (let b = a + 1; b < all.length; b++) {
-          const imp = resolveCarPair(all[a]!, all[b]!, this.pairContact);
-          if (a === 0 && imp > 0) {
-            this.shake = Math.max(this.shake, Math.min(1.1, imp / (v.params.mass * 4)));
-            this.impact = Math.max(this.impact, imp / (v.params.mass * 6));
-            this.rivalHits[b - 1] = 1;
-            this.crash = Math.max(this.crash, imp / v.params.mass);
-            pick(this.pairContact);
-          }
-        }
-      const j = resolveWalls(v, this.track, this.contact);
+    /** 벽 충돌 손맛(흔들림·충돌음·불꽃·긁힘): 레이스는 resolveWalls, 기록 도전은 SoloRun 틱의 결과로 같은 길을 탄다. */
+    const onWall = (j: number, contact: Contact): void => {
       if (j > 0) wallHit = true;
       this.crash = Math.max(this.crash, j / v.params.mass);
-      // 니어미스: 시속 100km 넘게 AI 차를 1.5m 안쪽으로 스쳐 앞지르면(부딪히면 무효)
-      if (racing) this.nearMiss.update(STEP, v, this.rivalBodies, this.nearMisses, this.rivalHits);
-      pick(this.contact);
-      scrape = Math.max(scrape, this.contact.slide);
+      pick(contact);
+      scrape = Math.max(scrape, contact.slide);
       if (j > 0) {
         this.shake = Math.max(this.shake, Math.min(1.3, j / (v.params.mass * 5)));
         this.impact = Math.max(this.impact, j / (v.params.mass * 7));
+      }
+    };
+    // 기록 도전 틱 결과(SoloTick은 다음 틱이 덮어쓰므로 루프 안에서 모은다).
+    let recovered = false;
+    let soloBanked = 0;
+    for (let i = 0; i < steps; i++) {
+      this.savePrev();
+      this.rivals.savePrev();
+      if (c) {
+        // 기록 도전: 차 상태는 SoloRun.tick만 바꾼다(복귀·물리·벽·드리프트 점수·부스트 충전). 상대 차 없음.
+        if (racing) {
+          if (this.cooldown) this.coolDownInput();
+          else if (this.autoDriver) this.autoDriver.update(STEP, all, this.input);
+          const r = c.tick(this.input);
+          recovered ||= r.recovered;
+          soloBanked += r.banked;
+          if (r.driftEvent) this.hud.driftEvent(r.driftEvent);
+          onWall(r.wall, c.run.contact);
+        }
+      } else {
+        if (racing) {
+          // 슬립스트림: 앞차 뒤에 붙으면 공기저항이 줄고 니트로가 조금씩 찬다(누구 뒤인지도 기억: 슬립스트림 추월).
+          const slip = this.slipLead(v);
+          if (this.cooldown) this.coolDownInput();
+          else if (this.autoDriver) this.autoDriver.update(STEP, all, this.input);
+          v.step(STEP, this.input, { ...env, dragScale: 1 - 0.3 * slip });
+          v.nitro = Math.min(1, v.nitro + slip * STEP * 0.04);
+          this.rivals.step(STEP, all, this.conditions.grip, (rv) => 1 - 0.3 * slipstreamFactor(rv, all));
+        }
+        // 차끼리 충돌(플레이어가 낀 충돌만 화면 흔들림·소리)
+        this.rivalHits.fill(0);
+        for (let a = 0; a < all.length; a++)
+          for (let b = a + 1; b < all.length; b++) {
+            const imp = resolveCarPair(all[a]!, all[b]!, this.pairContact);
+            if (a === 0 && imp > 0) {
+              this.shake = Math.max(this.shake, Math.min(1.1, imp / (v.params.mass * 4)));
+              this.impact = Math.max(this.impact, imp / (v.params.mass * 6));
+              this.rivalHits[b - 1] = 1;
+              this.crash = Math.max(this.crash, imp / v.params.mass);
+              pick(this.pairContact);
+            }
+          }
+        const j = resolveWalls(v, this.track, this.contact);
+        // 니어미스: 시속 100km 넘게 AI 차를 1.5m 안쪽으로 스쳐 앞지르면(부딪히면 무효)
+        if (racing) this.nearMiss.update(STEP, v, this.rivalBodies, this.nearMisses, this.rivalHits);
+        onWall(j, this.contact);
       }
       if (v.landingImpact > 1) this.shake = Math.max(this.shake, Math.min(1, v.landingImpact / 5));
       this.input.shiftUp = false;
       this.input.shiftDown = false;
     }
     this.keyboard.endFrame();
+    // 기록 도전 트랙 복귀(틱 안에서 했다): 보간이 옛 자리에서 끌려오지 않게 하고, 그린 자리에 카메라를 붙인다(carView.update 뒤).
+    if (recovered) this.savePrev();
     this.carView.headlights = this.conditions.headlights ? 1 : 0;
     this.carView.update(v, this.prev, alpha);
+    if (recovered) {
+      this.chase.snap(this.cameraTarget());
+      this.far.snap(this.cameraTarget());
+    }
     this.rivals.updateViews(alpha, this.conditions.headlights ? 1 : 0, this.camera.position);
     // 빗길: 앞서 달리는 상대 차들도 물보라를 일으킨다(가까운 차만, 같은 프레임 입자 갱신에 들어가게 fx.update 앞).
     for (const r of this.rivals.list) this.fx.spray(dt, r.vehicle, r.view.model);
@@ -1585,6 +1938,8 @@ export class Game {
     this.far.update(dt, target);
     this.applyCamera(target);
     this.applyShowCamera(punch.push);
+    // 반투명한 차는 카메라 자리가 정해진 뒤(가까우면 흐려진다·이름표 투영).
+    const ghostOnMap = c ? this.updateGhost(c, alpha, dt) : false;
     // 연출 카메라(시네마틱·결승 회전)에서는 추적 카메라용 속도 효과를 끈다.
     const calm = this.show.camera === null ? 1 : 0;
     this.updatePassBy(dt);
@@ -1617,6 +1972,9 @@ export class Game {
       this.blurBodies.length = 0;
       this.blurBodies.push(root);
       for (const r of this.rivals.list) this.blurBodies.push(r.view.model.root);
+      // 반투명한 차는 깊이를 써서(treatAsOpaque) 차와 같이 움직이게 해야 멈춘 세계로 번지지 않는다.
+      const ghostRoot = c ? this.ghost?.root : undefined;
+      if (ghostRoot?.visible) this.blurBodies.push(ghostRoot);
       blur.setBodies(this.blurBodies);
     }
     this.pipeline.finish.speedVignette = feel.vignette * calm;
@@ -1630,29 +1988,42 @@ export class Game {
     this.pipeline.render(real);
     this.updateProbe();
     const session = this.session;
-    // 시네마틱 동안은 신호등 카운트다운을 시작하지 않는다.
-    if (this.show.clockRunning) session.update(dt);
+    // 기록 도전: 결승선은 SoloRun이 틱 단위로 잰다 → 그 랩 시각으로 세션을 끝낸다(세션 랩 수는 Infinity라 스스로 끝나지 않는다).
+    if (c?.run.lapMs !== undefined && session.phase !== 'finished') session.finishPlayer(c.run.lapMs);
+    // 시네마틱 동안·기록 도전 안내 카드가 떠 있는 동안은 신호등 카운트다운을 시작하지 않는다.
+    if (this.show.clockRunning && !this.introHold) session.update(dt);
     const pp = session.entrants[0]!.progress;
-    if (pp.lapDone && session.phase === 'racing') this.hud.notify(pp.lapsDone === this.laps - 1 ? 'FINAL LAP' : `LAP ${pp.lapsDone}  ${formatLapTime(pp.lastLapMs)}`, 'info');
-    if (pp.newBest && pp.lapsDone > 1) this.hud.notify('NEW BEST LAP', 'record');
+    if (!c) {
+      if (pp.lapDone && session.phase === 'racing') this.hud.notify(pp.lapsDone === this.laps - 1 ? 'FINAL LAP' : `LAP ${pp.lapsDone}  ${formatLapTime(pp.lastLapMs)}`, 'info');
+      if (pp.newBest && pp.lapsDone > 1) this.hud.notify('NEW BEST LAP', 'record');
+    }
     if (pp.wrongWay && !this.wrongWayShown) this.hud.notify('WRONG WAY', 'warning');
     this.wrongWayShown = pp.wrongWay;
-    const banked = this.drift.update(dt, v.bodySlipAngle, Math.abs(v.speed), wallHit);
-    if (banked > 0) v.nitro = Math.min(1, v.nitro + banked / 5000);
-    // 드리프트 계기: 확정되면 +점수가 니트로 게이지로 날아가고, 벽에 부딪혀 잃으면 DRIFT FAILED.
-    if (this.drift.lastEvent) this.hud.driftEvent(this.drift.lastEvent);
+    let banked = soloBanked;
+    if (!c) {
+      // 기록 도전은 드리프트 점수·부스트 충전을 SoloRun이 틱마다 했다(계기 사건도 틱 루프에서 넘겼다).
+      banked = this.drift.update(dt, v.bodySlipAngle, Math.abs(v.speed), wallHit);
+      if (banked > 0) v.nitro = Math.min(1, v.nitro + driftNitro(banked));
+      // 드리프트 계기: 확정되면 +점수가 니트로 게이지로 날아가고, 벽에 부딪혀 잃으면 DRIFT FAILED.
+      if (this.drift.lastEvent) this.hud.driftEvent(this.drift.lastEvent);
+    }
     // 드리프트 소리: 각이 클수록 높아지는 타이어 비명, 확정되면 차임(소리는 첫 입력 뒤에 켜진다).
     if (this.audio && !this.driftVoice) this.driftVoice = new DriftVoice(this.audio);
     this.driftVoice?.update(v.bodySlipAngle, v.speed, !v.airborne);
     if (banked > 0) this.driftVoice?.chime(banked);
-    // 확정된 드리프트도 스킬 체인에 잇는다.
-    if (banked > 0 && session.phase === 'racing') this.addSkill('drift', banked);
-    this.updateJuice(dt);
+    if (c) {
+      // 혼자 달리기: 니어미스·추월·슬립스트림이 없고, 스킬 체인 보상 부스트는 차 상태를 바꾸므로 끈다(체인 HUD도 숨김).
+      this.crash = 0;
+    } else {
+      // 확정된 드리프트도 스킬 체인에 잇는다.
+      if (banked > 0 && session.phase === 'racing') this.addSkill('drift', banked);
+      this.updateJuice(dt);
+    }
     // 연출 단계(시네마틱 끝·GO·결승·결과표)와 출발 신호등(3D 갠트리 + 작은 HUD 알약).
     for (const ev of this.show.update(real, session.phase)) this.onShowEvent(ev);
     // 관중 흥분도: 시네마틱·신호등 대기에 술렁이고(박수·일부 기립), 결승에 일어나 환호한다.
     CROWD_HYPE.value = stepCrowdHype(CROWD_HYPE.value, crowdHypeTarget(this.show.phase, session.lightsOn), real);
-    const counting = session.phase === 'countdown' && this.show.phase === 'grid';
+    const counting = session.phase === 'countdown' && this.show.phase === 'grid' && !this.introHold;
     this.hud.setStart(session.lightsOn, counting, real, counting && this.gantryInView());
     this.gantryLights?.set(counting ? session.lightsOn : 0);
     this.updateShowScreen();
@@ -1666,7 +2037,8 @@ export class Game {
       this.sectorColors[k] = overall !== undefined && t <= overall + 0.5 ? 'purple' : mine !== undefined && t <= mine + 0.5 ? 'green' : 'yellow';
     }
     this.standingsTimer -= dt;
-    if (this.standingsTimer <= 0) {
+    // 기록 도전은 순위표가 없다(타워 아래 칸은 숨김).
+    if (!c && this.standingsTimer <= 0) {
       this.standingsTimer = 0.25;
       const rows: StandingRow[] = session.standings().map((r) => {
         // 상대 차: 드라이버 약칭 + 팀 색 띠(같은 차종이 여러 대여도 누가 누군지 보인다). 내 줄만 차 이름.
@@ -1692,15 +2064,34 @@ export class Game {
     st.gLat = v.accelLat / 9.81;
     st.drifting = v.drifting;
     st.driftAngleDeg = Math.abs(v.bodySlipAngle) * 57.3;
-    st.drift = this.drift;
     st.chain = this.chain;
-    st.slipstream = session.phase === 'racing' ? this.slip : 0;
-    st.lap = Math.min(pp.lapsDone + 1, this.laps);
-    st.lapTimeMs = session.phase === 'countdown' ? 0 : pp.lapTimeMs;
-    st.bestLapMs = pp.bestLapMs;
-    st.lastLapMs = pp.lastLapMs;
-    st.position = session.positionOf('player');
-    st.totalCars = all.length;
+    if (c) {
+      // 타워 기록 도전 표시: 이번 시각(카운트다운 중 0, 결승 뒤 이번 기록) · 목표와의 차이 · 「목표」(「직전」 칸은 없다).
+      const run = c.run;
+      st.drift = run.drift;
+      st.slipstream = 0;
+      st.lap = 1;
+      st.lapTimeMs = run.lapMs ?? run.timeMs;
+      st.deltaMs = c.gapMs();
+      st.bestLapMs = c.opponent?.lapMs;
+      st.lastLapMs = undefined;
+      st.position = undefined;
+      st.totalCars = 1;
+      this.hud.setLapNote(c.opponent ? undefined : FIRST_RUN_NOTE);
+    } else {
+      st.drift = this.drift;
+      st.slipstream = session.phase === 'racing' ? this.slip : 0;
+      st.lap = Math.min(pp.lapsDone + 1, this.laps);
+      st.lapTimeMs = session.phase === 'countdown' ? 0 : pp.lapTimeMs;
+      st.deltaMs = undefined;
+      st.bestLapMs = pp.bestLapMs;
+      st.lastLapMs = pp.lastLapMs;
+      st.position = session.positionOf('player');
+      st.totalCars = all.length;
+    }
+    // 미니맵: 플레이어·상대 + (기록 도전) 반투명한 차 고리(기록이 끝나 사라지면 뗀다).
+    this.markers.length = this.markerBase;
+    if (ghostOnMap) this.markers.push(this.ghostMarker);
     const mk = this.markers[0]!;
     mk.x = root.position.x;
     mk.z = root.position.z;

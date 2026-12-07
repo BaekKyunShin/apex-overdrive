@@ -62,3 +62,38 @@ describe('품질 안내 — 출발 전', () => {
     expect(m.screen()).toBe('quality');
   });
 });
+
+describe('품질 안내 — 기록 도전 출발 전', () => {
+  it('기록 도전 설정의 출발도 같은 안내를 거친다: 그대로 출발은 기록 도전으로, Esc는 기록 도전 설정으로', async () => {
+    m.advice = { current: 'high', advice: 'medium' };
+    m.menu.show('challenge');
+    go().click();
+    expect(m.calls.startChallenge).toBe(0);
+    expect(m.screen()).toBe('quality');
+    expect(m.prompts()).toBe('←→이동Enter선택Esc기록 도전');
+    await press('{Escape}');
+    expect(m.screen()).toBe('challenge');
+    go().click();
+    btn('그대로 출발').click();
+    expect(m.calls.startChallenge).toBe(1);
+    expect(m.calls.start).toBe(0);
+    expect(m.menu.visible).toBe(false);
+  });
+
+  it('낮추고 출발: 다시 열린 뒤 기록 도전으로 출발하도록 종류를 함께 넘긴다', async () => {
+    m.advice = { current: 'high', advice: 'low' };
+    m.menu.show('challenge');
+    go().click();
+    await press('{Enter}');
+    expect(m.calls.applyQuality).toEqual(['low']);
+    expect(m.calls.applyKind).toEqual(['challenge']);
+  });
+
+  it('레이스 설정에서 왔으면 종류는 레이스', async () => {
+    m.advice = { current: 'high', advice: 'low' };
+    m.menu.show('setup');
+    go().click();
+    await press('{Enter}');
+    expect(m.calls.applyKind).toEqual(['race']);
+  });
+});

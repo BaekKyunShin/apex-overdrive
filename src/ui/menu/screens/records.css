@@ -19,10 +19,15 @@
   min-height: 0;
 }
 
-/* 트랙이 늘어 넘치면 이 안에서만 스크롤한다(방향키·휠). 막대는 감춘다 — 조작 안내 줄이 알려 준다. */
+/*
+ * 트랙이 늘어 넘치면 이 안에서만 스크롤한다(방향키로 줄을 옮기면 따라간다·휠). 막대는 감춘다.
+ * 좌우로 16u 넓혀 두고 안쪽 여백으로 되돌린다: 글자 자리는 그대로이고, 기록 도전 줄의 흰 판이 글자 바깥으로 나와도 잘리지 않는다.
+ */
 .mn-rec__list {
   flex: 0 1 auto;
   min-height: 0;
+  margin-inline: calc(-1 * var(--s-16));
+  padding-inline: var(--s-16);
   scrollbar-width: none;
 }
 .mn-rec__list.is-more {
@@ -37,6 +42,10 @@
 /* 첫 칸(목록의 맨 앞 자식은 포커스 판일 수 있어 종류로 고른다). */
 .mn-record:first-of-type {
   padding-top: 0;
+}
+/* 마지막 칸 아래는 통산 줄의 헤어라인이 바로 받는다: 기록 도전 줄의 판 여백(12u)이 있어 조금만 띄운다(1080p에서 두 트랙이 다 들어가게). */
+.mn-record:last-of-type {
+  padding-bottom: var(--s-8);
 }
 .mn-record + .mn-record {
   border-top: 1px solid var(--hair);
@@ -71,12 +80,6 @@
   white-space: nowrap;
   color: var(--best);
 }
-/* 빈 시간: 줄표가 서로 붙어 한 줄로 보이지 않게 띄운다. */
-.mn-record__v.is-empty {
-  font-weight: 500;
-  letter-spacing: 0.07em;
-  color: rgba(var(--paper-rgb), 0.5);
-}
 
 /* 머리줄 오른쪽: 그 기록을 낸 차(브랜드 위, 모델명 아래 — 바로 밑의 차 그림과 오른쪽 끝을 맞춘다). */
 .mn-record__carname {
@@ -106,13 +109,26 @@
   user-select: none;
 }
 
+/*
+ * 조건 칸과 아래 기록 도전 줄은 한 4열 격자를 같이 쓴다(subgrid): 기록 도전 줄의 이름표·노면 세 칸이 시간대·날씨·평균 속도·날짜와
+ * 위아래로 맞는다. 열은 되도록 같은 폭이고, 내용(날짜·기록 시각)이 넘칠 열만 그만큼 넓어진다 — 1280 창의 기록지(405px)에서는
+ * 같은 폭 넷에 날짜가 들어가지 않는다. 레이스 기록이 없는 트랙은 기록 도전 줄만 이 격자에 선다.
+ */
+.mn-record__table {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(min-content, 1fr));
+}
+.mn-record__table > .mn-record__cells,
+.mn-record__chalwrap,
+.mn-record__chal {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
+}
 .mn-record__cells {
   margin-top: calc(28 * var(--u));
   padding-top: var(--s-16);
   border-top: 1px solid var(--hair);
-}
-.mn-record__cells .k-cell {
-  flex: 1 1 0;
 }
 /* 값 뒤의 작은 단위. 띄어쓰기는 글자에 들어 있다(라틴 단위 앞 한 칸, %는 붙임 — records.ts). */
 .mn-rec__unit {
@@ -123,32 +139,89 @@
   color: var(--mute);
 }
 
-/* 기록이 없는 트랙: 빈 시간 + 무엇을 하면 채워지는지 + 그리로 가는 버튼. */
+/* 레이스 기록이 없는 트랙: 큰 빈 시간 없이 한 줄 + 그리로 가는 버튼(트랙 머리 바로 아래). */
 .mn-record__invite {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--s-24);
-  margin-top: calc(28 * var(--u));
-  padding-top: var(--s-16);
+  margin-top: var(--s-16);
+  padding-top: var(--s-12);
   border-top: 1px solid var(--hair);
 }
-.mn-record__copy {
-  display: grid;
-  gap: var(--s-4);
-  margin: 0;
-  font-size: var(--fs-14);
-  line-height: 1.5;
-  text-wrap: balance;
-  color: var(--mute);
-}
 .mn-record__lead {
+  margin: 0;
   font-size: var(--fs-16);
   font-weight: 600;
+  line-height: 1.4;
   color: var(--paper);
 }
 .mn-record__invite .k-btn {
   flex: none;
+}
+
+/*
+ * 기록 도전 줄(트랙 칸의 맨 아래, 헤어라인 아래): 이름표 + 노면 세 칸(시각 + 그 차) — 위 조건 칸과 같은 4열 격자.
+ * 포커스할 수 있는 줄이라 흰 판이 받친다 — 판이 글자 바깥으로 16u 나오도록 줄을 그만큼 넓히고 안쪽 여백으로 글자 자리를 되돌린다.
+ */
+.mn-record__chalwrap {
+  margin-top: var(--s-16);
+  padding-top: calc(4 * var(--u));
+  border-top: 1px solid var(--hair);
+}
+.mn-record__chal {
+  position: relative;
+  align-items: start;
+  margin-inline: calc(-1 * var(--s-16));
+  padding: var(--s-12) var(--s-16);
+  border-radius: var(--r-plate);
+}
+.mn-record__chal-k {
+  padding-top: calc(2 * var(--u));
+  font-weight: 600;
+  color: var(--paper);
+}
+/*
+ * 노면 칸: 글자 왼쪽 끝을 위 조건 칸(.k-cell — 사이 선 1px + 24u)에 맞춘다. 사이 선은 그리지 않는다(포커스 판이 받치는 줄이라 덜어 낸다).
+ * 이름표 칸은 여백 없이 열 왼쪽 끝(조건 칸의 첫 칸과 같다).
+ */
+.mn-record__chal-cell {
+  display: grid;
+  align-content: start;
+  gap: calc(2 * var(--u));
+  min-width: 0;
+  padding-left: calc(var(--s-24) + 1px);
+}
+.mn-record__chal-s {
+  font-size: var(--fs-12);
+  color: var(--mute);
+}
+.mn-record__chal-v {
+  font-size: var(--fs-20);
+  line-height: 1.1;
+  white-space: nowrap;
+  color: var(--best);
+}
+.mn-record__chal-v.is-empty {
+  font-weight: 500;
+  letter-spacing: 0.07em;
+  color: rgba(var(--paper-rgb), 0.5);
+}
+.mn-record__chal-car {
+  /* 차는 짧은 이름이라 칸에 든다(records.browser.test). 그래도 긴 이름(없어진 차의 id)이 열을 넓히지 않게 칸 폭에서 말줄임표로 줄인다. */
+  contain: inline-size;
+  overflow: hidden;
+  font-size: var(--fs-12);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: rgba(var(--paper-rgb), 0.86);
+}
+/* 포커스되면 판 위의 검은 글자(킷 규칙): 칸마다 준 색을 걷는다. */
+.mn-record__chal.is-focus .mn-record__chal-k,
+.mn-record__chal.is-focus .mn-record__chal-s,
+.mn-record__chal.is-focus .mn-record__chal-v,
+.mn-record__chal.is-focus .mn-record__chal-car {
+  color: inherit;
 }
 
 /* ── 통산 통계(기록지의 맨 아래 줄: 위아래 헤어라인 사이) ─────────────── */

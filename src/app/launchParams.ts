@@ -5,6 +5,8 @@ export type TimeOfDay = 'day' | 'sunset' | 'night';
 export type Weather = 'clear' | 'rain' | 'fog' | 'snow';
 /** 저사양 품질 안내: auto(메뉴에서 재고 느리면 묻는다) · off(perfcheck=0) · slow(perfcheck=slow, 재지 않고 느리다고 친다 — 시험용). */
 export type PerfCheck = 'auto' | 'off' | 'slow';
+/** 달리는 종류: race(레이스) · challenge(기록 도전 — 혼자 한 바퀴를 내 최고 기록의 반투명한 차와). */
+export type RaceMode = 'race' | 'challenge';
 
 const TIMES: readonly TimeOfDay[] = ['day', 'sunset', 'night'];
 const WEATHERS: readonly Weather[] = ['clear', 'rain', 'fog', 'snow'];
@@ -37,6 +39,13 @@ export interface LaunchParams {
   autoResolution: boolean;
   /** 저사양 품질 안내(perfcheck). */
   perfCheck: PerfCheck;
+  /** 달리는 종류(mode, 기본 race · 모르는 값도 race). challenge면 메뉴 없이 기록 도전을 바로 시작한다. */
+  mode: RaceMode;
+  /**
+   * 자동 주행 기록 도전 판도 조작 기록을 남긴다(keepinputs, 시험용). 개발·시험 빌드에서만 쓰고 배포 빌드는 무시한다
+   * (`keepsChallengeInputs`) — 시험이 그 기록을 다시 달려 Game 루프가 차를 직접 건드리지 않는지 본다.
+   */
+  keepInputs: boolean;
 }
 
 function pickOne<T extends string>(value: string | null, allowed: readonly T[]): T | undefined {
@@ -87,5 +96,7 @@ export function parseLaunchParams(search: string): LaunchParams {
     quality: pickOne(q.get('quality'), QUALITY_LEVELS),
     autoResolution: !q.has('drs') || flag(q, 'drs'),
     perfCheck: perfCheckParam(q.get('perfcheck')),
+    mode: q.get('mode') === 'challenge' ? 'challenge' : 'race',
+    keepInputs: flag(q, 'keepinputs'),
   };
 }

@@ -1,11 +1,14 @@
 import './setup.css';
 import { CAR_THUMB, carThumbBox, carThumbUrl } from '../../../data/carThumbs';
+import { surfaceOf } from '../../../data/challenge';
 import type { TrackDef } from '../../../data/tracks/types';
+import { STORAGE_WARNING } from '../../copy';
 import { h, svg } from '../../kit/dom';
 import { TRACK_MAP_H, button, cells, segmented, trackHead, type Choice, type PickHandle } from '../../kit/parts';
 import { LAP_CHOICES, OPPONENT_CHOICES, PAINTS, TIME_CHOICES, WEATHER_CHOICES, paintCss } from '../model';
 import type { Prompt } from '../../kit/promptBar';
-import type { ScreenRender } from '../types';
+import type { MenuContext, RaceKind, ScreenRender } from '../types';
+import { challengeTarget, surfaceLine, type TargetNote } from './challengeModel';
 import { backPrompt, frame, isSelectKey } from './common';
 import { setupKeys, type SetupSpot } from './setupFocus';
 import { icon, type IconName } from './setupIcons';
@@ -31,6 +34,50 @@ function asNumerals(pick: PickHandle<number>, choices: readonly Choice<number>[]
   });
 }
 
+/** 깨진 기록을 버렸다는 알림(설계 문서 2-6). 저장 불가 경고는 기록 화면과 같은 문장(STORAGE_WARNING). */
+const DROPPED_NOTE = '저장된 기록을 읽지 못해 지웠습니다';
+
+/**
+ * 목표 줄의 맥락 하나. 차만 다르면 한 줄: 좁은 창에서 긴 차 이름(「Mercedes-AMG GT Black Series로 세운 기록」)은 이름만 줄이고
+ * 뒷말(「로 세운 기록」)은 남긴다. 차·보조가 둘 다 다르면 나눔표 뒤에서 두 줄(「차 이름 ·」 / 「주행 보조 ‘끔’으로 세운 기록」) —
+ * 한 줄로는 1920 창에서도 차 이름이 잘렸다. 두 줄이면 목표 줄이 약 8px 늘지만 1280×650에서도 출발 줄이 조작 안내 줄 위에 남는다
+ * (setup.browser.test가 지킨다). 차 이름은 단보다 길 때만 줄인다.
+ * 온전한 글은 마우스를 올리면(title)·읽어 주는 글(textContent). 플레이에 영향이 없는 맥락(minor — 「업데이트 전 기록」)은 작게.
+ */
+function goalNote(note: TargetNote): HTMLElement {
+  const el = h('span', `mn-setup__goal-note${note.minor ? ' is-minor' : ''}`);
+  el.title = note.text;
+  const car = note.car;
+  if (car?.sep !== undefined) {
+    el.classList.add('is-split');
+    const line = h('span', 'mn-setup__goal-line', el);
+    h('span', 'mn-setup__goal-car', line, car.name);
+    h('span', 'mn-setup__goal-sep', line, car.sep);
+    // 줄 사이 빈칸: 화면에는 안 보이고(격자 칸 사이 공백은 그리지 않는다) 읽어 주는 글을 온전한 문장으로 잇는다.
+    el.append(' ');
+    h('span', 'mn-setup__goal-rest', el, car.rest);
+  } else if (car) {
+    h('span', 'mn-setup__goal-car', el, car.name);
+    h('span', 'mn-setup__goal-rest', el, car.rest);
+  } else el.textContent = note.text;
+  return el;
+}
+
+/** 맥락이 화면에 차지하는 줄 수(두 줄로 놓는 차·보조 맥락은 2). 한 줄일 때만 목표 시각과 기준선을 맞춘다. */
+const noteLines = (notes: readonly TargetNote[]): number => notes.reduce((n, note) => n + (note.car?.sep !== undefined ? 2 : 1), 0);
+
+/**
+ * 기록 도전 설정의 저장 경고(설정 화면에서 미리 알린다 — 설계 2-6). 깨진 기록을 버렸다는 알림은 한 번만: 보인 뒤 내린다.
+ */
+function storageWarnings(ctx: MenuContext): string[] {
+  const ghosts = ctx.on.ghosts;
+  if (!ghosts) return [];
+  const out: string[] = [];
+  if (!ghosts.persistent) out.push(STORAGE_WARNING);
+  if (ghosts.takeDropped()) out.push(DROPPED_NOTE);
+  return out;
+}
+
 /**
  * 레이스 설정: 위에서 아래로 트랙 → 조건(시간대·날씨) → 형식(랩·상대) → 차 → 출발.
  * 조작은 한 가지다 — ↑↓로 항목, ←→로 값. 시간대·날씨는 값을 옮기는 즉시 뒤의 장면이 바뀐다.
@@ -38,15 +85,22 @@ function asNumerals(pick: PickHandle<number>, choices: readonly Choice<number>[]
  * 값 줄에서 Enter·Space는 출발 버튼으로 포커스를 옮긴다(값은 ←→가 이미 골랐다) — 조작 안내 줄에 그렇게 쓰여 있다.
  *
  * tracks: 고를 수 있는 트랙. 둘 이상이면 "트랙" 줄(작은 지도 칸)이 생기고, 하나면 카드만 보인다.
+ *
+ * kind = 'challenge'면 기록 도전 설정(같은 부품, 설계 2-1): 제목 「기록 도전」, 랩·상대 줄과 레이스 최고 랩 칸이 없다.
+ * 날씨 줄 아래 접지력 대신 어느 노면 기록과 겨루는지 한 문장, 그 아래 목표 줄
+ * (이 칸의 최고 기록 + 다른 차·보조·업데이트 전이면 그 맥락) + 저장 경고. 출발은 기록 도전으로.
+ * 고르는 데 필요 없는 설명(시간대가 기록에 영향이 없다, 레이스 기록과 따로 센다)은 쓰지 않는다(사용자 결정 2026-12-05).
  */
-export function createSetup(tracks: readonly TrackDef[]): ScreenRender {
+export function createSetup(tracks: readonly TrackDef[], kind: RaceKind = 'race'): ScreenRender {
+  const challenge = kind === 'challenge';
   return (ctx, root) => {
     const save = ctx.save;
     const last = save.data.last;
     let track = tracks.find((t) => t.id === last.trackId) ?? tracks[0];
 
-    const body = frame(root, '레이스 설정');
+    const body = frame(root, challenge ? '기록 도전' : '레이스 설정');
     body.classList.add('mn-setup');
+    if (challenge) body.classList.add('mn-setup--challenge');
 
     // ── 트랙 카드: 트랙 머리(큰 지도 + 이름, 킷 공용) + 수치 ───────────
     // 지도 칸의 폭은 아래 격자의 칸 수로 잡는다(setup.css) — 이름·수치의 왼쪽 끝이 격자의 칸 줄과 맞는다.
@@ -79,8 +133,7 @@ export function createSetup(tracks: readonly TrackDef[]): ScreenRender {
           save.update((d) => (d.last.trackId = id));
           ctx.on.previewTrack(id);
           drawTrack();
-          drawBest();
-          drawDistance();
+          redraw.forEach((draw) => draw());
         },
       });
       pick.options.forEach((opt, i) => {
@@ -97,9 +150,12 @@ export function createSetup(tracks: readonly TrackDef[]): ScreenRender {
     if (track) ctx.on.previewTrack(track.id);
 
     const preview = (): void => ctx.on.previewConditions(last.timeOfDay, last.weather);
+    /** 트랙·날씨가 바뀌면 다시 그릴 것(레이스: 총 거리·최고 랩, 기록 도전: 노면 줄·목표). */
+    const redraw: (() => void)[] = [];
 
+    const timeRow = addRow('시간대');
     withIcons(
-      segmented(addRow('시간대'), {
+      segmented(timeRow, {
         label: '시간대',
         cls: 'mn-setup__cond',
         choices: TIME_CHOICES,
@@ -122,53 +178,111 @@ export function createSetup(tracks: readonly TrackDef[]): ScreenRender {
         onChange: (v) => {
           save.update((d) => (d.last.weather = v));
           preview();
-          drawEffect();
+          redraw.forEach((draw) => draw());
         },
       }),
       WEATHER_CHOICES,
     );
-    // 날씨가 주행에 주는 영향 한 줄: 노면 · "접지력" + 그 막대 + 값(막대는 제 이름 뒤에 온다).
-    const effect = h('div', 'mn-setup__effect', weatherRow);
-    effect.setAttribute('aria-live', 'polite');
-    const effectText = h('span', 'mn-setup__effect-t', effect);
-    const gripBar = h('span', 'mn-setup__grip', effect);
-    gripBar.setAttribute('aria-hidden', 'true');
-    const gripFill = h('span', 'mn-setup__gripfill', gripBar);
-    const effectValue = h('span', 'mn-setup__effect-v', effect);
+    if (challenge) addChallengeRows();
+    else addRaceRows();
 
-    const lapRow = addRow('랩 수');
-    asNumerals(
-      segmented(lapRow, {
-        label: '랩 수',
-        cls: 'mn-setup__nums',
-        choices: LAP_CHOICES,
-        value: last.laps,
-        onChange: (v) => {
-          save.update((d) => (d.last.laps = v));
-          drawDistance();
-        },
-      }),
-      LAP_CHOICES,
-      '랩',
-    );
-    const distance = addAside(lapRow);
+    function addRaceRows(): void {
+      // 날씨가 주행에 주는 영향 한 줄: 노면 · "접지력" + 그 막대 + 값(막대는 제 이름 뒤에 온다).
+      const effect = h('div', 'mn-setup__effect', weatherRow);
+      effect.setAttribute('aria-live', 'polite');
+      const effectText = h('span', 'mn-setup__effect-t', effect);
+      const gripBar = h('span', 'mn-setup__grip', effect);
+      gripBar.setAttribute('aria-hidden', 'true');
+      const gripFill = h('span', 'mn-setup__gripfill', gripBar);
+      const effectValue = h('span', 'mn-setup__effect-v', effect);
 
-    const rivalRow = addRow('상대 차');
-    asNumerals(
-      segmented(rivalRow, {
-        label: '상대 차',
-        cls: 'mn-setup__nums',
-        choices: OPPONENT_CHOICES,
-        value: last.opponents,
-        onChange: (v) => {
-          save.update((d) => (d.last.opponents = v));
-          drawGrid();
-        },
-      }),
-      OPPONENT_CHOICES,
-      '대',
-    );
-    const grid = addAside(rivalRow);
+      const lapRow = addRow('랩 수');
+      asNumerals(
+        segmented(lapRow, {
+          label: '랩 수',
+          cls: 'mn-setup__nums',
+          choices: LAP_CHOICES,
+          value: last.laps,
+          onChange: (v) => {
+            save.update((d) => (d.last.laps = v));
+            drawDistance();
+          },
+        }),
+        LAP_CHOICES,
+        '랩',
+      );
+      const distance = addAside(lapRow);
+
+      const rivalRow = addRow('상대 차');
+      asNumerals(
+        segmented(rivalRow, {
+          label: '상대 차',
+          cls: 'mn-setup__nums',
+          choices: OPPONENT_CHOICES,
+          value: last.opponents,
+          onChange: (v) => {
+            save.update((d) => (d.last.opponents = v));
+            drawGrid();
+          },
+        }),
+        OPPONENT_CHOICES,
+        '대',
+      );
+      const grid = addAside(rivalRow);
+
+      function drawEffect(): void {
+        const e = weatherEffect(last.weather, last.timeOfDay);
+        gripFill.style.setProperty('--v', String(e.grip));
+        effectText.textContent = `${e.surface} · 접지력 `;
+        effectValue.textContent = e.gripValue;
+        effectValue.className = `mn-setup__effect-v${e.reduced ? ' k-num is-reduced' : ''}`;
+      }
+      function drawDistance(): void {
+        const c = distanceCell(last.laps, track ? trackFacts(track).lengthKm : 0);
+        distance.k.textContent = c.k;
+        distance.v.textContent = c.v;
+      }
+      function drawGrid(): void {
+        const c = gridCell(last.opponents);
+        grid.k.textContent = c.k;
+        grid.v.textContent = c.v;
+      }
+      redraw.push(drawEffect, drawDistance);
+      drawEffect();
+      drawDistance();
+      drawGrid();
+    }
+
+    /** 기록 도전: 날씨 줄 아래 노면 줄, 목표 줄(+ 저장 경고). 목표 줄은 읽기만 한다(포커스 대상 아님). */
+    function addChallengeRows(): void {
+      const surface = h('div', 'mn-setup__surface', weatherRow);
+      surface.setAttribute('aria-live', 'polite');
+
+      const goalRow = h('div', 'mn-setup__row mn-setup__goal k-enter', rows);
+      goalRow.setAttribute('role', 'group');
+      goalRow.setAttribute('aria-label', '목표');
+      h('span', 'mn-setup__k mn-setup__goal-k', goalRow, '목표').setAttribute('aria-hidden', 'true');
+      const goalBody = h('div', 'mn-setup__goal-body', goalRow);
+      goalBody.setAttribute('aria-live', 'polite');
+      const goalValue = h('span', 'mn-setup__goal-v', goalBody);
+      const goalNotes = h('div', 'mn-setup__goal-notes', goalBody);
+      for (const warn of storageWarnings(ctx)) h('p', 'mn-warn mn-setup__warn', goalBody, warn);
+
+      function drawSurface(): void {
+        surface.replaceChildren(h('span', '', undefined, surfaceLine(last.weather)));
+      }
+      function drawGoal(): void {
+        const slot = track ? ctx.on.ghosts?.slot(track.id, surfaceOf(last.weather)) : undefined;
+        const t = challengeTarget(slot, { carId: ctx.car.id, assists: save.data.settings.assists });
+        goalValue.textContent = t.time ?? t.goal;
+        goalValue.className = t.time ? 'mn-setup__goal-v k-num' : 'mn-setup__goal-v is-empty';
+        goalNotes.replaceChildren(...t.notes.map(goalNote));
+        goalBody.classList.toggle('is-single', noteLines(t.notes) === 1);
+      }
+      redraw.push(drawSurface, drawGoal);
+      drawSurface();
+      drawGoal();
+    }
 
     h('div', 'mn-setup__rule k-enter', body);
 
@@ -203,13 +317,26 @@ export function createSetup(tracks: readonly TrackDef[]): ScreenRender {
     // 버튼 줄: 위의 설정 줄에서 내려오면 가까운 버튼이 아니라 출발이 포커스를 받는다.
     const actions = h('div', 'mn-setup__actions k-enter', foot);
     actions.dataset.navGroup = '';
-    const go = button(actions, '출발', () => ctx.startRace(), 'go');
+    const go = button(actions, '출발', () => (challenge ? ctx.startChallenge() : ctx.startRace()), 'go');
     go.dataset.navEntry = '';
     button(actions, '차 바꾸기', () => ctx.go('garage'));
-    const best = h('div', 'mn-setup__best', actions);
-    const bestLabel = h('span', 'mn-setup__best-k', best);
-    const bestTime = h('span', 'mn-setup__best-v k-num', best);
-    const bestMeta = h('span', 'mn-setup__best-m', best);
+    // 이 트랙의 레이스 최고 랩(레이스만 — 기록 도전은 정지 출발 한 바퀴라 따로 센다, 목표 줄이 그 기록이다).
+    if (!challenge) {
+      const best = h('div', 'mn-setup__best', actions);
+      const bestLabel = h('span', 'mn-setup__best-k', best);
+      const bestTime = h('span', 'mn-setup__best-v k-num', best);
+      const bestMeta = h('span', 'mn-setup__best-m', best);
+      const drawBest = (): void => {
+        const lap = track ? bestLap(save.data, track.id) : null;
+        // 기록이 있으면: 이름표 옆에 그때의 조건, 시간 아래에 그 차. 없으면 어떻게 생기는지 알려 준다.
+        bestLabel.textContent = lap ? `최고 랩 · ${lap.conditions}` : '최고 랩';
+        bestTime.textContent = lap?.time ?? '아직 없음';
+        bestTime.className = lap ? 'mn-setup__best-v k-num' : 'mn-setup__best-v is-empty';
+        bestMeta.textContent = lap?.car ?? '완주하면 여기에 남습니다';
+      };
+      redraw.push(drawBest);
+      drawBest();
+    }
 
     // ── 바뀐 곳만 다시 그린다 ──────────────────────────────────────────
     function drawTrack(): void {
@@ -219,36 +346,7 @@ export function createSetup(tracks: readonly TrackDef[]): ScreenRender {
       card.el.style.setProperty('--cols', trackAspect(track) > WIDE_TRACK ? '2' : '1');
       facts.set(trackFactCells(track));
     }
-    function drawEffect(): void {
-      const e = weatherEffect(last.weather, last.timeOfDay);
-      gripFill.style.setProperty('--v', String(e.grip));
-      effectText.textContent = `${e.surface} · 접지력 `;
-      effectValue.textContent = e.gripValue;
-      effectValue.className = `mn-setup__effect-v${e.reduced ? ' k-num is-reduced' : ''}`;
-    }
-    function drawDistance(): void {
-      const c = distanceCell(last.laps, track ? trackFacts(track).lengthKm : 0);
-      distance.k.textContent = c.k;
-      distance.v.textContent = c.v;
-    }
-    function drawGrid(): void {
-      const c = gridCell(last.opponents);
-      grid.k.textContent = c.k;
-      grid.v.textContent = c.v;
-    }
-    function drawBest(): void {
-      const lap = track ? bestLap(save.data, track.id) : null;
-      // 기록이 있으면: 이름표 옆에 그때의 조건, 시간 아래에 그 차. 없으면 어떻게 생기는지 알려 준다.
-      bestLabel.textContent = lap ? `최고 랩 · ${lap.conditions}` : '최고 랩';
-      bestTime.textContent = lap?.time ?? '아직 없음';
-      bestTime.className = lap ? 'mn-setup__best-v k-num' : 'mn-setup__best-v is-empty';
-      bestMeta.textContent = lap?.car ?? '완주하면 여기에 남습니다';
-    }
     drawTrack();
-    drawEffect();
-    drawDistance();
-    drawGrid();
-    drawBest();
 
     // ── Enter와 조작 안내 줄: 포커스가 놓인 자리에 따라 ←→ · Enter가 하는 일이 다르다(setupFocus.ts) ──
     const spot = (): SetupSpot => {
@@ -291,3 +389,6 @@ export function createSetup(tracks: readonly TrackDef[]): ScreenRender {
 }
 
 export const setup: ScreenRender = createSetup(selectableTracks());
+
+/** 기록 도전 설정(메인의 「기록 도전」, 일시정지·결과의 「트랙·차 바꾸기」, 기록 화면의 기록 도전 줄). */
+export const challenge: ScreenRender = createSetup(selectableTracks(), 'challenge');

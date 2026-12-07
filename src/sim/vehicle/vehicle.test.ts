@@ -396,3 +396,93 @@ describe('드리프트 유지와 탈출(게임 보정 차)', () => {
     expect(counter).toBeLessThan(release);
   });
 });
+
+describe('다시 놓기(placeAt): 새 차와 같은 상태', () => {
+  const track = flatTrack();
+  const params = calibrate(CARS.find((c) => c.id === 'porsche-911-gt3-rs')!);
+
+  /** 후진으로 물러났다가, 가속하다 핸드브레이크로 미끄러지며 변속 중인 순간까지 몬 차. */
+  function busyCar(): Vehicle {
+    const v = new Vehicle(params);
+    v.placeAt(track, 0);
+    // 정지에서 제동을 누르고 있으면 후진 기어로 들어가 물러난다. 가속하면 멈춰 서서 다시 1단.
+    const env = { track, gripScale: 1, assists: FULL_ASSISTS };
+    const back = { ...emptyInput(), brake: 1 };
+    for (let i = 0; i < 120 && v.gearbox.gear !== -1; i++) v.step(DT, back, env);
+    expect(v.gearbox.gear).toBe(-1);
+    run(v, track, 0.5, { brake: 1 });
+    expect(v.speed).toBeLessThan(-1);
+    const gas = { ...emptyInput(), throttle: 1 };
+    for (let i = 0; i < 240 && v.gearbox.gear === -1; i++) v.step(DT, gas, env);
+    expect(v.gearbox.gear).toBe(1);
+    const boost = { ...emptyInput(), throttle: 1, nitro: true };
+    for (let i = 0; i < 600 && v.speed < 27; i++) v.step(DT, boost, env);
+    run(v, track, 0.3, { throttle: 1, steer: -1, handbrake: true });
+    const inp = { ...emptyInput(), throttle: 1, steer: -1 };
+    for (let i = 0; i < 1200 && !(v.gearbox.shifting && (v.drifting || v.driftMode)); i++) v.step(DT, inp, env);
+    return v;
+  }
+
+  /** 정해 둔 조작: 가속 → 핸드브레이크 드리프트 → 제동 → 부스트 가속. */
+  function scripted(t: number, out: DriverInput): DriverInput {
+    Object.assign(out, emptyInput());
+    if (t < 400) out.throttle = 1;
+    else if (t < 440) Object.assign(out, { throttle: 1, steer: -1, handbrake: true });
+    else if (t < 800) Object.assign(out, { throttle: 1, steer: -1 });
+    else if (t < 1000) out.brake = 1;
+    else Object.assign(out, { throttle: 1, steer: 0.5, nitro: true });
+    return out;
+  }
+
+  it('변속·드리프트 도중에 다시 놓아도 새 차와 비트 단위로 같게 달린다(부스트 게이지만 이어진다)', () => {
+    const a = busyCar();
+    expect(a.gearbox.shifting).toBe(true);
+    expect(a.drifting || a.driftMode).toBe(true);
+    a.placeAt(track, 0);
+    const b = new Vehicle(params);
+    b.placeAt(track, 0);
+    b.nitro = a.nitro;
+    const ia = emptyInput();
+    const ib = emptyInput();
+    for (let t = 0; t < 1500; t++) {
+      a.step(DT, scripted(t, ia), { track, gripScale: 1, assists: FULL_ASSISTS });
+      b.step(DT, scripted(t, ib), { track, gripScale: 1, assists: FULL_ASSISTS });
+      if (a.x !== b.x || a.z !== b.z || a.yaw !== b.yaw || a.speed !== b.speed || a.rpm !== b.rpm) {
+        expect.fail(`틱 ${t}에서 갈라졌다: Δx ${a.x - b.x}, Δspeed ${a.speed - b.speed}, Δrpm ${a.rpm - b.rpm}`);
+      }
+    }
+    expect(a.nitro).toBe(b.nitro);
+  });
+
+  /** 정지에서 제동을 잠깐 눌러 후진 타이머가 도는 중인 차(후진 기어로 들어가면 타이머는 0으로 돌아간다). */
+  function aboutToReverse(): Vehicle {
+    const v = new Vehicle(params);
+    v.placeAt(track, 0);
+    run(v, track, 0.1, { brake: 1 });
+    return v;
+  }
+
+  const state = (v: Vehicle): Record<string, unknown> => {
+    const { scratch: _s, force: _f, ...rest } = v as unknown as Record<string, unknown>;
+    return rest;
+  };
+
+  it('다시 놓은 차의 상태 값이 모두 새 차와 같다(스텝마다 덮어쓰는 계산용 버퍼 빼고)', () => {
+    const a = busyCar();
+    a.placeAt(track, 0);
+    const b = new Vehicle(params);
+    b.placeAt(track, 0);
+    b.nitro = a.nitro;
+    expect(state(a)).toEqual(state(b));
+  });
+
+  it('후진으로 들어가기 직전에 다시 놓아도 상태 값이 새 차와 같다', () => {
+    const a = aboutToReverse();
+    expect(a.gearbox.gear).toBe(1);
+    expect(state(a).reverseTimer).toBeGreaterThan(0);
+    a.placeAt(track, 0);
+    const b = new Vehicle(params);
+    b.placeAt(track, 0);
+    expect(state(a)).toEqual(state(b));
+  });
+});

@@ -1,0 +1,24 @@
+{
+  "sim": 1,
+  "hash": "7ec50e355225570e1881d6ec2107cb7c598af2c7109b3d228331d6bd335e898d",
+  "parts": {
+    "car:mazda-rx7": "cf10d8099b272b0b070ca8c31cd3fba5b46c2cf4816eea6b08980319c9a3ca00",
+    "car:ford-mustang-gt500": "967c6aa64f478c945efa42892b7821539fe5faa81090c626266f0064e2c809c7",
+    "car:bmw-m4-csl": "6813b45d679a080a757119e0db14e5ef6b62a5b273fb3969967d210a5c468315",
+    "car:porsche-taycan-turbo-gt": "c84262724e6390b9e09d4140eb4eaa126488b3445a0a478a319978598467d1b0",
+    "car:nissan-gtr-nismo": "49f497a6aa3734d0d7e3c94f749bef33b3d2e15794d57ca3f8fe22259c633ce2",
+    "car:audi-r8-v10": "c7b36f58bf6e0f2d5019500b960f2733b8d705ac149aadfb3afc2f68d99f323b",
+    "car:porsche-911-gt3-rs": "027dccaa541ce867a76d31c881fa0c80fb577b87852b5afe9b2f07dd83f6cc3f",
+    "car:mercedes-amg-gt-black-series": "69c45e2b6343e7521f026f7267633be5332ba54d8267db1941e6117720133e2d",
+    "car:ferrari-812-competizione": "8045166002b699daea248d0dab00af3c1db68b449b006fe1dd93f0f4249f5cd8",
+    "car:mclaren-720s": "c291ca75d02e9ca5912b054bc21455bf73c63520eade0c9c5c351494fe7cc174",
+    "car:lamborghini-aventador-svj": "1c1f637839215b569518d3ad6fcbfce6d9d4f7a246a068b5fb10632bd45451da",
+    "car:bugatti-chiron-super-sport": "3c42cd092b94aebbe8545daf425474bd17a07c7f64568d3c2a936fc03929aca1",
+    "surfaceGrip": "4d60ed0d0a23403ca420e94654b38d1676ec19b13b075a473d3098e8548ab2ad",
+    "assists": "f4a9b47ebf8f825652acfd8501dd4808ecd460ea0cdaef1b8da6391b018a46ce",
+    "track:coast": "2616999000ff5d5dae9e9b8e0c6bedd60d3f529740e5e732462c39e265c61d93",
+    "track:city": "dcfb55d7de8558722570683298ee7324cc6b057c3c45b19d54283d2ac10e5d64",
+    "track:proving": "f60eaf63bcda6a3bd89de9ee3bbd140ce311c910e9e4a48bd5cfb38bef13c492",
+    "constants": "7d20f035bc6decea3768718704ac2648a01d71b248972e79578631ddb35c8217"
+  }
+}

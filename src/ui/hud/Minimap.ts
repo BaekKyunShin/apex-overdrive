@@ -30,8 +30,10 @@ export class Minimap {
   private readonly startBase: SVGPathElement;
   private readonly start: SVGPathElement;
   private readonly rivalLayer: SVGGElement;
+  private readonly ghostLayer: SVGGElement;
   private readonly playerLayer: SVGGElement;
   private readonly rivals: MarkerEl[] = [];
+  private readonly ghosts: MarkerEl[] = [];
   private readonly players: MarkerEl[] = [];
   private readonly p: Point2 = { x: 0, y: 0 };
   private fit: MapFit | null = null;
@@ -48,6 +50,8 @@ export class Minimap {
     this.startBase = svg('path', { class: 'hud-map__start-base', d: '' }, rot);
     this.start = svg('path', { class: 'hud-map__start', d: '' }, rot);
     this.rivalLayer = svg('g', { class: 'hud-map__rivals' }, s);
+    // 반투명한 차 고리는 플레이어 화살 아래 층(나란히 달리면 화살이 고리 안에 든다).
+    this.ghostLayer = svg('g', { class: 'hud-map__ghosts' }, s);
     this.playerLayer = svg('g', { class: 'hud-map__players' }, s);
   }
 
@@ -86,25 +90,36 @@ export class Minimap {
     }
     this.rot.set(`rotate(${n1(mapRotationDeg(this.yaw))})`);
     let rivals = 0;
+    let ghosts = 0;
     let players = 0;
     for (const m of markers) {
-      const el = m.kind === 'player' ? this.marker(this.players, players++, true) : this.marker(this.rivals, rivals++, false);
+      const el =
+        m.kind === 'player'
+          ? this.marker(this.players, players++, 'player')
+          : m.kind === 'ghost'
+            ? this.marker(this.ghosts, ghosts++, 'ghost')
+            : this.marker(this.rivals, rivals++, 'rival');
       projectToMap(m.x, m.z, fit, this.yaw, this.p);
       el.transform.set(`translate(${n1(this.p.x)} ${n1(this.p.y)}) rotate(${n1(markerRotationDeg(m.yaw, this.yaw))})`);
       el.hidden.set(false);
     }
     for (let i = rivals; i < this.rivals.length; i++) this.rivals[i]!.hidden.set(true);
+    for (let i = ghosts; i < this.ghosts.length; i++) this.ghosts[i]!.hidden.set(true);
     for (let i = players; i < this.players.length; i++) this.players[i]!.hidden.set(true);
   }
 
   /** 표식은 처음 필요할 때 만들어 풀에 두고 재사용한다. */
-  private marker(pool: MarkerEl[], i: number, player: boolean): MarkerEl {
+  private marker(pool: MarkerEl[], i: number, kind: MinimapMarker['kind']): MarkerEl {
     const existing = pool[i];
     if (existing) return existing;
-    const layer = player ? this.playerLayer : this.rivalLayer;
-    const g = svg('g', { class: `hud-map__marker ${player ? 'is-player' : 'is-rival'}` }, layer);
-    if (player) svg('path', { d: 'M0 -11L8 8L0 3.8L-8 8Z' }, g);
-    else svg('circle', { r: 4.4 }, g);
+    const layer = kind === 'player' ? this.playerLayer : kind === 'ghost' ? this.ghostLayer : this.rivalLayer;
+    const g = svg('g', { class: `hud-map__marker is-${kind}` }, layer);
+    if (kind === 'player') svg('path', { d: 'M0 -11L8 8L0 3.8L-8 8Z' }, g);
+    else if (kind === 'ghost') {
+      // 고리: 먹색 판(테 + 지도 바탕색으로 채운 속 — 흰 트랙 선이 고리 속으로 비치지 않게) 위에 흰 고리.
+      svg('circle', { class: 'hud-map__ghost-edge', r: 6 }, g);
+      svg('circle', { class: 'hud-map__ghost-ring', r: 6 }, g);
+    } else svg('circle', { r: 4.4 }, g);
     const el = { transform: new AttrSlot(g, 'transform'), hidden: new HiddenSlot(g) };
     pool.push(el);
     return el;

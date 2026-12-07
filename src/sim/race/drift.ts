@@ -85,3 +85,8 @@ export class DriftScore {
     this.gap = 0;
   }
 }
+
+/** 드리프트 확정 니트로 보너스(탱크 비율): 확정 점수에 비례, 5000점이 탱크 하나. */
+export function driftNitro(points: number): number {
+  return points / 5000;
+}

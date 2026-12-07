@@ -67,6 +67,13 @@ export class Gearbox {
     return this.shiftTimer > 0;
   }
 
+  /** 새 기어박스와 같은 상태로(1단, 변속 중 아님). 차를 다시 놓을 때 쓴다. */
+  reset(): void {
+    this.gear = 1;
+    this.shiftTimer = 0;
+    this.cooldown = 0;
+  }
+
   /** 클러치가 붙어 있을 때 바퀴 속도로 정해지는 엔진 rpm. 후진은 1단 비율. */
   rpmAt(speed: number, gear = this.gear): number {
     const g = gear < 1 ? 0 : gear - 1;

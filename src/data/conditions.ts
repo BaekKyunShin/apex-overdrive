@@ -1,5 +1,6 @@
 import type { TimeOfDay, Weather } from '../app/launchParams';
 import type { AutoExposureSettings } from '../render/core/autoExposure';
+import { SURFACE_GRIP, surfaceOf } from './challenge';
 import skyMetaJson from './skyMeta.json';
 
 export type { TimeOfDay, Weather };
@@ -131,7 +132,6 @@ interface WeatherPreset {
   wetness: number;
   precipitation: Precipitation;
   precipitationRate: number;
-  grip: number;
   snowCover: number;
   headlights: boolean;
   /** 자동 노출 기준 보정(스톱): +면 밝은 장면을 밝게 둔다(눈밭에서 사진가가 +1 보정하듯). */
@@ -264,10 +264,10 @@ const TIMES: Record<TimeOfDay, TimePreset> = {
 };
 
 const WEATHER: Record<Weather, WeatherPreset> = {
-  clear: { cloudCover: 0.32, fogMul: 1, sunMul: 1, overcast: 0, overcastLevel: 1, wetness: 0, precipitation: 'none', precipitationRate: 0, grip: 1, snowCover: 0, headlights: false, aeBias: 0 },
-  rain: { cloudCover: 0.92, fogMul: 2.2, sunMul: 0.25, overcast: 0.8, overcastLevel: 0.55, wetness: 1, precipitation: 'rain', precipitationRate: 0.85, grip: 0.82, snowCover: 0, headlights: true, aeBias: -0.5 },
-  fog: { cloudCover: 0.7, fogMul: 6, sunMul: 0.45, overcast: 0.7, overcastLevel: 0.8, wetness: 0.25, precipitation: 'none', precipitationRate: 0, grip: 1, snowCover: 0, headlights: true, aeBias: 0.1 },
-  snow: { cloudCover: 0.85, fogMul: 2.8, sunMul: 0.35, overcast: 0.75, overcastLevel: 0.9, wetness: 0.3, precipitation: 'snow', precipitationRate: 0.7, grip: 0.68, snowCover: 0.85, headlights: true, aeBias: 1 },
+  clear: { cloudCover: 0.32, fogMul: 1, sunMul: 1, overcast: 0, overcastLevel: 1, wetness: 0, precipitation: 'none', precipitationRate: 0, snowCover: 0, headlights: false, aeBias: 0 },
+  rain: { cloudCover: 0.92, fogMul: 2.2, sunMul: 0.25, overcast: 0.8, overcastLevel: 0.55, wetness: 1, precipitation: 'rain', precipitationRate: 0.85, snowCover: 0, headlights: true, aeBias: -0.5 },
+  fog: { cloudCover: 0.7, fogMul: 6, sunMul: 0.45, overcast: 0.7, overcastLevel: 0.8, wetness: 0.25, precipitation: 'none', precipitationRate: 0, snowCover: 0, headlights: true, aeBias: 0.1 },
+  snow: { cloudCover: 0.85, fogMul: 2.8, sunMul: 0.35, overcast: 0.75, overcastLevel: 0.9, wetness: 0.3, precipitation: 'snow', precipitationRate: 0.7, snowCover: 0.85, headlights: true, aeBias: 1 },
 };
 
 /** sRGB 16진으로 고른 색상을 주어진 선형 휘도로 맞춘다. */
@@ -331,6 +331,8 @@ export interface Conditions
   extends Omit<TimePreset, 'headlights' | 'clearSky' | 'aeRefLog2' | 'aeStrength' | 'aeMinEv' | 'aeMaxEv'>,
     Omit<WeatherPreset, 'fogMul' | 'sunMul' | 'headlights' | 'overcastLevel' | 'aeBias'> {
   time: TimeOfDay;
+  /** 노면 접지 배수(물리 gripScale): 날씨의 노면(surfaceOf)으로 SURFACE_GRIP(src/data/challenge.ts)에서 읽는다 — 원본은 그 한 곳. */
+  grip: number;
   /** 눈 적응(자동 노출) 설정. */
   autoExposure: AutoExposureSettings;
   weather: Weather;
@@ -407,6 +409,7 @@ export function resolveConditions(time: TimeOfDay, weather: Weather): Conditions
     skyRotationDeg: t.sunAzimuthDeg - meta.sun.azimuthDeg,
     time,
     weather,
+    grip: SURFACE_GRIP[surfaceOf(weather)],
     sunColor,
     sunIntensity: t.sunIntensity * w.sunMul,
     // 계산 하늘(사진이 도착하기 전): 흐린 밤은 사진과 같은 도시 불빛 색에서 출발한다.

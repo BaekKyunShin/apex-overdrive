@@ -1,0 +1,216 @@
+import { fromBase64, toBase64 } from '../core/base64';
+import { surfaceOf } from '../data/challenge';
+import type { TimeOfDay, Weather } from '../data/conditions';
+import type { GhostEntry, GhostStore, SubmitResult } from '../save/ghostStore';
+import { decodeMarks, decodeMotion, encodeInputs, encodeMarks, encodeMotion } from '../sim/race/ghostCodec';
+import { GhostPlayback } from '../sim/race/ghostPlayback';
+import { GhostRecorder } from '../sim/race/ghostRecorder';
+import type { SoloRun, SoloTick } from '../sim/race/soloRun';
+import { soloStart, startSoloRun, type SoloStart } from '../sim/race/soloStart';
+import type { Track } from '../sim/track/track';
+import type { AssistLevel } from '../sim/vehicle/assistLevels';
+import type { DriverInput } from '../sim/vehicle/types';
+import type { Vehicle } from '../sim/vehicle/vehicle';
+import { SIM_VERSION } from '../sim/version';
+import { outcomeView, tooLongView, type OutcomeView } from './challengeOutcome';
+
+/** 기록 도전 한 판의 조건(기록에 그대로 남는다). 물리의 그립·보조도 이것(날씨·보조 단계)에서 정한다. */
+export interface ChallengeSetup {
+  carId: string;
+  paint: number;
+  trackId: string;
+  timeOfDay: TimeOfDay;
+  weather: Weather;
+  assists: AssistLevel;
+}
+
+export interface ChallengeOptions {
+  /** 조작 기록을 남기는가(기본 참). 자동 주행 판은 매 틱 조작이 바뀌어 한 바퀴 30만 자가 넘는다 → 거짓(빈 문자열 = 검증 불가 기록). */
+  keepInputs?: boolean;
+}
+
+export interface ChallengeFinish {
+  result: SubmitResult;
+  view: OutcomeView;
+  /** 이번 판의 기록. 기록 한도(10분)를 넘긴 판은 만들지 않는다(undefined). */
+  entry: GhostEntry | undefined;
+  /**
+   * 저장소가 기록을 받았는지(저장소를 못 쓰면 메모리에만 둔 경우도 참 — `store.persistent`).
+   * 거짓이면 모양이 틀린 기록이라 버렸거나, 기록 한도를 넘겨 내지 않았다.
+   */
+  saved: boolean;
+}
+
+function playbackOf(e: GhostEntry): GhostPlayback {
+  return new GhostPlayback(decodeMotion(fromBase64(e.motion)), decodeMarks(fromBase64(e.marks)), e.lapMs);
+}
+
+/**
+ * 기록 도전 한 판 묶음: SoloRun(이번 판) · 기록기 · 목표 재생 · 저장을 묶는다. Game이 부르는 접착부(three 없음).
+ * 다시 시작은 장면을 다시 짓지 않고 reset으로 차와 판만 새로 한다.
+ */
+export class ChallengeSession {
+  /** 이번 판(다시 시작마다 새로). */
+  run: SoloRun;
+  /**
+   * 다음 판의 목표(지금까지의 최고 기록, 없으면 첫 판). 신기록을 내면 finish가 바로 이번 주행으로 바꾼다.
+   * 이번 판(달리는 중·결승 뒤 감속 주행)의 반투명한 차·타워 「목표」·일시정지 줄은 opponent를 읽는다.
+   */
+  target: GhostPlayback | undefined;
+  targetEntry: GhostEntry | undefined;
+  /**
+   * 이 묶음에서 바로 전에 끝낸 판의 시각(없으면 undefined). 못 깬 판이 이보다 빨랐으면 결과 판이 「직전보다 …초 빨라졌습니다」를 쓴다
+   * (타워의 「직전」 칸은 없다).
+   */
+  previousMs: number | undefined;
+  private readonly store: GhostStore;
+  private readonly setup: ChallengeSetup;
+  /** 판마다 차를 세울 시작 상태(soloStart — 검증 서버도 기록의 칸으로 같은 것을 낸다). */
+  private readonly start: SoloStart;
+  private readonly vehicle: Vehicle;
+  private readonly keepInputs: boolean;
+  private readonly recorder = new GhostRecorder();
+  /** 이번 판이 겨루는 기록(판을 준비할 때의 target). finish가 target을 바꿔도 끝난 판은 이것과 견준다. */
+  private against: GhostPlayback | undefined;
+  private againstEntry: GhostEntry | undefined;
+  /** 이번 판을 낸 결과(같은 판에 두 번 내지 않는다). */
+  private outcome: ChallengeFinish | undefined;
+
+  /**
+   * 저장소에서 칸(트랙 × 노면)의 최고 기록을 목표로 풀고, 첫 판을 준비한다(차를 출발 자리에 세운다).
+   * 출발선·시작 자리·그립·보조·부스트는 기록 조건(트랙·차·노면·보조 단계)에서 soloStart로 정해 기록과 물리가 어긋날 수 없다.
+   * track = Game이 setup.trackId의 정의로 지은 트랙, vehicle = setup.carId로 보정한 플레이어 차(판마다 다시 쓴다).
+   */
+  constructor(store: GhostStore, setup: ChallengeSetup, track: Track, vehicle: Vehicle, options: ChallengeOptions = {}) {
+    this.store = store;
+    this.setup = { ...setup };
+    const surface = surfaceOf(setup.weather);
+    this.start = soloStart({ trackId: setup.trackId, carId: setup.carId, surface, assists: setup.assists }, track);
+    this.vehicle = vehicle;
+    this.keepInputs = options.keepInputs ?? true;
+    const best = store.slot(setup.trackId, surface)?.best;
+    if (best) {
+      try {
+        this.target = playbackOf(best);
+        this.targetEntry = best;
+      } catch {
+        // 모양은 맞는데 바이트가 깨진 기록: 저장소에서도 버리고(차별 최고 시각은 남는다) 목표 없이 겨룬다.
+        store.discardBest(setup.trackId, surface);
+      }
+    }
+    this.run = this.prepare();
+  }
+
+  /** 이번 판이 겨루는 기록(반투명한 차·타워 「목표」·일시정지 줄): 달리는 중에도, 결승 뒤 감속 주행 동안에도 판을 준비할 때의 것. */
+  get opponent(): GhostPlayback | undefined {
+    return this.against;
+  }
+
+  get opponentEntry(): GhostEntry | undefined {
+    return this.againstEntry;
+  }
+
+  /**
+   * 다시 시작: 차를 출발 자리에 세우고 새 판을 준비한다. 부스트 게이지까지 새 차와 같게 되돌린다.
+   * 결승선을 지났는데 아직 결과를 내지 않은 판이면 먼저 낸다(바로 다시 시작해도 기록을 잃지 않게).
+   */
+  reset(): void {
+    if (this.run.finished && !this.outcome) this.finish();
+    this.run = this.prepare();
+  }
+
+  private prepare(): SoloRun {
+    const run = startSoloRun(this.start, this.vehicle);
+    this.recorder.begin(run);
+    this.against = this.target;
+    this.againstEntry = this.targetEntry;
+    this.outcome = undefined;
+    return run;
+  }
+
+  /** 출발 신호 뒤 한 틱: run.tick + 기록(결승선을 지난 틱까지만 — 뒤 감속 주행은 남기지 않는다). 돌려준 SoloTick은 다음 틱이 덮어쓴다. */
+  tick(input: DriverInput): SoloTick {
+    const run = this.run;
+    const recording = !run.finished;
+    const r = run.tick(input);
+    if (recording) this.recorder.onTick(run, input, r);
+    return r;
+  }
+
+  /**
+   * 지금 시간 차(ms, 음수 = 앞섬): 마지막으로 지난 10m 표지에서 이번 판과 상대(opponent)의 시각 차.
+   * 양쪽 다 같은 SoloRun 코드가 남긴 표지라, 이 페이지에서 기록한 상대와 똑같이 달리면 정확히 0이다
+   * (저장소에서 푼 상대는 표지가 Float32라 2분 안쪽 시각에서 0.004ms 안팎 어긋날 수 있다). 표지 사이를 보간하면 정지 출발 직후 수십 ms 어긋난다.
+   * 표지마다 바뀌어(빠를 때 1초에 여러 번) 숫자가 튀지 않는다. 상대가 없거나, 출발선(첫 표지) 전이거나, 상대에 그 표지가 없으면 undefined.
+   * 결승선을 지난 뒤로는 상대와의 최종 차.
+   */
+  gapMs(): number | undefined {
+    const t = this.against;
+    if (!t) return undefined;
+    const run = this.run;
+    if (run.lapMs !== undefined) return run.lapMs - t.lapMs;
+    const k = run.marks.length - 1;
+    if (k < 0) return undefined;
+    const at = t.markAt(k);
+    if (at === undefined) return undefined;
+    const gap = run.marks[k]! - at;
+    // 상대는 다음 표지를 이미 지났는데 나는 아직이면 적어도 그만큼은 뒤져 있다(멈추거나 돌아도 숫자가 굳지 않게).
+    const next = t.markAt(k + 1);
+    return next === undefined ? gap : Math.max(gap, run.timeMs - next);
+  }
+
+  /**
+   * 결승선을 지난 직후 한 번: 기록을 저장하고 결과를 돌려준다. 신기록이면 target을 이번 주행으로 바꾼다.
+   * 저장소가 받지 않는 기록(모양이 틀림)이어도 예외 없이 결과 판은 돌려준다(saved = false). 같은 판에 다시 부르면 처음 결과.
+   */
+  finish(): ChallengeFinish {
+    if (this.outcome) return this.outcome;
+    const run = this.run;
+    const lapMs = run.lapMs;
+    if (lapMs === undefined) throw new Error('결승선을 지나기 전에는 기록을 낼 수 없다');
+    const s = this.setup;
+    const surface = surfaceOf(s.weather);
+    if (this.recorder.overLimit) {
+      // 10분이 넘은 판(자리를 비운 판 등): 기록이 잘렸으니 내지 않는다. 지금 칸과 견준 시각만 보이고,
+      // 「직전보다 …초 빨라졌습니다」의 견줄 판(previousMs)으로도 삼지 않는다.
+      const slot = this.store.slot(s.trackId, surface);
+      const result: SubmitResult = { newBest: false, carBest: false, prevBestMs: slot?.best?.lapMs, prevCarBestMs: slot?.carBest[s.carId] };
+      this.outcome = { result, view: tooLongView(result, lapMs), entry: undefined, saved: false };
+      return this.outcome;
+    }
+    const entry: GhostEntry = {
+      format: 1,
+      sim: SIM_VERSION,
+      trackId: s.trackId,
+      surface,
+      carId: s.carId,
+      paint: s.paint,
+      timeOfDay: s.timeOfDay,
+      weather: s.weather,
+      assists: s.assists,
+      lapMs,
+      date: new Date().toISOString(),
+      motion: toBase64(encodeMotion(this.recorder.motion)),
+      inputs: this.keepInputs ? toBase64(encodeInputs(this.recorder.log())) : '',
+      marks: toBase64(encodeMarks(run.marks)),
+    };
+    let result: SubmitResult;
+    let saved = true;
+    try {
+      result = this.store.submit(entry);
+    } catch {
+      // 저장하면 다음에 읽을 때 칸이 통째로 버려질 기록: 저장하지 않고 지금 칸과 견준 결과만 보인다.
+      saved = false;
+      const slot = this.store.slot(s.trackId, surface);
+      result = { newBest: false, carBest: false, prevBestMs: slot?.best?.lapMs, prevCarBestMs: slot?.carBest[s.carId] };
+    }
+    const view = outcomeView(result, lapMs, saved, this.previousMs);
+    if (result.newBest) {
+      this.target = new GhostPlayback(this.recorder.motion.slice(), run.marks.slice(), lapMs);
+      this.targetEntry = entry;
+    }
+    this.previousMs = lapMs;
+    this.outcome = { result, view, entry, saved };
+    return this.outcome;
+  }
+}

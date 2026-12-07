@@ -15,11 +15,25 @@
   --cell-gap: max(3px, calc(6 * var(--pu)));
   /* 격자 한 칸: 네 칸 + 이름표 + 오른쪽 수치가 단 안에 들어가는 폭. */
   --cell-w: min(calc(100 * var(--u)), calc((var(--col-w) - var(--k-w) - var(--aside-w) - 3 * var(--cell-gap)) / 4));
-  --cell-h: max(34px, calc(52 * var(--pu)));
-  --tile-h: max(52px, calc(80 * var(--pu)));
-  --map-h: max(104px, calc(184 * var(--pu)));
-  top: calc(140 * var(--u));
-  bottom: calc(120 * var(--u));
+  /*
+   * 낮은 창(높이 810px 미만, --u가 0.75px에서 멈추는 구간)에서 더 줄이는 양: 높이 810px 이상이면 0이다.
+   * 노트북 창(1280×650 · 1366×657)에서 기록 도전 설정의 긴 경우(안개 + 맥락 둘 + 저장 경고 둘)까지 출발 줄이 조작 안내 줄 위에 남게 한다.
+   * 아래 세 크기와 트랙 수치 위 틈(.mn-setup__facts)의 최솟값도 이만큼(상한까지)만 내린다 — 폭만 좁고 높이는 넉넉한 창(예: 960×1000)은
+   * 원래 최솟값 그대로다.
+   */
+  --squeeze: max(0px, 810px - 100vh);
+  /* 칸 높이: 34px(낮은 창에서 30px)까지. */
+  --cell-h: max(calc(34px - min(4px, var(--squeeze))), calc(52 * var(--pu)));
+  /* 시간대·날씨 칸(아이콘 위, 글자 아래): 52px(낮은 창에서 아이콘 22px + 글자 한 줄이 들어가는 42px)까지. */
+  --tile-h: max(calc(52px - min(10px, var(--squeeze))), calc(80 * var(--pu) - var(--squeeze) * 0.05));
+  /* 지도: 104px(낮은 창에서 트랙 이름·수치 단이 들어가는 88px)까지. */
+  --map-h: max(calc(104px - min(16px, var(--squeeze))), calc(184 * var(--pu) - var(--squeeze) * 0.15));
+  /*
+   * 위아래 끝: 140u · 120u. 낮은 창에서는 --squeeze만큼 조금씩 당겨 단을 늘린다(1280×650에서 제목 아래 12px,
+   * 조작 안내 줄 위 8px — 전에는 출발 버튼이 조작 안내 줄을 덮었다).
+   */
+  top: calc(140 * var(--u) - var(--squeeze) * 0.075);
+  bottom: calc(120 * var(--u) - var(--squeeze) * 0.075);
   justify-content: space-between;
   gap: max(8px, calc(12 * var(--pu)));
 }
@@ -49,7 +63,8 @@
   gap: 0;
 }
 .mn-setup__facts {
-  margin-top: max(10px, calc(24 * var(--pu)));
+  /* 10px까지. 낮은 창에서는 지도와 함께 이 틈도 줄어(6px까지) 카드 높이가 지도(88px 바닥)에 맞는다. */
+  margin-top: max(calc(10px - min(4px, var(--squeeze))), calc(24 * var(--pu) - var(--squeeze) * 0.05));
   flex-wrap: nowrap;
 }
 .mn-setup__facts .k-cell {
@@ -303,6 +318,120 @@
   font-weight: 600;
   line-height: 1.4;
   color: var(--paper);
+}
+
+/* ── 기록 도전 설정(.mn-setup--challenge): 같은 틀에 랩·상대 줄 대신 목표 줄 ─────────────── */
+
+/* 날씨 줄 아래(레이스의 접지력 줄 자리): 어느 노면 기록과 겨루는지 한 문장(안개도 한 줄). */
+.mn-setup__surface {
+  grid-column: 2 / -1;
+  display: grid;
+  align-content: center;
+  min-height: max(22px, calc(32 * var(--pu)));
+  font-size: var(--fs-14);
+  line-height: 1.35;
+  color: var(--paper);
+}
+/*
+ * 목표 줄: 이름표 단에 「목표」, 오른쪽에 이 칸의 최고 기록(가장 큰 숫자, 최고 기록 색) + 그 옆에 맥락(다른 차·보조·업데이트 전),
+ * 그 아래 저장 경고. 맥락을 숫자 옆에 세워 줄이 늘어도 높이가 덜 자란다(노트북 창 1280×650에서 출발 줄이 조작 안내 줄 위에 남게).
+ * 읽기만 한다(포커스 대상 아님).
+ */
+.mn-setup__goal {
+  align-items: baseline;
+  margin-top: max(2px, calc(6 * var(--pu)));
+  padding-top: max(8px, calc(14 * var(--pu)));
+  border-top: 1px solid var(--hair);
+}
+.mn-setup__goal-body {
+  grid-column: 2 / -1;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: max(12px, var(--s-16));
+  min-width: 0;
+}
+.mn-setup__goal-v {
+  font-size: var(--fs-28);
+  font-weight: 700;
+  line-height: 1.1;
+  white-space: nowrap;
+  color: var(--best);
+}
+/* 맥락이 한 줄이면 목표 시각과 같은 기준선에 선다(여러 줄은 가운데 — 줄이 늘어도 높이가 덜 자란다). */
+.mn-setup__goal-body.is-single {
+  align-items: baseline;
+}
+/* 기록이 없을 때: 숫자 대신 한 줄(본문 글꼴), 맥락 칸 없이 줄 폭 전부. */
+.mn-setup__goal-v.is-empty {
+  grid-column: 1 / -1;
+  font-size: var(--fs-16);
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: normal;
+  color: var(--paper);
+}
+.mn-setup__goal-notes {
+  display: grid;
+  min-width: 0;
+}
+.mn-setup__goal-notes:empty {
+  display: none;
+}
+/*
+ * 맥락: 보조 글자보다 한 단계 밝게(본문 단 오른쪽 끝까지 오는 긴 차 이름 — 최고 랩 이름표와 같은 까닭).
+ * 차만 다르면 한 줄: 넘치면 차 이름만 말줄임표로 줄이고 뒷말(「로 세운 기록」)은 남긴다.
+ * 차·보조가 둘 다 다르면(.is-split) 두 줄: 「차 이름 ·」 / 「주행 보조 ‘끔’으로 세운 기록」. 두 줄이면 목표 줄이 약 8px 늘지만
+ * (1280 창, 1920에서는 거의 그대로) 1280×650에서도 출발 줄이 조작 안내 줄 위에 남는다(setup.browser.test가 지킨다).
+ * 차 이름은 단보다 길 때만 줄인다.
+ */
+.mn-setup__goal-note {
+  display: flex;
+  min-width: 0;
+  font-size: var(--fs-12);
+  line-height: 1.3;
+  white-space: nowrap;
+  color: rgba(var(--paper-rgb), 0.86);
+}
+.mn-setup__goal-note.is-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+}
+.mn-setup__goal-line {
+  display: flex;
+  max-width: 100%;
+  min-width: 0;
+}
+.mn-setup__goal-car {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mn-setup__goal-rest,
+.mn-setup__goal-sep {
+  flex: none;
+  white-space: pre;
+}
+/* 둘째 줄: 단보다 길면(아주 좁은 창) 끝을 줄인다 — 줄은 늘 둘. */
+.mn-setup__goal-note.is-split > .mn-setup__goal-rest {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* 「업데이트 전 기록」은 흐리게(플레이에 영향 없는 맥락). */
+.mn-setup__goal-note.is-minor {
+  color: var(--mute);
+}
+.mn-setup__warn {
+  grid-column: 1 / -1;
+  margin: max(4px, calc(8 * var(--pu))) 0 0;
+  font-size: var(--fs-12);
+  line-height: 1.35;
+}
+.mn-setup__warn + .mn-setup__warn {
+  margin-top: max(2px, calc(4 * var(--pu)));
 }
 
 @media (prefers-reduced-motion: reduce) {

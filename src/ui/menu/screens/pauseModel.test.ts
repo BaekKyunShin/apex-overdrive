@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { KeyHint } from '../../hud/ControlsHint';
-import { controlGroups, pressAction, raceCells } from './pauseModel';
+import { controlGroups, pressAction, raceCells, withRetry } from './pauseModel';
 
 /** 일시정지 화면이 받는 목록과 같은 모양(주행 키 + 개발 키가 섞여 있다). */
 const HINTS: readonly KeyHint[] = [
@@ -57,6 +57,18 @@ describe('controlGroups — 조작 안내를 주행 키와 개발 키로 나눈�
   });
 });
 
+describe('withRetry — 기록 도전의 조작 안내에 「다시 시작」 키를 넣는다', () => {
+  it('「도로로 복귀」(R) 바로 뒤에(주행 중 조작 안내와 같은 자리), 원래 목록은 그대로', () => {
+    const out = withRetry(HINTS, 'delete');
+    const r = out.findIndex((h) => h.keys[0] === 'R');
+    expect(out[r + 1]).toEqual({ keys: ['delete'], label: '다시 시작' });
+    expect(out).toHaveLength(HINTS.length + 1);
+    expect(HINTS.some((h) => h.label === '다시 시작')).toBe(false);
+    // 주행 묶음에 들어간다(개발 키가 아니다).
+    expect(controlGroups(out, true)[0]!.hints.map((h) => h.label)).toContain('다시 시작');
+  });
+});
+
 describe('raceCells — 지금 레이스 한 줄(순위 · 랩 · 최고 랩)', () => {
   it('순위는 P3 / 8, 랩은 1 / 3, 최고 랩은 랩 시간 표기', () => {
     expect(raceCells({ position: 3, total: 8, lap: 1, laps: 3, bestLapMs: 87276 })).toEqual([
@@ -77,6 +89,31 @@ describe('raceCells — 지금 레이스 한 줄(순위 · 랩 · 최고 랩)', 
   it('랩은 1 ~ 전체 랩 안으로 맞춘다(출발 전 0, 결승선을 넘은 직후 전체 + 1)', () => {
     expect(raceCells({ position: 2, total: 4, lap: 0, laps: 3 })[1]!.v).toBe('1 / 3');
     expect(raceCells({ position: 2, total: 4, lap: 4, laps: 3 })[1]!.v).toBe('3 / 3');
+  });
+});
+
+describe('raceCells — 기록 도전 한 줄(목표 · 차이)', () => {
+  const C = { position: 1, total: 1, lap: 1, laps: 1, kind: 'challenge' as const };
+
+  it('목표 시각(게임 표기) · 차이(HUD와 같은 표기 — 진짜 빼기 기호, 소수 두 자리). 앞서면 ahead, 뒤지면 behind', () => {
+    expect(raceCells({ ...C, targetMs: 92410, gapMs: -420 })).toEqual([
+      { k: '목표', v: '1:32.410' },
+      { k: '차이', v: '\u22120.42', tone: 'ahead' },
+    ]);
+    expect(raceCells({ ...C, targetMs: 92410, gapMs: 310 })[1]).toEqual({ k: '차이', v: '+0.31', tone: 'behind' });
+  });
+
+  it('보이는 값이 0이면 색 없이 ±0.00', () => {
+    expect(raceCells({ ...C, targetMs: 92410, gapMs: 3 })[1]).toEqual({ k: '차이', v: '\u00b10.00' });
+  });
+
+  it('아직 차이가 없으면(출발 전) 목표만', () => {
+    expect(raceCells({ ...C, targetMs: 92410 })).toEqual([{ k: '목표', v: '1:32.410' }]);
+  });
+
+  it('목표가 없으면(첫 판) 칸이 없다 — 줄을 만들지 않는다(견줄 것이 없다)', () => {
+    expect(raceCells({ ...C, gapMs: -500 })).toEqual([]);
+    expect(raceCells(C)).toEqual([]);
   });
 });
 

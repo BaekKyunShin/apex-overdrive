@@ -47,6 +47,8 @@ export interface SaveData {
   /** 트랙별 최고 랩. */
   records: Record<string, LapRecord>;
   stats: { races: number; wins: number; distanceKm: number };
+  /** 한 번만 보여 주는 안내를 봤는지. challengeIntro = 기록 도전 안내 카드(반투명한 차가 처음 나오는 판). */
+  seen: { challengeIntro: boolean };
 }
 
 export function defaultSave(): SaveData {
@@ -56,6 +58,7 @@ export function defaultSave(): SaveData {
     last: { carId: 'lamborghini-aventador-svj', trackId: DEFAULT_TRACK, timeOfDay: 'sunset', weather: 'clear', laps: 3, opponents: 7 },
     records: {},
     stats: { races: 0, wins: 0, distanceKm: 0 },
+    seen: { challengeIntro: false },
   };
 }
 
@@ -116,6 +119,8 @@ function sanitize(raw: unknown): SaveData {
   d.stats.races = Math.round(num(st.races, 0, 0, 1e9));
   d.stats.wins = Math.round(num(st.wins, 0, 0, 1e9));
   d.stats.distanceKm = num(st.distanceKm, 0, 0, 1e9);
+  // 칸이 없던 옛 저장·잘못된 값은 안 본 것으로 둔다.
+  d.seen.challengeIntro = (r.seen as { challengeIntro?: unknown } | null | undefined)?.challengeIntro === true;
   return d;
 }
 

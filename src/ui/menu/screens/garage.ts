@@ -47,7 +47,7 @@ function swapIn(el: HTMLElement): void {
  *
  * 둘러보기와 결정을 나눈다(`garageModel.ts`).
  * - 띠에서 ←→(Q/E는 등급 건너뛰기)로 옮기는 것은 둘러보기: 배경 차와 정보만 바뀌고, 스탯에 지금 타는 차와의 차이(부호 숫자 −0.6, 단위는 수치 칸에만)가 붙는다.
- * - Enter가 결정: 둘러보는 차면 그 차로 바꿔 저장하고, 이미 타는 차면 레이스 설정으로 간다. 무엇을 하는지는
+ * - Enter가 결정: 둘러보는 차면 그 차로 바꿔 저장하고, 이미 타는 차면 설정 화면(레이스 설정, 기록 도전에서 왔으면 기록 도전)으로 간다. 무엇을 하는지는
  *   조작 안내 줄에 늘 쓰여 있다. 결정하지 않고 나가면 타는 차는 그대로다.
  * - 마우스: 띠의 차를 누르는 것은 둘러보기뿐이다(같은 차를 거듭 눌러도 바꾸거나 떠나지 않는다). 결정은 Enter 안내로 한다
  *   — 조작 안내 줄의 Enter 칸, 그리고 둘러보는 동안 이름 아래에 뜨는 버튼("이 차로 바꾸기"). 지금 타는 차를 볼 때는
@@ -190,7 +190,7 @@ export const garage: ScreenRender = (ctx, root) => {
     return swatches.contains(cur) ? 'paint' : strip.el.contains(cur) ? 'car' : null;
   };
   /** Enter 안내 두 곳(이름 아래 버튼 · 조작 안내 줄)의 말. 띠의 표시(`strip.mark`)가 지금 상태로 고쳐진 뒤에 불러야 한다. */
-  const enterNow = (): EnterLabels => enterLabels(carStatus(flow, CARS), hovered());
+  const enterNow = (): EnterLabels => enterLabels(carStatus(flow, CARS, ctx.preparing), hovered());
 
   const prompts = (enterText: string): Prompt[] => {
     const enter: Prompt = { keys: ['Enter'], label: enterText, action: pressEnter };
@@ -223,7 +223,7 @@ export const garage: ScreenRender = (ctx, root) => {
   /** 보고 있는 차·상태에 맞춰 바뀐 곳만 고친다. */
   const draw = (): void => {
     const car = CARS[flow.viewing]!;
-    const st = carStatus(flow, CARS);
+    const st = carStatus(flow, CARS, ctx.preparing);
     brand.textContent = car.brand;
     carClass.textContent = CLASS_LABEL[car.carClass];
     fitModel();
@@ -258,10 +258,10 @@ export const garage: ScreenRender = (ctx, root) => {
     ctx.focus.focus(strip.buttons[flow.viewing] ?? null);
   };
 
-  /** Enter: 둘러보는 차면 그 차로 바꾸고(저장), 이미 타는 차면 레이스 설정으로. */
+  /** Enter: 둘러보는 차면 그 차로 바꾸고(저장), 이미 타는 차면 설정 화면(레이스 설정, 기록 도전에서 왔으면 기록 도전)으로. */
   function primary(): void {
     if (primaryAction(flow) === 'setup') {
-      ctx.go('setup');
+      ctx.go(ctx.preparing === 'challenge' ? 'challenge' : 'setup');
       return;
     }
     ctx.selectCar(flow.viewing);
