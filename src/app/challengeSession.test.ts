@@ -74,8 +74,6 @@ describe('ChallengeSession', () => {
     expect(s.targetEntry).toBeUndefined();
     expect(s.opponent).toBeUndefined();
     expect(s.opponentEntry).toBeUndefined();
-    expect(s.attempts).toBe(0);
-    expect(s.starts).toBe(1);
     const input = emptyInput();
     for (let t = 0; t < 600; t++) s.tick(followLine(track, s.run.vehicle, input));
     expect(s.run.progress.distance).toBeGreaterThan(0);
@@ -98,7 +96,6 @@ describe('ChallengeSession', () => {
     expect(store.slot('proving', 'dry')?.best).toEqual(f.entry);
     expect(s.target?.lapMs).toBe(lapMs);
     expect(s.targetEntry).toBe(f.entry);
-    expect(s.attempts).toBe(1);
     // 움직임·표지는 결승선까지(뒤 감속 주행은 남기지 않는다): 4틱마다 한 프레임, 10m마다 한 표지.
     expect(decodeMotion(fromBase64(f.entry!.motion)).length).toBe(Math.floor(s.run.ticks / 4) + 1);
     expect(decodeMarks(fromBase64(f.entry!.marks))).toHaveLength(s.run.marks.length);
@@ -155,7 +152,6 @@ describe('ChallengeSession', () => {
     const f = s.finish();
     expect(f.result.newBest).toBe(false);
     expect(f.view.kind).toBe('tie');
-    expect(s.attempts).toBe(2);
   });
 
   it('시간 차는 마지막으로 지난 표지에서 잰 값, 목표가 다음 표지를 이미 지났으면 그 뒤로 흐른 시간이 바닥', () => {
@@ -258,7 +254,6 @@ describe('ChallengeSession', () => {
     const b = session(store);
     expect(b.targetEntry?.lapMs).toBe(lapMs);
     expect(b.target?.lapMs).toBe(lapMs);
-    expect(b.attempts).toBe(0);
   });
 
   it('저장된 움직임·표지가 깨졌으면 목표 없이 시작한다(예외 없이)', () => {
@@ -326,7 +321,6 @@ describe('ChallengeSession', () => {
     expect(f!.view.note).toBeUndefined();
     expect(store.slot('proving', 'dry')).toBeUndefined();
     expect(s.target).toBeUndefined();
-    expect(s.attempts).toBe(1);
   });
 
   it('저장소가 받지 않는 기록이 목표보다 빨라도: 앞선 차이(−)만 쓰고, 목표·저장소는 그대로다', () => {
@@ -349,9 +343,9 @@ describe('ChallengeSession', () => {
     const lapMs = lap(s);
     s.reset();
     expect(store.slot('proving', 'dry')?.best?.lapMs).toBe(lapMs);
-    expect(s.attempts).toBe(1);
+    // 결과를 낸 판으로 센다(다음 판의 「직전보다 …」가 이 판과 견준다).
+    expect(s.previousMs).toBe(lapMs);
     expect(s.opponent?.lapMs).toBe(lapMs);
-    expect(s.starts).toBe(2);
   });
 
   it('달리다 다시 시작한 판은 결과를 내지 않고, 다음 판의 기록에는 새 판만 남는다', () => {
@@ -361,8 +355,7 @@ describe('ChallengeSession', () => {
     for (let t = 0; t < 120 * 5; t++) s.tick(followLine(track, s.run.vehicle, input));
     s.reset();
     expect(store.slot('proving', 'dry')).toBeUndefined();
-    expect(s.attempts).toBe(0);
-    expect(s.starts).toBe(2);
+    expect(s.previousMs).toBeUndefined();
     const lapMs = lap(s);
     const entry = s.finish().entry!;
     expect(decodeInputs(fromBase64(entry.inputs)).ticks).toBe(s.run.ticks);
@@ -393,7 +386,6 @@ describe('ChallengeSession', () => {
     lap(s);
     const f = s.finish();
     expect(s.finish()).toBe(f);
-    expect(s.attempts).toBe(1);
   });
 
   it('10분(기록 한도)이 넘은 판: 결승해 시각은 보이지만 저장하지 않고(차별 최고 시각도), 결과 판에 그렇다고 쓴다', () => {

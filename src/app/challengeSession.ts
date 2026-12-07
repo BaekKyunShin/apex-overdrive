@@ -63,10 +63,6 @@ export class ChallengeSession {
    * (타워의 「직전」 칸은 없다).
    */
   previousMs: number | undefined;
-  /** 이 페이지에서 끝낸 판 수(큰 조작 안내는 0일 때만). */
-  attempts = 0;
-  /** 시작한 판 수: 생성 때 첫 판 1, 다시 시작마다 +1. 1보다 크면 다시 시작한 판이다. */
-  starts = 0;
   private readonly store: GhostStore;
   private readonly setup: ChallengeSetup;
   /** 판마다 차를 세울 시작 상태(soloStart — 검증 서버도 기록의 칸으로 같은 것을 낸다). */
@@ -129,7 +125,6 @@ export class ChallengeSession {
     this.against = this.target;
     this.againstEntry = this.targetEntry;
     this.outcome = undefined;
-    this.starts++;
     return run;
   }
 
@@ -215,7 +210,6 @@ export class ChallengeSession {
       this.targetEntry = entry;
     }
     this.previousMs = lapMs;
-    this.attempts++;
     this.outcome = { result, view, entry, saved };
     return this.outcome;
   }

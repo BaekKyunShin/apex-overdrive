@@ -46,7 +46,7 @@ export function keepsChallengeInputs(p: { autopilot: boolean; keepInputs: boolea
   return !p.autopilot || (dev && p.keepInputs);
 }
 
-/** 같은 조건인지(같으면 세션을 다시 써서 이 페이지의 시도 수를 잇는다). */
+/** 같은 조건인지(같으면 Game이 판 묶음을 다시 써서 목표·바로 전 판 시각(「직전보다 …」)을 잇는다). */
 export function sameChallengeSetup(a: ChallengeSetup, b: ChallengeSetup): boolean {
   return (
     a.carId === b.carId &&
