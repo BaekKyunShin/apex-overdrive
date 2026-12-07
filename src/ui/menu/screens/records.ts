@@ -31,7 +31,8 @@ function statCells(parent: Element, stats: readonly Stat[], cls: string): HTMLEl
 
 /**
  * 「기록 도전」 한 줄(트랙 칸의 맨 아래): 이름표 + 노면 세 칸(시각 + 그 차). 포커스할 수 있는 줄이다 —
- * Enter·클릭이면 그 트랙의 기록 도전 설정(open). 빈 칸은 빈 시간(흐리게), 긴 차 이름은 칸 안에서 말줄임표로 줄인다.
+ * Enter·클릭이면 그 트랙의 기록 도전 설정(open). 빈 칸은 빈 시간(흐리게), 차는 짧은 이름(「Ferrari 812」 — 칸이 좁다).
+ * 지금은 없는 차의 id처럼 긴 이름만 칸 안에서 말줄임표로 줄인다.
  */
 function challengeRow(parent: Element, track: string, list: readonly ChallengeCell[], open: () => void): HTMLButtonElement {
   const wrap = h('div', 'mn-record__chalwrap', parent);

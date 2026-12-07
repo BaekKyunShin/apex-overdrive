@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
+import { CARS } from '../../../data/cars';
 import type { GhostEntry } from '../../../save/ghostStore';
 import { SIM_VERSION } from '../../../sim/version';
 import { mount, press, repeatKey, type Mounted } from './screenTestKit';
@@ -242,7 +243,7 @@ describe('기록 — 기록 도전 줄', () => {
     expect(row(0).getAttribute('aria-label')).toBe('크레센트 베이 서킷 기록 도전 — 마른 노면 기록 없음, 젖은 노면 기록 없음, 눈 덮인 노면 기록 없음');
   });
 
-  it('한 노면에만 기록이 있으면 그 칸만 시각(숫자 글꼴) + 그 차(모델 이름)', () => {
+  it('한 노면에만 기록이 있으면 그 칸만 시각(숫자 글꼴) + 그 차(짧은 이름)', () => {
     m.ghosts.submit(ghost({ surface: 'wet', weather: 'rain', lapMs: 95120 }));
     m.menu.show('records');
     expect(texts(row(0), '.mn-record__chal-v')).toEqual(['--:--.---', '1:35.120', '--:--.---']);
@@ -329,6 +330,29 @@ describe('기록 — 기록 도전 줄', () => {
     for (const car of row(0).querySelectorAll<HTMLElement>('.mn-record__chal-car')) {
       expect(car.getBoundingClientRect().right).toBeLessThanOrEqual(car.parentElement!.getBoundingClientRect().right + 0.5);
       expect(parseFloat(getComputedStyle(car).fontSize)).toBeGreaterThanOrEqual(12);
+    }
+  });
+});
+
+describe('기록 — 기록 도전 칸의 차 이름', () => {
+  // 모델 이름은 「812 Competi…」 「GT Black Ser…」처럼 잘리고 브랜드가 없어 알아보기 어려웠다 — 짧은 이름(shortName)을 쓴다.
+  it.each([
+    [1280, 650],
+    [1366, 657],
+    [1920, 1080],
+  ] as const)('%i×%i: 12종 짧은 이름이 노면 세 칸 어디서나 말줄임 없이 든다(레이스 기록·날짜 열이 있어 칸이 가장 좁을 때)', async (w, h) => {
+    await page.viewport(w, h);
+    m.save.recordLap('coast', 83184, lap);
+    for (const [i, car] of CARS.entries()) {
+      // 앞 차보다 빠른 기록이라 칸마다 이 차가 최고 기록이 된다.
+      const lapMs = 200_000 - (i + 1) * 1000;
+      for (const [surface, weather] of [['dry', 'clear'], ['wet', 'rain'], ['snow', 'snow']] as const) m.ghosts.submit(ghost({ surface, weather, carId: car.id, lapMs }));
+      m.menu.show('records');
+      await document.fonts.ready;
+      for (const a of document.getAnimations()) a.finish();
+      const names = [...m.$$('.mn-record__chal')[0]!.querySelectorAll<HTMLElement>('.mn-record__chal-car')];
+      expect(names.map((e) => e.textContent)).toEqual([car.shortName, car.shortName, car.shortName]);
+      for (const el of names) expect(el.scrollWidth, `${car.shortName} ${el.scrollWidth}px > ${el.clientWidth}px`).toBeLessThanOrEqual(el.clientWidth);
     }
   });
 });

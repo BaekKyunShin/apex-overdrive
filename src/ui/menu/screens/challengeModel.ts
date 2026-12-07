@@ -89,8 +89,9 @@ function carName(carId: string, cars: readonly CarSpec[]): string {
   return car ? `${car.brand} ${car.model}` : carId;
 }
 
-function carModel(carId: string, cars: readonly CarSpec[]): string {
-  return cars.find((c) => c.id === carId)?.model ?? carId;
+/** 차 짧은 이름(좁은 칸용, 「Ferrari 812」). 지금은 없는 차면 id. */
+function carShortName(carId: string, cars: readonly CarSpec[]): string {
+  return cars.find((c) => c.id === carId)?.shortName ?? carId;
 }
 
 /** 주행 보조 단계 이름: 설정 화면의 고르기 칸과 같은 이름(「전체」 「드리프트만」 「끔」). */
@@ -136,7 +137,7 @@ export interface ChallengeCell {
   k: string;
   /** 최고 기록 시각. 없으면 「--:--.---」. */
   v: string;
-  /** 그 기록을 낸 차(모델 이름 — 세 칸이 한 줄에 서므로 브랜드는 뺀다). */
+  /** 그 기록을 낸 차(짧은 이름 — 세 칸이 한 줄에 서서 칸이 좁다. 모델 이름은 「812 Competi…」처럼 잘려 알아보기 어려웠다). */
   car?: string;
   /** 기록이 없다(흐리게 찍는다). */
   empty?: true;
@@ -148,6 +149,6 @@ export function challengeCells(store: Pick<GhostStore, 'slot'>, trackId: string,
     const best = store.slot(trackId, surface)?.best;
     const k = SURFACE_NAME[surface];
     if (!best) return { k, v: formatLapTime(undefined), empty: true };
-    return { k, v: formatLapTime(best.lapMs), car: carModel(best.carId, cars) };
+    return { k, v: formatLapTime(best.lapMs), car: carShortName(best.carId, cars) };
   });
 }

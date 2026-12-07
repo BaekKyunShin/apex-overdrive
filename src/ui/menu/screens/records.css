@@ -208,7 +208,7 @@
   color: rgba(var(--paper-rgb), 0.5);
 }
 .mn-record__chal-car {
-  /* 긴 차 이름이 열을 넓히지 않게(칸 폭에 맞춰 말줄임표로 줄인다). */
+  /* 차는 짧은 이름이라 칸에 든다(records.browser.test). 그래도 긴 이름(없어진 차의 id)이 열을 넓히지 않게 칸 폭에서 말줄임표로 줄인다. */
   contain: inline-size;
   overflow: hidden;
   font-size: var(--fs-12);

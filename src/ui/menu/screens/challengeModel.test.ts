@@ -163,14 +163,16 @@ describe('challengeCells — 기록 화면의 「기록 도전」 줄', () => {
     ]);
   });
 
-  it('있는 칸만 시각과 차(모델 이름), 다른 트랙의 기록은 섞이지 않는다', () => {
+  it('있는 칸만 시각과 차(짧은 이름 — 좁은 칸에서 말줄임 없이 알아보게), 다른 트랙의 기록은 섞이지 않는다', () => {
     const store = new GhostStore(new MemStorage());
     store.submit(entry({ surface: 'wet', weather: 'rain', lapMs: 95120 }));
+    store.submit(entry({ surface: 'snow', weather: 'snow', lapMs: 146673, carId: 'mercedes-amg-gt-black-series' }));
+    store.submit(entry({ carId: 'ferrari-812-competizione', lapMs: 54160 }));
     store.submit(entry({ trackId: 'city', lapMs: 80000 }));
     expect(challengeCells(store, 'coast')).toEqual([
-      { k: '마른 노면', v: '--:--.---', empty: true },
+      { k: '마른 노면', v: '0:54.160', car: 'Ferrari 812' },
       { k: '젖은 노면', v: '1:35.120', car: '911 GT3 RS' },
-      { k: '눈 덮인 노면', v: '--:--.---', empty: true },
+      { k: '눈 덮인 노면', v: '2:26.673', car: 'AMG GT' },
     ]);
   });
 
