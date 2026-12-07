@@ -84,9 +84,6 @@
 
 .hud-map__ghost-ring {
   fill: none;
-}
-
-.hud-map__ghost-ring {
   stroke: var(--paper);
   stroke-width: 1.8;
 }
