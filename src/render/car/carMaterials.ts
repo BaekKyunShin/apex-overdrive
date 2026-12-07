@@ -220,14 +220,9 @@ roughnessFactor = mix(roughnessFactor, 0.82, apexRubber);
 `;
 
 /**
- * tuneMaterial이 미등·전조등 렌즈로 손본 재질인가: 손볼 때 `userData.apexLens`('tail' | 'head')를 남긴다(복제에도 따라간다).
- * 반투명한 차가 렌즈를 떼어 그 뒤 램프 속을 빛낸다.
+ * tuneMaterial이 미등·전조등 렌즈로 손본 재질이면 그 앞뒤(미등 'tail' · 전조등 'head'), 아니면 undefined.
+ * 손볼 때 `userData.apexLens`를 남긴다(복제에도 따라간다). 반투명한 차는 전조등 렌즈를 떼고 미등 렌즈를 미등 덮개로 빛낸다(ghostCar.ts).
  */
-export function isLampLens(m: Material): boolean {
-  return lensSide(m) !== undefined;
-}
-
-/** 램프 렌즈의 앞뒤(미등 'tail' · 전조등 'head'). 렌즈가 아니면 undefined. */
 export function lensSide(m: Material): 'tail' | 'head' | undefined {
   const lens = m.userData['apexLens'];
   return lens === 'tail' || lens === 'head' ? lens : undefined;
