@@ -13,7 +13,8 @@ const LABELS = {
  * 레이스에서 차이 딱지는 머리 줄 오른쪽에 떠 있어 나타나고 사라져도 타워 폭·줄 자리가 바뀌지 않는다.
  * 기록 도전(setChallenge)에서는 머리 줄이 「기록 도전」(랩 수 없음), 아래 줄은 「목표」 하나(「직전」 칸은 뺀다 — 겨루는 것은 목표뿐),
  * 차이가 이 모드의 주인공이라 랩 시간 오른쪽에 크게 선다(타워가 그 자리만큼 늘 넓다). 첫 판처럼 견줄 기록이 없으면
- * 머리 줄 오른쪽에 메모(setNote)를 쓴다.
+ * 머리 줄 오른쪽에 메모(setNote)를 쓰고 목표 줄은 숨긴다(빈 「목표 --:--.---」는 메모와 같은 말을 한 번 더 한다).
+ * 레이스 타워는 첫 랩 전에도 빈 최고·직전 줄을 그대로 둔다.
  */
 export class LapPanel {
   private readonly count: TextSlot;
@@ -35,7 +36,9 @@ export class LapPanel {
   private readonly totalHidden: HiddenSlot;
   private readonly note: TextSlot;
   private readonly noteHidden: HiddenSlot;
+  private readonly splitsHidden: HiddenSlot;
   private noted = false;
+  private challengeOn = false;
 
   constructor(parent: HTMLElement) {
     const root = h('div', 'hud-lap', parent);
@@ -66,6 +69,7 @@ export class LapPanel {
     this.behind = new ClassSlot(delta, 'is-behind');
 
     const splits = h('div', 'hud-lap__splits', root);
+    this.splitsHidden = new HiddenSlot(splits);
     const best = h('div', 'hud-lap__split is-best', splits);
     this.bestLabel = new TextSlot(h('span', 'hud-k', best));
     this.bestLabel.set(LABELS.race.best);
@@ -83,7 +87,9 @@ export class LapPanel {
   /** 기록 도전 표시로(true) / 레이스 표시로(false). 같은 값이면 DOM을 건드리지 않는다. */
   setChallenge(on: boolean): void {
     const l = on ? LABELS.challenge : LABELS.race;
+    this.challengeOn = on;
     this.challenge.set(on);
+    if (!on) this.splitsHidden.set(false);
     this.headLabel.set(l.head);
     this.bestLabel.set(l.best);
     this.countHidden.set(on);
@@ -108,6 +114,8 @@ export class LapPanel {
     this.time.set(formatLapTime(s.lapTimeMs));
     this.best.set(formatLapTime(s.bestLapMs));
     this.bestEmpty.set(s.bestLapMs === undefined);
+    // 기록 도전에서 견줄 목표가 없으면(첫 판) 목표 줄째 숨긴다.
+    this.splitsHidden.set(this.challengeOn && s.bestLapMs === undefined);
     this.last.set(formatLapTime(s.lastLapMs));
     this.lastEmpty.set(s.lastLapMs === undefined);
     const d = s.deltaMs;

@@ -70,7 +70,7 @@ describe('기록 도전 타워(setSolo)', () => {
     expect(text('.hud-lap__head .hud-k')).toBe('랩');
 
     hud.setSolo(true);
-    hud.update(state({ position: 1, totalCars: 8 }), [], DT);
+    hud.update(state({ position: 1, totalCars: 8, bestLapMs: 92410 }), [], DT);
     expect(host.querySelector('.hud')!.classList.contains('is-solo')).toBe(true);
     expect(shown('.hud-stand')).toBe(false);
     expect(shown('.hud-pos')).toBe(false);
@@ -114,6 +114,29 @@ describe('기록 도전 타워(setSolo)', () => {
     hud.update(state({ deltaMs: -420 }), [], DT);
     expect(shown('.hud-lap__note')).toBe(false);
     expect(shown('.hud-delta')).toBe(true);
+  });
+
+  it('견줄 목표가 없으면(첫 판) 목표 줄을 숨긴다 — 「첫 기록」 메모가 이미 말한다. 레이스 타워의 빈 최고 줄은 그대로', () => {
+    hud.setSolo(true);
+    hud.setLapNote('첫 기록');
+    hud.update(state({ lapTimeMs: 4210 }), [], DT);
+    expect(shown('.hud-lap__splits'), '첫 판: 목표 줄 없음').toBe(false);
+    expect(shown('.hud-lap__note')).toBe(true);
+    expect(shown('.hud-lap__time')).toBe(true);
+
+    hud.setLapNote(undefined);
+    hud.update(state({ lapTimeMs: 4210, bestLapMs: 92410 }), [], DT);
+    expect(shown('.hud-lap__splits'), '목표가 있으면 목표 줄').toBe(true);
+    expect(text('.hud-lap__split.is-best')).toBe('목표1:32.410');
+
+    // 레이스 타워: 첫 랩 전에도 「최고 --:--.---」·「직전 --:--.---」 줄은 그대로.
+    hud.setSolo(false);
+    hud.update(state({ lapTimeMs: 4210 }), [], DT);
+    expect(shown('.hud-lap__splits')).toBe(true);
+    expect(text('.hud-lap__best')).toBe('--:--.---');
+    hud.setSolo(true);
+    hud.update(state({ lapTimeMs: 4210 }), [], DT);
+    expect(shown('.hud-lap__splits')).toBe(false);
   });
 
   it('setSolo(false)는 기록 도전에서만 쓰는 것(메모·이름표·안내 카드·결과 판)을 모두 걷는다', () => {
