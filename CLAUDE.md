@@ -18,7 +18,7 @@ APEX OVERDRIVE — Three.js(WebGL) 기반 브라우저 3D 레이싱 게임. 순�
 
 성능 측정(배포 빌드엔 안 들어감): `npx vite build --mode perf --outDir dist-perf` → 주소에 `lab=1`(또는 `off=shadow,probe,…`)이면 성능 실험실(`src/app/perfLab`, `window.__apexLab`)이 붙는다. `scripts/perf/{profile,shots,compareBuilds,reveal}.mjs` — 각 파일 첫 주석에 실행법. 이 맥에서는 GPU 타이머 대신 직렬 일(프레임마다 GPU 기다림)·상한 없는 간격으로 잰다.
 
-개발용 페이지(배포 빌드엔 안 들어감): `lab/{car,city,crowd,facade,ghost,hud,props,thumbs,track,trees,water}.html` — dev 서버에서 `/lab/car.html` 식으로 연다. `water.html`은 바다 확인용(고정 시점·시간대·날씨·시간 정지·품질, `?track=`, 스크린샷 스크립트는 `window.__water`).
+개발용 페이지(배포 빌드엔 안 들어감): `lab/{car,city,crowd,facade,ghost,hud,props,thumbs,track,trees,water}.html` — dev 서버에서 `/lab/car.html` 식으로 연다. `water.html`은 바다 확인용(고정 시점·시간대·날씨·시간 정지·품질, `?track=`, 스크린샷 스크립트는 `window.__water`). `ghost.html`은 보통 차와 반투명한 차를 나란히(`?car=`·`tod`·`weather`·`view`, 스크립트는 `window.__ghost`, 자유 시점 `__ghost.look()`), `hud.html?challenge=ahead|behind|first`는 기록 도전 HUD.
 
 ## URL 파라미터 (`src/app/launchParams.ts`)
 
@@ -56,27 +56,34 @@ APEX OVERDRIVE — Three.js(WebGL) 기반 브라우저 3D 레이싱 게임. 순�
 
 레이스 중: H 조작 안내(매 레이스 카운트다운 동안 화면 가운데에 크게 → 출발하면 아래로 내려가 10초 더, H로 켜고 끈 값은 그 페이지 동안 다음 레이스에도 이어진다) · F3 디버그 오버레이. 개발 키(`[` `]` 차 변경 · T 주행 보조 · 1 낮 2 노을 3 밤 · 4 맑음 5 비 6 안개 7 눈 · F4 튜닝 패널)는 **dev 서버에서만, 카운트다운·경주 중에만** 듣는다(메뉴·일시정지·시네마틱·결과에서는 무시, 배포 빌드에는 없음). T로 넘긴 보조 단계는 그 레이스 동안만이고, 다음 레이스는 설정 메뉴 값으로 돌아간다.
 
+기록 도전: ⌫ 다시 시작(키캡은 맥이면 `delete`, 그 밖에는 `Backspace` — `src/ui/kit/platform.ts`) — 카운트다운·주행·일시정지·결과 화면 어디서나 한 번에(확인 없음, 키 반복 무시). 일시정지에서 뒤로(계속하기)는 Esc만. 반투명한 차가 처음 나오는 판의 안내 카드는 Enter(또는 클릭)로 닫으면 신호등이 시작된다(카드가 떠 있는 동안 ⌫는 무시). 결과 화면은 ⌫ 다시 시작 · M 트랙·차 바꾸기(기록 도전 설정으로)만 듣는다(Enter·Esc·R 무시).
+
 ## 구조
 
 ```
 src/app      App(저장소→Game→Menu) · Game(주행 장면·게임 루프) · Rivals(AI 차) · lineup(상대 드라이버 배정) · menuStage(메뉴 화면별 카메라 구도)
              settingsLink(설정 → 게임) · pageGuard(자동 일시정지·떠나기 확인) · speedFeel(속도감 세기) · launchParams · fixedStep(120Hz)
              저사양 품질 안내: perfProbe(메뉴 rAF 간격 표본) · framePeriod(화면 주기) · qualityAdvice(판정) · quickStart(다시 열고 바로 출발)
+             기록 도전: challengeSession(한 판 묶음 — SoloRun·기록기·목표 재생·저장) · challengeOutcome(결과 종류·문구) · challengeMode(신호등 길이·연출 등 Game 접착 규칙)
 src/sim      순수 시뮬레이션 — vehicle(물리·타이어·파워트레인·스탯 보정) · track(곡선·위치 조회·노면) · collision
              race(progress 체크포인트·섹터·역주행 · standings · session · slipstream · drift) · ai(racingLine 곡률 최소화 · driver)
-src/render   core(pipeline·후처리·motionBlur·speedEffect·quality) · env(사진 하늘·PMREM 반사맵) · car(실사 모델 로더 modelCar/carModels + 파라메트릭 차체)
+             race 기록 도전: soloRun(한 대 한 틱) · ghostRecorder(조작 변화·30Hz 움직임) · ghostCodec(바이트) · ghostPlayback(재생·표지 시각) · soloReplay(조작 기록으로 다시 달리기)
+             step(`SIM_STEP` 120Hz·`MARK_M` 10m 표지) · version(`SIM_VERSION`)
+src/render   core(pipeline·후처리·motionBlur·speedEffect·quality) · env(사진 하늘·PMREM 반사맵) · car(실사 모델 로더 modelCar/carModels + 파라메트릭 차체 · ghostCar 반투명한 차 · ghostTail 미등 덮개 무늬)
              track(도로·지형, seaside(바다 쪽 낮은 방호벽·유리 난간 구간), scenery/: city·cityPlan·venue·propsPlan/streetProps·trees·massing/rooftops/storefront·buildingMaterial·skylineMaterial·farShore)
              water(바다: waves 거스트너 파·seaState·shoreField·oceanGrid·ocean 재질·seawall 안벽/방파석) · fx · weather · camera(chase·cinematic)
 src/audio    AudioEngine · engineSynth(코드 합성 엔진음) · passBy(스치는 휙 소리) · driftVoice(타이어 비명)
-src/ui       kit(디자인 토큰 tokens.css · 부품 kit.css/parts.ts · 방향키 포커스 focus.ts · 조작 안내 줄) · hud(타이밍 타워·속도계·미니맵·드리프트 계기·배너·결과표·시네마틱 자막)
-             menu(Menu.ts 화면 전환·이력 · model.ts 뷰모델 · screens/ 화면별 모듈: 타이틀·메인·차고·레이스 설정·기록·설정·크레딧·일시정지·결과)
-src/save     localStorage 저장(키 `apex-overdrive:save`, 손상 시 `:backup-<시각>`으로 옮기고 기본값)
-src/data     차 12종 스펙 · 트랙 · 시간대·날씨 · 가상 드라이버 명단(drivers) · 차 썸네일 경로(carThumbs) · 에셋 출처 읽기(credits) · 에셋 메타 JSON(스크립트가 생성)
+src/ui       kit(디자인 토큰 tokens.css · 부품 kit.css/parts.ts · 방향키 포커스 focus.ts · 조작 안내 줄 · platform 맥 키캡) · hud(타이밍 타워·속도계·미니맵·드리프트 계기·배너·결과표·시네마틱 자막
+             · 기록 도전 ChallengeIntro 안내 카드 · ChallengeResult 결과 판 · GhostTag 이름표) · copy.ts(여러 화면이 같이 쓰는 문구)
+             menu(Menu.ts 화면 전환·이력 · model.ts 뷰모델 · screens/ 화면별 모듈: 타이틀·메인·차고·레이스 설정(기록 도전 설정 겸, challengeModel)·기록·설정·크레딧·일시정지·결과)
+src/save     localStorage 저장(키 `apex-overdrive:save`, 손상 시 `:backup-<시각>`으로 옮기고 기본값) · ghostStore(기록 도전, 키 `apex-overdrive:ghosts`, 칸 `트랙:노면`마다 최고 기록 하나)
+src/data     차 12종 스펙 · 트랙 · 시간대·날씨 · 기록 도전 노면 칸(challenge) · 가상 드라이버 명단(drivers) · 차 썸네일 경로(carThumbs) · 에셋 출처 읽기(credits) · 에셋 메타 JSON(스크립트가 생성)
              · 차고 핸들링 스탯(handling — 게임 속 선회 한계를 실차 수준 g로 환산, `handlingMeta.json`은 slow 시험이 생성)
 ```
 
 - `src/sim`은 렌더링과 분리된 순수 TS(120Hz 고정 스텝 + 렌더 보간, 시드 RNG로 결정론). 렌더러·오디오는 시뮬레이션 상태를 **읽기만** 한다. 날씨 그립 배수만 시뮬레이션으로 넘긴다.
 - AI 차는 플레이어와 같은 `Vehicle` 물리를 쓰고 입력(조향·가속·제동·니트로)만 만든다.
+- 기록 도전(`Game`의 `challenge` 종류, 설계 [`docs/plans/2026-12-05-time-trial-design.md`](docs/plans/2026-12-05-time-trial-design.md) — 화면 문구·키는 2절이 기준): AI 없이 정지 출발 한 바퀴를 내 최고 기록의 반투명한 차와 겨룬다. 칸은 트랙 × 노면(마름·젖음·눈). 기록은 움직임(반투명한 차 재생)과 조작(온라인 기록판 1-b의 서버 검증용)을 함께 남긴다. 다시 시작은 장면을 다시 짓지 않는다. 화면에는 '타임 트라이얼'·'고스트'를 쓰지 않는다(코드 이름만 `challenge`·`ghost`).
 - 트랙: `TrackDef.scenery`(`zoning`·`overpass?`·`seaside?`)가 있으면 도시 배경 생성기를 쓴다(도심·해안 공용, 바다는 "각 x열에서 가장 남쪽 도로 가장자리보다 남쪽"). 실행 중 트랙 바꾸기는 `Game.setTrack` → `loadTrack`(옛 장면·반사 프로브·가로등 불빛·수면 반사 수신자를 버리고 새로 짓는다, 약 0.3초 + 첫 프레임 0.6~0.9초 → 메뉴에서는 가림막 아래서). `TrackDef.introAerial`이 있으면 출발 전 시네마틱 맨 앞에 항공 컷.
 - 차 화면: 파라메트릭 차체를 먼저 띄우고 실사 GLB가 도착하면 바꿔 끼운다. 메뉴(차고) 미리보기에서는 지금 차를 보여 주다가 새 실사 모델이 준비되면 바꾼다. AI 차는 가벼운 버전(`lite`)을 쓴다.
 - 첫 화면(메뉴로 시작할 때): 플레이어 차 실사 모델·하늘 사진이 자리 잡을 때까지 장면을 페이지 배경색 판으로 가리고(로고는 위에 먼저 선다) 카메라가 다가오며 밝힌다(`src/app/firstReveal.ts`·`src/ui/sceneVeil.ts`·`MenuStage.arrive`, 최대 20초 기다림). 상대 차 원본은 플레이어 차를 받은 뒤에 받는다(`LoadGate`). 처음 온 사람의 기본 차는 람보르기니 SVJ(`defaultSave`), 그 뒤로는 마지막으로 고른 차다.
@@ -146,3 +153,6 @@ vercel deploy --prebuilt --prod --yes        # 만든 결과물만 올린다
 - 출발 신호 대기 시간은 장면을 지을 때 `Math.random`으로 뽑는다 → 물체 수가 바뀌면(three UUID) 고정 시드 스크린샷도 출발 뒤가 어긋난다. 그런 비교는 `shots.mjs`의 시네마틱 장면으로.
 - 물리(접지·관성·조향·안정성 보조)를 바꾸면 차고 핸들링 스탯 원본이 낡는다 → `src/data/handling.slow.test.ts`가 깨지고, `UPDATE_HANDLING_META=1 npx vitest run --project slow src/data/handling.slow.test.ts`로 다시 만든다(약 10초).
 - 차 모델의 고정 부품(캘리퍼 등)을 따로 떼면 재질별 합치기에서 빠져 그리기 횟수가 폭증한다(911 한 대 1000회) → `modelCar.browser.test.ts`의 차별 그리기 횟수 상한이 지킨다.
+- 기록 도전 중 차 상태(위치·속도·부스트 게이지·드리프트)는 `SoloRun.tick`만 바꾼다. Game이 직접 건드리면 조작 기록만으로 같은 주행이 다시 나오지 않는다 → `src/app/challengeReplay.browser.slow.test.ts`가 지킨다. R 트랙 복귀도 `requestRecover`로 다음 틱 시작에 한다(조작 기록의 복귀 틱과 맞춘다). `placeAt`·`recover`는 부스트 게이지 말고 새 차 상태(rpm·드리프트 포함)로 되돌린다.
+- 물리·충돌·진행 판정이나 주행에 닿는 트랙·차 데이터를 바꾸면 `SIM_VERSION`(`src/sim/version.ts`)을 올리고 기록 도전 기준값을 다시 만든다: `UPDATE_SOLO_GOLDEN=1 npx vitest run --project unit src/sim/race/soloGolden.test.ts`(`soloGolden.test.ts`나 `handling.slow.test.ts`가 깨지면 그 신호).
+- 반투명한 차 재질은 만들 때 고정한다(깊이 먼저 쓰고 같은 면만 색). 시간대·날씨·불투명도·미등 같은 모습은 유니폼으로만 바꾼다(`GhostCar.apply`·`update`, 셰이더 재컴파일 금지).
