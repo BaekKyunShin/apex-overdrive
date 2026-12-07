@@ -6,6 +6,7 @@ import { calibrate } from '../vehicle/calibrate';
 import { FULL_ASSISTS, emptyInput, type DriverInput } from '../vehicle/types';
 import { Vehicle } from '../vehicle/vehicle';
 import { GhostRecorder, frameOf } from './ghostRecorder';
+import { MAX_RECORD_TICKS, SIM_STEP } from '../step';
 import { MOTION_EVERY, type MotionFrame } from './ghostTypes';
 import { gridSlots } from './session';
 import { SoloRun } from './soloRun';
@@ -107,5 +108,30 @@ describe('GhostRecorder', () => {
     run.tick(gas());
     const skipped = run.tick(gas());
     expect(() => rec.onTick(run, gas(), skipped)).toThrow();
+  });
+
+  it('기록 한도(MAX_RECORD_TICKS = 10분)까지만 남기고, 넘기면 더는 남기지 않고 overLimit을 세운다(판의 시각은 계속 흐른다)', () => {
+    expect(MAX_RECORD_TICKS * SIM_STEP).toBeCloseTo(600, 9);
+    const run = makeRun();
+    const rec = new GhostRecorder();
+    rec.begin(run);
+    const hold = { ...emptyInput(), brake: 1 };
+    for (let t = 0; t < MAX_RECORD_TICKS; t++) step(run, rec, hold);
+    // 딱 한도(10분)에 끝난 판은 남긴다.
+    expect(rec.overLimit).toBe(false);
+    expect(rec.log().ticks).toBe(MAX_RECORD_TICKS);
+    const frames = rec.motion.length;
+    expect(frames).toBe(MAX_RECORD_TICKS / MOTION_EVERY + 1);
+    const go = gas();
+    for (let t = 0; t < MOTION_EVERY * 3; t++) step(run, rec, go);
+    expect(rec.overLimit).toBe(true);
+    expect(run.ticks).toBe(MAX_RECORD_TICKS + MOTION_EVERY * 3);
+    // 한도 뒤의 조작 변화·움직임은 없다(메모리가 더 자라지 않는다).
+    expect(rec.log().ticks).toBe(MAX_RECORD_TICKS);
+    expect(rec.log().changes).toHaveLength(1);
+    expect(rec.motion.length).toBe(frames);
+    // 새 판은 다시 남긴다.
+    rec.begin(makeRun());
+    expect(rec.overLimit).toBe(false);
   });
 });

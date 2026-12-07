@@ -12,7 +12,7 @@ import type { AssistLevel } from '../sim/vehicle/assistLevels';
 import type { DriverInput } from '../sim/vehicle/types';
 import type { Vehicle } from '../sim/vehicle/vehicle';
 import { SIM_VERSION } from '../sim/version';
-import { outcomeView, type OutcomeView } from './challengeOutcome';
+import { outcomeView, tooLongView, type OutcomeView } from './challengeOutcome';
 
 /** 기록 도전 한 판의 조건(기록에 그대로 남는다). 물리의 그립·보조도 이것(날씨·보조 단계)에서 정한다. */
 export interface ChallengeSetup {
@@ -32,8 +32,12 @@ export interface ChallengeOptions {
 export interface ChallengeFinish {
   result: SubmitResult;
   view: OutcomeView;
-  entry: GhostEntry;
-  /** 저장소가 기록을 받았는지(저장소를 못 쓰면 메모리에만 둔 경우도 참 — `store.persistent`). 거짓이면 모양이 틀린 기록이라 버렸다. */
+  /** 이번 판의 기록. 기록 한도(10분)를 넘긴 판은 만들지 않는다(undefined). */
+  entry: GhostEntry | undefined;
+  /**
+   * 저장소가 기록을 받았는지(저장소를 못 쓰면 메모리에만 둔 경우도 참 — `store.persistent`).
+   * 거짓이면 모양이 틀린 기록이라 버렸거나, 기록 한도를 넘겨 내지 않았다.
+   */
   saved: boolean;
 }
 
@@ -171,6 +175,14 @@ export class ChallengeSession {
     if (lapMs === undefined) throw new Error('결승선을 지나기 전에는 기록을 낼 수 없다');
     const s = this.setup;
     const surface = surfaceOf(s.weather);
+    if (this.recorder.overLimit) {
+      // 10분이 넘은 판(자리를 비운 판 등): 기록이 잘렸으니 내지 않는다. 지금 칸과 견준 시각만 보이고,
+      // 「직전보다 …초 빨라졌습니다」의 견줄 판(previousMs)으로도 삼지 않는다.
+      const slot = this.store.slot(s.trackId, surface);
+      const result: SubmitResult = { newBest: false, carBest: false, prevBestMs: slot?.best?.lapMs, prevCarBestMs: slot?.carBest[s.carId] };
+      this.outcome = { result, view: tooLongView(result, lapMs), entry: undefined, saved: false };
+      return this.outcome;
+    }
     const entry: GhostEntry = {
       format: 1,
       sim: SIM_VERSION,

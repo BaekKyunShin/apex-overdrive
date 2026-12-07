@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { SubmitResult } from '../save/ghostStore';
-import { CLOSE_MS, outcomeView } from './challengeOutcome';
+import { formatLapTime } from '../ui/hud/format';
+import { CLOSE_MS, TOO_LONG_NOTE, outcomeView, tooLongView } from './challengeOutcome';
 
 const r = (o: Partial<SubmitResult>): SubmitResult => ({ newBest: false, carBest: false, prevBestMs: undefined, prevCarBestMs: undefined, ...o });
 const NEXT = '다음 판부터 반투명한 차가 이번 주행 그대로 달립니다';
@@ -170,5 +171,27 @@ describe('outcomeView', () => {
     expect(v.title).toBeUndefined();
     expect(v.note).toBeUndefined();
     expect(v.rows).toHaveLength(3);
+  });
+});
+
+describe('tooLongView(기록 한도 10분을 넘겨 저장하지 않은 판)', () => {
+  it('안내는 「10분이 넘은 주행은 저장하지 않습니다」(마침표 없음, 한도에서 나온 숫자)', () => {
+    expect(TOO_LONG_NOTE).toBe('10분이 넘은 주행은 저장하지 않습니다');
+  });
+
+  it('기록이 있으면: 제목 없이 이번 · 최고 · 차이(뒤짐 노랑)와 안내', () => {
+    const v = tooLongView(r({ prevBestMs: 92410, prevCarBestMs: 92410 }), 612_345);
+    expect(v.kind).toBe('unsaved');
+    expect(v.title).toBeUndefined();
+    expect(v.rows).toEqual([
+      { k: '이번', v: formatLapTime(612_345) },
+      { k: '최고', v: formatLapTime(92410) },
+      { k: '차이', v: '+519.935', tone: 'behind' },
+    ]);
+    expect(v.note).toBe(TOO_LONG_NOTE);
+  });
+
+  it('첫 판이어도 「첫 기록」이라 하지 않는다: 이번 시각과 안내만', () => {
+    expect(tooLongView(r({}), 612_345)).toEqual({ kind: 'unsaved', rows: [{ k: '이번', v: formatLapTime(612_345) }], note: TOO_LONG_NOTE });
   });
 });

@@ -16,7 +16,10 @@ import { assistsFor } from '../sim/vehicle/assistLevels';
 import { calibrate } from '../sim/vehicle/calibrate';
 import { emptyInput } from '../sim/vehicle/types';
 import { Vehicle } from '../sim/vehicle/vehicle';
+import { MAX_RECORD_TICKS } from '../sim/step';
 import { SIM_VERSION } from '../sim/version';
+import { formatLapTime } from '../ui/hud/format';
+import { TOO_LONG_NOTE } from './challengeOutcome';
 import { ChallengeSession, type ChallengeSetup } from './challengeSession';
 
 class MemStorage implements StorageLike {
@@ -97,15 +100,15 @@ describe('ChallengeSession', () => {
     expect(s.targetEntry).toBe(f.entry);
     expect(s.attempts).toBe(1);
     // 움직임·표지는 결승선까지(뒤 감속 주행은 남기지 않는다): 4틱마다 한 프레임, 10m마다 한 표지.
-    expect(decodeMotion(fromBase64(f.entry.motion)).length).toBe(Math.floor(s.run.ticks / 4) + 1);
-    expect(decodeMarks(fromBase64(f.entry.marks))).toHaveLength(s.run.marks.length);
+    expect(decodeMotion(fromBase64(f.entry!.motion)).length).toBe(Math.floor(s.run.ticks / 4) + 1);
+    expect(decodeMarks(fromBase64(f.entry!.marks))).toHaveLength(s.run.marks.length);
   });
 
   it('저장한 조작 기록만으로 새 차가 같은 랩을 다시 낸다(온라인 기록판 검증의 바탕)', () => {
     const store = new GhostStore(new MemStorage());
     const s = session(store);
     const lapMs = lap(s);
-    const { entry } = s.finish();
+    const entry = s.finish().entry!;
     expect(replayEntry(entry).lapMs).toBe(lapMs);
   });
 
@@ -115,7 +118,7 @@ describe('ChallengeSession', () => {
     const ticks = s.run.ticks;
     const input = emptyInput();
     for (let t = 0; t < 240; t++) s.tick(followLine(track, s.run.vehicle, input));
-    const { entry } = s.finish();
+    const entry = s.finish().entry!;
     expect(decodeMotion(fromBase64(entry.motion)).length).toBe(Math.floor(ticks / 4) + 1);
     expect(decodeInputs(fromBase64(entry.inputs)).ticks).toBe(ticks);
   });
@@ -261,7 +264,7 @@ describe('ChallengeSession', () => {
   it('저장된 움직임·표지가 깨졌으면 목표 없이 시작한다(예외 없이)', () => {
     const base = session(new GhostStore(new MemStorage()));
     lap(base);
-    const { entry } = base.finish();
+    const entry = base.finish().entry!;
     const broken = [
       { motion: '@@ 깨진 글자' },
       { motion: 'AAAA' }, // 3바이트: 프레임 수도 못 읽는다
@@ -288,7 +291,7 @@ describe('ChallengeSession', () => {
   it('깨진 기록을 버린 뒤 끝낸 판은 그 칸의 첫 기록이 되어 다음 판의 목표가 된다', () => {
     const base = session(new GhostStore(new MemStorage()));
     lap(base);
-    const { entry } = base.finish();
+    const entry = base.finish().entry!;
     const store = new GhostStore(new MemStorage());
     store.submit({ ...entry, motion: 'AAAA' });
     const s = session(store);
@@ -305,9 +308,9 @@ describe('ChallengeSession', () => {
     const s = session(store, SETUP, { keepInputs: false });
     lap(s);
     const f = s.finish();
-    expect(f.entry.inputs).toBe('');
+    expect(f.entry!.inputs).toBe('');
     expect(store.slot('proving', 'dry')?.best?.inputs).toBe('');
-    expect(f.entry.motion.length).toBeGreaterThan(0);
+    expect(f.entry!.motion.length).toBeGreaterThan(0);
   });
 
   it('저장소가 받지 않는 기록이어도 결과는 돌려주고 목표는 그대로다', () => {
@@ -361,7 +364,7 @@ describe('ChallengeSession', () => {
     expect(s.attempts).toBe(0);
     expect(s.starts).toBe(2);
     const lapMs = lap(s);
-    const { entry } = s.finish();
+    const entry = s.finish().entry!;
     expect(decodeInputs(fromBase64(entry.inputs)).ticks).toBe(s.run.ticks);
     expect(decodeMotion(fromBase64(entry.motion)).length).toBe(Math.floor(s.run.ticks / 4) + 1);
     expect(replayEntry(entry).lapMs).toBe(lapMs);
@@ -391,5 +394,47 @@ describe('ChallengeSession', () => {
     const f = s.finish();
     expect(s.finish()).toBe(f);
     expect(s.attempts).toBe(1);
+  });
+
+  it('10분(기록 한도)이 넘은 판: 결승해 시각은 보이지만 저장하지 않고(차별 최고 시각도), 결과 판에 그렇다고 쓴다', () => {
+    const { store, lapMs: best } = storeWithBest();
+    const s = session(store);
+    // 출발선 뒤에서 10분 넘게 서 있다가 달린다(자리를 비우고 창을 켜 둔 판).
+    const hold = { ...emptyInput(), brake: 1 };
+    for (let t = 0; t <= MAX_RECORD_TICKS; t++) s.tick(hold);
+    const lapMs = lap(s);
+    expect(lapMs).toBeGreaterThan(600_000);
+    const f = s.finish();
+    expect(f.saved).toBe(false);
+    expect(f.entry).toBeUndefined();
+    expect(f.result).toEqual({ newBest: false, carBest: false, prevBestMs: best, prevCarBestMs: best });
+    expect(f.view.kind).toBe('unsaved');
+    expect(f.view.note).toBe(TOO_LONG_NOTE);
+    expect(f.view.rows.map((row) => row.k)).toEqual(['이번', '최고', '차이']);
+    expect(f.view.rows[0]!.v).toBe(formatLapTime(lapMs));
+    expect(store.slot('proving', 'dry')).toEqual({ best: expect.objectContaining({ lapMs: best }), carBest: { [CAR.id]: best } });
+    expect(s.target?.lapMs).toBe(best);
+    // 자리를 비운 판은 「직전보다 …초 빨라졌습니다」의 견줄 판으로 삼지 않는다.
+    expect(s.previousMs).toBeUndefined();
+    expect(s.finish()).toBe(f);
+  });
+
+  it('첫 판이 10분을 넘으면 「첫 기록」이라 하지 않는다: 시각과 안내만, 저장소는 비어 있고 다음 판도 첫 판', () => {
+    const store = new GhostStore(new MemStorage());
+    const s = session(store);
+    const hold = { ...emptyInput(), brake: 1 };
+    for (let t = 0; t <= MAX_RECORD_TICKS; t++) s.tick(hold);
+    const lapMs = lap(s);
+    const f = s.finish();
+    expect(f.view).toEqual({ kind: 'unsaved', rows: [{ k: '이번', v: formatLapTime(lapMs) }], note: TOO_LONG_NOTE });
+    expect(store.slot('proving', 'dry')).toBeUndefined();
+    expect(s.target).toBeUndefined();
+    // 다음 판은 다시 기록한다.
+    s.reset();
+    const next = lap(s);
+    const g = s.finish();
+    expect(g.saved).toBe(true);
+    expect(g.view.kind).toBe('first');
+    expect(store.slot('proving', 'dry')?.best?.lapMs).toBe(next);
   });
 });

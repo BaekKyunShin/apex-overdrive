@@ -1,8 +1,10 @@
 import type { SubmitResult } from '../save/ghostStore';
+import { MAX_RECORD_TICKS, SIM_STEP } from '../sim/step';
 import { formatLapTime } from '../ui/hud/format';
 
 /**
- * first 첫 기록 · best 신기록 · unsaved 더 빨랐지만 저장하지 못한 기록(모양이 틀림) · carBest 그 차의 이전 기록을 줄임
+ * first 첫 기록 · best 신기록 · unsaved 더 빨랐지만 저장하지 못한 기록(모양이 틀림 — 또는 기록 한도 10분을 넘겨 저장하지 않은 판, tooLongView)
+ * · carBest 그 차의 이전 기록을 줄임
  * · tie 최고 기록과 같은 시각 · close 0.2초 안으로 못 깸 · slower 그냥 못 깸(그 차로 처음 달린 판도 — 늘 참이라 소식이 아니다).
  * 앞에 적은 것이 먼저다(같은 판이 여럿에 맞으면 앞의 것).
  */
@@ -29,6 +31,8 @@ const MINUS = '−';
 const NEXT = '다음 판부터 반투명한 차가 이번 주행 그대로 달립니다';
 /** 저장하지 못한 판의 안내. 결과 내기가 실패한 판(challengeMode.ts safeFinishView)도 같은 말이다. */
 export const UNSAVED_NOTE = '기록을 저장하지 못했습니다';
+/** 기록 한도(MAX_RECORD_TICKS)를 넘겨 저장하지 않은 판의 안내: 실패가 아니라 규칙이라 까닭을 그대로 말한다. */
+export const TOO_LONG_NOTE = `${Math.round((MAX_RECORD_TICKS * SIM_STEP) / 60)}분이 넘은 주행은 저장하지 않습니다`;
 
 /** 차이 초(세 자리). */
 const secs = (ms: number): string => (Math.abs(ms) / 1000).toFixed(3);
@@ -77,4 +81,13 @@ export function outcomeView(r: SubmitResult, lapMs: number, saved = true, previo
   const note = better === undefined ? {} : { note: better };
   if (diff <= CLOSE_MS) return { kind: 'close', title: '거의 다 왔습니다', rows, ...note };
   return { kind: 'slower', rows, ...note };
+}
+
+/**
+ * 기록 한도(10분)를 넘겨 저장하지 않은 판: 제목 없이(첫 판이어도 「첫 기록」이라 하지 않는다) 이번 시각 — 기록이 있으면 최고·차이도 —
+ * 과 까닭 한 줄. 저장하지 않았으니 신기록·차별 최고는 따지지 않는다.
+ */
+export function tooLongView(r: SubmitResult, lapMs: number): OutcomeView {
+  const { rows } = outcomeView({ ...r, newBest: false, carBest: false }, lapMs, false);
+  return { kind: 'unsaved', rows, note: TOO_LONG_NOTE };
 }

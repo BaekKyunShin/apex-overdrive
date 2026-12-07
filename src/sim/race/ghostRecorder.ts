@@ -1,4 +1,5 @@
 import { wrapAngle } from '../../core/math';
+import { MAX_RECORD_TICKS } from '../step';
 import type { DriverInput } from '../vehicle/types';
 import type { Vehicle } from '../vehicle/vehicle';
 import { MOTION_EVERY, type InputChange, type InputLog, type MotionFrame } from './ghostTypes';
@@ -35,6 +36,12 @@ export class GhostRecorder {
   private changes: InputChange[] = [];
   private recovers: number[] = [];
   private ticks = 0;
+  private over = false;
+
+  /** 기록 한도(MAX_RECORD_TICKS, 10분)를 넘겼는지: 넘긴 판은 더 남기지 않는다 — 남은 기록은 판의 일부라 저장하지 않는다. */
+  get overLimit(): boolean {
+    return this.over;
+  }
 
   /** 이번 판의 움직임. begin마다 새 배열이라 앞 판 배열을 쥔 재생은 지워지지 않는다. */
   get motion(): readonly MotionFrame[] {
@@ -48,11 +55,17 @@ export class GhostRecorder {
     this.changes = [];
     this.recovers = [];
     this.ticks = 0;
+    this.over = false;
   }
 
-  /** run.tick(input) → r 바로 뒤에 틱마다 한 번 부른다(두 번 알리거나 건너뛰면 멈춘다). */
+  /** run.tick(input) → r 바로 뒤에 틱마다 한 번 부른다(두 번 알리거나 건너뛰면 멈춘다). 한도를 넘긴 뒤로는 아무것도 하지 않는다. */
   onTick(run: SoloRun, input: DriverInput, r: SoloTick): void {
+    if (this.over) return;
     if (run.ticks !== this.ticks + 1) throw new Error('기록기는 틱마다 한 번, tick 바로 뒤에 알린다');
+    if (run.ticks > MAX_RECORD_TICKS) {
+      this.over = true;
+      return;
+    }
     const tick = run.ticks - 1;
     const last = this.changes[this.changes.length - 1];
     if (!last || !same(last, input)) {
