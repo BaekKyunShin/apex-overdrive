@@ -69,7 +69,7 @@ src/sim      순수 시뮬레이션 — vehicle(물리·타이어·파워트레�
              race(progress 체크포인트·섹터·역주행 · standings · session · slipstream · drift) · ai(racingLine 곡률 최소화 · driver)
              race 기록 도전: soloRun(한 대 한 틱) · ghostRecorder(조작 변화·30Hz 움직임) · ghostCodec(바이트) · ghostPlayback(재생·표지 시각) · soloReplay(조작 기록으로 다시 달리기)
              step(`SIM_STEP` 120Hz·`MARK_M` 10m 표지) · version(`SIM_VERSION`)
-src/render   core(pipeline·후처리·motionBlur·speedEffect·quality) · env(사진 하늘·PMREM 반사맵) · car(실사 모델 로더 modelCar/carModels + 파라메트릭 차체 · ghostCar 반투명한 차 · ghostTail 미등 덮개 무늬)
+src/render   core(pipeline·후처리·motionBlur·speedEffect·quality) · env(사진 하늘·PMREM 반사맵) · car(실사 모델 로더 modelCar/carModels + 파라메트릭 차체 · lampSide 뒤 램프 속 빛 표시 · ghostCar 반투명한 차 · ghostTail 미등 덮개 무늬)
              track(도로·지형, seaside(바다 쪽 낮은 방호벽·유리 난간 구간), scenery/: city·cityPlan·venue·propsPlan/streetProps·trees·massing/rooftops/storefront·buildingMaterial·skylineMaterial·farShore)
              water(바다: waves 거스트너 파·seaState·shoreField·oceanGrid·ocean 재질·seawall 안벽/방파석) · fx · weather · camera(chase·cinematic)
 src/audio    AudioEngine · engineSynth(코드 합성 엔진음) · passBy(스치는 휙 소리) · driftVoice(타이어 비명)
@@ -156,4 +156,5 @@ vercel deploy --prebuilt --prod --yes        # 만든 결과물만 올린다
 - 차 모델의 고정 부품(캘리퍼 등)을 따로 떼면 재질별 합치기에서 빠져 그리기 횟수가 폭증한다(911 한 대 1000회) → `modelCar.browser.test.ts`의 차별 그리기 횟수 상한이 지킨다.
 - 기록 도전 중 차 상태(위치·속도·부스트 게이지·드리프트)는 `SoloRun.tick`만 바꾼다. Game이 직접 건드리면 조작 기록만으로 같은 주행이 다시 나오지 않는다 → `src/app/challengeReplay.browser.slow.test.ts`가 지킨다. R 트랙 복귀도 `requestRecover`로 다음 틱 시작에 한다(조작 기록의 복귀 틱과 맞춘다). `placeAt`·`recover`는 부스트 게이지 말고 새 차 상태(rpm·드리프트 포함)로 되돌린다.
 - 물리·충돌·진행 판정이나 주행에 닿는 트랙·차 데이터를 바꾸면 `SIM_VERSION`(`src/sim/version.ts`)을 올리고 기록 도전 기준값을 다시 만든다: `UPDATE_SOLO_GOLDEN=1 npx vitest run --project unit src/sim/race/soloGolden.test.ts`(`soloGolden.test.ts`나 `handling.slow.test.ts`가 깨지면 그 신호).
+- 차 렌즈는 재질 이름으로 고르지만, 한 재질을 여러 부품이 같이 쓰는 모델이 있다(RX-7 투명 렌즈 = 앞 전조등 + 뒤 램프 덮개·후진등, 빨간 렌즈 = 미등 + 범퍼 반사판). 렌즈 메시는 `placeLenses`가 자리(뒤 투명 → `coverLens`)와 `ModelFit.reflector`(메시 이름 → `reflector`)로 다시 나눠 복제 재질을 끼운다. 빛나지 않는 렌즈 아래의 뒤 램프 속은 빨간 렌즈 뒤만 붉게 빛나고 나머지는 꺼짐 표시 `LAMP_OFF`(−2, ±1 밖에 둬야 앞·뒤를 잇는 면이 안 꺼진다)를 굽는다(`lampSide.ts` — 빛나지 않는 렌즈가 없는 차는 예전 규칙 그대로).
 - 반투명한 차 재질은 만들 때 고정한다(깊이 먼저 쓰고 같은 면만 색). 시간대·날씨·불투명도·미등 같은 모습은 유니폼으로만 바꾼다(`GhostCar.apply`·`update`, 셰이더 재컴파일 금지).
