@@ -18,6 +18,8 @@ export function purePursuitSteer(v: Vehicle, track: Track, lookahead: number, la
   const cosY = Math.cos(v.yaw);
   const ahead = dx * sinY + dz * cosY;
   const side = dx * cosY - dz * sinY;
+  // 목표가 뒤에 있으면(돌아간 차) 그쪽으로 최대로 꺾어 돌아선다. 곡률 공식은 바로 뒤를 직진으로 읽는다.
+  if (ahead < 0) return side >= 0 ? -1 : 1;
   const curvature = (2 * side) / Math.max(ahead * ahead + side * side, 1);
   const delta = Math.atan((v.params.cgToFront + v.params.cgToRear) * curvature);
   return clamp(-delta / v.params.maxSteer, -1, 1);

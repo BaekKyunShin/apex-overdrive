@@ -5,7 +5,7 @@ import type { CarTemplate } from '../render/car/modelCar';
 import type { RacingLine } from '../sim/ai/racingLine';
 import type { Track } from '../sim/track/track';
 import type { RivalEntry } from './lineup';
-import { Rivals } from './Rivals';
+import { Rivals, rivalPace } from './Rivals';
 
 /** 차종 원본 받기를 시험에서 끝낸다(진짜로 받지 않는다). */
 const pending: { resolve: (t: CarTemplate) => void; reject: (e: unknown) => void }[] = [];
@@ -30,5 +30,14 @@ describe('Rivals.loadingTemplates — 받는 중인 차종 원본 수(메뉴 성
     pending.shift()!.reject(new Error('망 오류'));
     await done;
     expect(rivals.loadingTemplates).toBe(0);
+  });
+});
+
+// 사용자 피드백(2026-12-05) "상대 차 난이도가 다소 높다" → 0.90~0.99에서 0.82~0.92로 낮춘다.
+describe('rivalPace — 상대 실력(목표 속도 배수)', () => {
+  it('한계 속도의 82~92% 사이에서 고른다', () => {
+    expect(rivalPace(0)).toBeCloseTo(0.82, 6);
+    expect(rivalPace(0.999999)).toBeCloseTo(0.92, 4);
+    expect(rivalPace(0.999999)).toBeLessThan(0.92);
   });
 });
