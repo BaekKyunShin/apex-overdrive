@@ -179,3 +179,18 @@ describe('품질 안내 상태(qualityCheck)', () => {
     expect(new SaveStore(old).data.settings.qualityCheck).toBe('pending');
   });
 });
+
+describe('본 안내(seen)', () => {
+  it('기록 도전 안내 카드: 기본은 안 봄, 본 것은 남고, 잘못된 값·옛 저장(칸 없음)은 안 봄', () => {
+    expect(defaultSave().seen.challengeIntro).toBe(false);
+    const load = (raw: unknown): boolean => new SaveStore(memoryStorage({ [SAVE_KEY]: JSON.stringify(raw) })).data.seen.challengeIntro;
+    expect(load({ version: 2, seen: { challengeIntro: true } })).toBe(true);
+    expect(load({ version: 2, seen: { challengeIntro: 'true' } })).toBe(false);
+    expect(load({ version: 2, seen: 'yes' })).toBe(false);
+    expect(load({ version: 2, seen: null })).toBe(false);
+    expect(load({ version: 2, settings: { quality: 'high' } })).toBe(false);
+    const storage = memoryStorage();
+    new SaveStore(storage).update((d) => (d.seen.challengeIntro = true));
+    expect(new SaveStore(storage).data.seen.challengeIntro).toBe(true);
+  });
+});

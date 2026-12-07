@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DriftScore } from './drift';
+import { DriftScore, driftNitro } from './drift';
 
 const DEG = Math.PI / 180;
 
@@ -100,5 +100,13 @@ describe('DriftScore 계기용 상태', () => {
     // 드리프트가 없을 때 벽에 닿으면 아무 일도 없다.
     d.update(1 / 60, 0, 25, true);
     expect(d.lastEvent).toBeNull();
+  });
+});
+
+describe('driftNitro', () => {
+  it('확정 점수에 비례해 부스트를 채운다: 5000점이 탱크 하나', () => {
+    expect(driftNitro(0)).toBe(0);
+    expect(driftNitro(1000)).toBeCloseTo(0.2, 12);
+    expect(driftNitro(5000)).toBe(1);
   });
 });

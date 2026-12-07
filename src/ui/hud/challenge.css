@@ -1,0 +1,364 @@
+/*
+ * 기록 도전 HUD(docs/plans/2026-12-05-time-trial-design.md 2-2·2-3·2-4). 토큰은 ../kit/tokens.css, 판·숫자 글꼴은 hud.css.
+ * 타워는 새로 만들지 않고 기록 도전 표시로 바꿔 쓴다. 의미색은 숫자에만(앞섬 초록 · 뒤짐 노랑 · 신기록 보라 — 신기록 제목만 보라 판). 기울임 없음.
+ */
+
+/* ── 혼자 달리기: 레이스용 순위표·순위 배지(추월 팝업 포함)·니어미스 번쩍임·스킬 체인을 걷는다 ── */
+.hud.is-solo :is(.hud-stand, .hud-pos, .hud-edge, .hud-sc) {
+  display: none !important;
+}
+
+/* 순위표가 빠진 타워: 기록 칸 아래에도 위와 같은 여백 */
+.hud.is-solo .hud-lap {
+  padding-bottom: calc(16 * var(--u));
+}
+
+/* 머리 줄: 랩 수(24u 숫자)가 빠져도 레이스 타워와 같은 줄 높이(랩 시간 자리가 같다). */
+.hud-lap.is-challenge .hud-lap__head {
+  align-items: center;
+  min-height: max(16px, calc(24 * var(--u)));
+}
+
+/*
+ * 차이(시안 B): 이 모드의 주인공이라 랩 시간 오른쪽에 크게(1280에서 24px). 타워는 딱지 자리만큼 늘 넓어(min-width + 숨은 딱지도
+ * 자리를 차지한다) 딱지가 나타나고 사라져도 폭이 그대로다. 아래 줄은 「목표」 하나(왼쪽 — 「직전」 칸은 LapPanel이 숨긴다).
+ */
+.hud.is-solo .hud-tower {
+  max-width: none;
+}
+
+.hud-lap.is-challenge {
+  min-width: calc(340 * var(--u));
+}
+
+.hud-lap.is-challenge .hud-lap__main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(16 * var(--u));
+}
+
+.hud-lap.is-challenge .hud-delta {
+  position: static;
+  min-width: calc(96 * var(--u));
+  padding: calc(5 * var(--u)) calc(10 * var(--u));
+  font-size: max(20px, calc(32 * var(--u)));
+}
+
+/* 숨은 동안에도 자리는 남긴다(보이지만 않게): 첫 표지 전·첫 판에도 타워 폭이 딱지가 있을 때와 같다(글꼴과 상관없이). */
+.hud .hud-lap.is-challenge .hud-delta[hidden] {
+  display: block !important;
+  visibility: hidden;
+}
+
+/* 첫 판 메모: 차이 딱지 자리(머리 줄 오른쪽 끝). 견줄 기록이 없다는 안내라 색 없이 보조 글자로. */
+.hud-lap.is-challenge .hud-lap__note {
+  margin-left: auto;
+  padding-left: calc(16 * var(--u));
+  font-size: var(--fs-12);
+  font-weight: 500;
+  white-space: nowrap;
+  color: var(--mute);
+}
+
+/*
+ * 결과 판이 떠 있는 동안: 미니맵·속도계·타워를 걷는다(노트북 크기 창에서 판이 계기를 덮고, 메뉴 결과 화면의 안내 줄이 미니맵 자리에 놓인다.
+ * 타워를 남기면 이번·목표·차이가 결과 판과 두 번 보인다 — 레이스 결과표도 타워를 걷는다).
+ * 다른 HUD 걷기(is-cinema)와 같은 0.25초 투명도 전환. 다시 시작하면 되돌아온다.
+ */
+.hud.is-result :is(.hud-map, .hud-cluster, .hud-tower) {
+  opacity: 0;
+  transition: opacity 0.25s;
+}
+
+/*
+ * ── 미니맵: 반투명한 차 = 흰 고리(먹색 테 위, 플레이어 화살 아래 층) ──
+ * 고리 속은 지도 바탕색(먹색)으로 채운다: 비워 두면 흰 트랙 선이 고리를 가로질러 금지 표시(⊘)로 읽혔다.
+ * 내 차는 흰 화살이라 모양이 다르다(나란히 달리면 화살이 고리 위에 놓인다).
+ */
+.hud-map__ghost-edge {
+  fill: var(--ink);
+  stroke: rgba(var(--ink-rgb), 0.8);
+  stroke-width: 4.4;
+}
+
+.hud-map__ghost-ring {
+  fill: none;
+  stroke: var(--paper);
+  stroke-width: 1.8;
+}
+
+/* ── 반투명한 차 이름표: 작은 흑연 딱지 + 가는 꼬리. 위치·크기는 GhostTag.ts가 transform으로 ── */
+.hud-ghost {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  transform-origin: 0 0;
+  will-change: transform;
+}
+
+.hud-ghost__tag {
+  display: inline-flex;
+  align-items: center;
+  padding: calc(6 * var(--u)) calc(11 * var(--u));
+  border-radius: var(--r-plate);
+  background: rgba(var(--ink-rgb), 0.72);
+  box-shadow: inset 0 0 0 1px var(--hair);
+  font-size: var(--fs-14);
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  color: var(--paper);
+}
+
+.hud-ghost__stem {
+  width: 1px;
+  height: calc(14 * var(--u));
+  background: linear-gradient(rgba(var(--paper-rgb), 0.6), rgba(var(--paper-rgb), 0));
+}
+
+/* ── 처음 안내 카드: 화면 가운데(카운트다운 큰 조작 안내 자리). 떠 있는 요약 카드라 흑연 판 ── */
+.hud-ci {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 6;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(calc(640 * var(--u)), calc(100% - 2 * var(--safe-x)));
+  padding: calc(32 * var(--u)) calc(40 * var(--u)) calc(24 * var(--u));
+  /* 카드를 누르면 닫힌다(마우스). 키는 Game이 듣는다. */
+  pointer-events: auto;
+  cursor: pointer;
+  word-break: keep-all;
+  transform: translate(-50%, -50%);
+  animation: hud-ci-in var(--t-enter) var(--ease) both;
+}
+
+/*
+ * 뒤 흐림 없이(흐림은 늘 떠 있는 큰 판 넷에만) 바탕을 짙게: 문장을 읽는 카드라 낮 눈·안개에서도 보조 글자 대비 4.5:1.
+ * hud.css의 `.hud-panel:not(.hud-frost)` 바탕보다 세게(불러오는 순서와 상관없이).
+ */
+.hud .hud-ci.hud-panel {
+  background: rgba(var(--ink-rgb), 0.86);
+}
+
+@keyframes hud-ci-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, calc(-50% + 12 * var(--u)));
+  }
+}
+
+.hud-ci__line {
+  margin: 0;
+}
+
+.hud-ci__lead {
+  font-size: var(--fs-28);
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.hud-ci__body {
+  margin-top: var(--s-12);
+  font-size: var(--fs-16);
+  font-weight: 500;
+  line-height: 1.55;
+  /* 메뉴 보조 글자와 같은 .72(HUD 기본 .62보다 진하게 — 이 카드는 문장을 읽는다) */
+  color: rgba(var(--paper-rgb), 0.72);
+}
+
+/* 아래 두 줄(숫자 예시 · 다시 시작 키): 헤어라인 아래 같은 왼쪽 단에, 보기(딱지·키캡)가 먼저 오게 */
+.hud-ci__row {
+  display: flex;
+  align-items: center;
+  gap: var(--s-8);
+  font-size: var(--fs-16);
+  font-weight: 500;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.hud-ci__row:nth-child(3) {
+  margin-top: var(--s-24);
+  padding-top: var(--s-24);
+  border-top: 1px solid var(--hair);
+}
+
+.hud-ci__row + .hud-ci__row {
+  margin-top: var(--s-12);
+}
+
+/* 예시 차이: 타워의 차이 딱지와 같은 모양(떠 있지 않고 글 줄 안에) */
+.hud-ci .hud-delta {
+  position: static;
+  min-width: 0;
+  font-size: var(--fs-16);
+}
+
+.hud-ci__label {
+  margin-left: var(--s-4);
+}
+
+/* 「왼쪽 위 숫자」는 보조 글자, 두 예시(딱지 + 뜻) 사이는 넓게 */
+.hud-ci__where {
+  margin-right: var(--s-8);
+  color: var(--mute);
+}
+
+.hud-ci__samples .hud-ci__label + .hud-delta {
+  margin-left: var(--s-16);
+}
+
+/* 「Enter 시작」: 카드 아래 오른쪽, 여백만으로 나눈다(선은 숫자 예시 위 하나) */
+.hud-ci__foot {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: var(--s-8);
+  margin-top: var(--s-24);
+  font-size: var(--fs-16);
+  font-weight: 600;
+  color: var(--paper);
+}
+
+/* ── 결과 판: 레이스 결과표 자리(화면 오른쪽, 차는 왼쪽)에 작게 ── */
+.hud-cr {
+  position: absolute;
+  top: 46%;
+  right: var(--safe-x);
+  box-sizing: border-box;
+  min-width: calc(420 * var(--u));
+  max-width: calc(560 * var(--u));
+  padding: calc(28 * var(--u)) calc(32 * var(--u)) calc(24 * var(--u));
+  word-break: keep-all;
+  transform: translateY(-50%);
+  animation: hud-results-in 0.6s cubic-bezier(0.16, 0.84, 0.3, 1) both;
+}
+
+/* 제목: 한글은 본문 글꼴 700, 라틴 알림 낱말(NEW BEST)은 넓은 글꼴(.hud-wide)로 조금 크게 */
+.hud-cr__title {
+  margin-bottom: calc(18 * var(--u));
+  font-size: var(--fs-28);
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.hud-cr__title.hud-wide {
+  font-size: var(--fs-40);
+  line-height: 1;
+}
+
+/* 신기록 제목: 레이스 NEW BEST LAP 알림과 같은 말 — 보라 판 위 먹색 글자(색 판 위 글자는 언제나 --ink) */
+.hud-cr[data-kind='best'] .hud-cr__title {
+  width: fit-content;
+  padding: calc(8 * var(--u)) calc(14 * var(--u));
+  border-radius: var(--r-plate);
+  background: var(--best);
+  color: var(--ink);
+}
+
+/* 이름표 │ 시각: 시각은 줄 오른쪽 끝(숫자 끝이 맞는다), 줄 사이는 헤어라인 */
+.hud-cr__row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: calc(40 * var(--u));
+  padding: calc(9 * var(--u)) 0 calc(8 * var(--u));
+  animation: hud-row-in 0.4s cubic-bezier(0.2, 0.9, 0.25, 1) both;
+  animation-delay: calc(0.18s + var(--i, 0) * 0.06s);
+}
+
+.hud-cr__row + .hud-cr__row {
+  border-top: 1px solid var(--hair);
+}
+
+.hud-cr__k {
+  font-size: var(--fs-16);
+  font-weight: 500;
+  color: var(--mute);
+}
+
+.hud-cr__v {
+  font-size: calc(32 * var(--u));
+  line-height: 1;
+  text-align: right;
+}
+
+/* 이번 시각이 이 판의 주인공 */
+.hud-cr__row:first-child .hud-cr__v {
+  font-size: calc(44 * var(--u));
+  font-weight: 700;
+}
+
+.hud-cr__v.is-best {
+  color: var(--best);
+}
+
+.hud-cr__v.is-gain {
+  color: var(--gain);
+}
+
+.hud-cr__v.is-behind {
+  color: var(--caution);
+}
+
+/* 신기록: 차이를 1.5초 크게 보였다가 제자리로(오른쪽 끝을 기준으로 줄어든다) */
+.hud-cr[data-kind='best'] .hud-cr__v.is-gain {
+  transform-origin: 100% 60%;
+  animation: hud-cr-pop 1.5s cubic-bezier(0.2, 0.9, 0.25, 1) 0.35s both;
+}
+
+@keyframes hud-cr-pop {
+  0% {
+    transform: scale(0.6);
+    opacity: 0;
+  }
+  12% {
+    transform: scale(1.5);
+    opacity: 1;
+  }
+  72% {
+    transform: scale(1.5);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.hud-cr__note {
+  margin-top: calc(14 * var(--u));
+  padding-top: calc(14 * var(--u));
+  border-top: 1px solid var(--hair);
+  font-size: var(--fs-14);
+  font-weight: 500;
+  line-height: 1.45;
+  color: var(--mute);
+}
+
+@keyframes hud-ci-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+/* 움직임 줄이기: 미끄러짐·크게 뜨기 없이 투명도만(미니맵·계기는 전환 없이 바로 걷는다) */
+@media (prefers-reduced-motion: reduce) {
+  .hud.is-result :is(.hud-map, .hud-cluster, .hud-tower) {
+    transition: none;
+  }
+
+  .hud-ci,
+  .hud-cr,
+  .hud-cr__row {
+    animation-name: hud-ci-fade;
+  }
+
+  .hud-cr[data-kind='best'] .hud-cr__v.is-gain {
+    animation: none;
+  }
+}

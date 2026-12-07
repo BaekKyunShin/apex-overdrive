@@ -1,5 +1,6 @@
+import { MeshPhysicalMaterial } from 'three';
 import { describe, expect, it } from 'vitest';
-import { classifyMaterial, glassColor, isInvisible, isRubber, lampLevels, type MaterialInfo } from './carMaterials';
+import { classifyMaterial, createLampUniforms, glassColor, isCarGlass, isInvisible, isRubber, lampLevels, lensSide, tuneMaterial, type MaterialInfo } from './carMaterials';
 
 const fit = { paint: /paint_material/i, brake: /red_glass|light.*red|tail/i, head: /^$/i };
 const info = (name: string, extra: Partial<MaterialInfo> = {}): MaterialInfo => ({ name, opacity: 1, transmission: 0, hasMap: false, hasMetalnessMap: false, ...extra });
@@ -96,6 +97,35 @@ describe('lampLevels(램프 밝기)', () => {
     expect(night.head).toBeGreaterThan(day.head * 5);
     expect(night.tail).toBeGreaterThan(day.tail);
     expect(day.head).toBeLessThan(1);
+  });
+});
+
+describe('lensSide·isCarGlass(반투명한 차가 미등 덮개를 찾는다 — 렌즈는 통째로, 유리는 뒤 램프 속에 붙은 곳만 빛낸다)', () => {
+  const tuned = (kind: 'tailLens' | 'headLens' | 'glass' | 'plastic') => tuneMaterial(new MeshPhysicalMaterial({ transparent: true, opacity: 0.3 }), kind, { metersPerUnit: 1, lamp: createLampUniforms() });
+  it('렌즈의 앞뒤: 미등 tail · 전조등 head, 그 밖은 없음', () => {
+    expect(lensSide(tuned('tailLens'))).toBe('tail');
+    expect(lensSide(tuned('headLens').clone())).toBe('head');
+    expect(lensSide(tuned('glass'))).toBeUndefined();
+    expect(lensSide(new MeshPhysicalMaterial())).toBeUndefined();
+  });
+  it('tuneMaterial이 렌즈에 표시(userData.apexLens)를 남기고, 복제(AI 차 램프 재질)에도 따라간다', () => {
+    expect(tuned('tailLens').userData['apexLens']).toBe('tail');
+    expect(tuned('headLens').userData['apexLens']).toBe('head');
+    expect(tuned('glass').userData['apexLens']).toBeUndefined();
+    expect(lensSide(tuned('tailLens').clone())).toBe('tail');
+  });
+  it('발광색이 같아도 표시가 없으면 렌즈가 아니다(원래 모델의 흰 발광 실내 등)', () => {
+    expect(lensSide(new MeshPhysicalMaterial({ transparent: true, emissive: 0xffffff }))).toBeUndefined();
+    const look = new MeshPhysicalMaterial({ transparent: true });
+    look.emissive.copy((tuned('tailLens') as MeshPhysicalMaterial).emissive);
+    expect(lensSide(look)).toBeUndefined();
+  });
+  it('tuneMaterial이 창유리에 표시(userData.apexGlass)를 남기고 복제에도 따라간다 — 렌즈·다른 재질은 유리가 아니다', () => {
+    expect(isCarGlass(tuned('glass'))).toBe(true);
+    expect(isCarGlass(tuned('glass').clone())).toBe(true);
+    expect(isCarGlass(tuned('tailLens'))).toBe(false);
+    expect(isCarGlass(tuned('plastic'))).toBe(false);
+    expect(isCarGlass(new MeshPhysicalMaterial({ transparent: true, opacity: 0.3 }))).toBe(false);
   });
 });
 

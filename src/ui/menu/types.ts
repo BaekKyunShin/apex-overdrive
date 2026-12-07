@@ -1,11 +1,15 @@
 import type { TimeOfDay, Weather } from '../../data/conditions';
 import type { QualityLevel } from '../../render/core/quality';
+import type { GhostStore } from '../../save/ghostStore';
 import type { SaveStore } from '../../save/store';
 import type { CarSpec } from '../../sim/vehicle/types';
 import type { FocusScope } from '../kit/focus';
 import type { Prompt } from '../kit/promptBar';
 
-export type MenuScreen = 'title' | 'main' | 'garage' | 'setup' | 'records' | 'settings' | 'credits' | 'pause' | 'results' | 'quality';
+export type MenuScreen = 'title' | 'main' | 'garage' | 'setup' | 'challenge' | 'records' | 'settings' | 'credits' | 'pause' | 'results' | 'quality';
+
+/** 달리는 종류: 레이스, 또는 기록 도전(혼자 한 바퀴 — 내 최고 기록과 대결). */
+export type RaceKind = 'race' | 'challenge';
 
 /** 출발 전 품질 안내: 지금 품질과 권할 단계(src/app/qualityAdvice.ts). */
 export interface QualityAdvice {
@@ -19,7 +23,9 @@ export interface MenuHandlers {
   preview(carId: string, paint?: number): void;
   /** 출발. */
   start(): void;
-  /** 다시 시작(결과·일시정지). */
+  /** 기록 도전 출발(마지막으로 고른 차·트랙·조건으로 혼자 한 바퀴). */
+  startChallenge(): void;
+  /** 다시 시작(결과·일시정지). 기록 도전이면 짧은 신호등부터(⌫와 같은 길). */
   restart(): void;
   /** 메뉴로 돌아왔을 때(게임을 메뉴 배경 상태로). */
   backToMenu(): void;
@@ -36,10 +42,14 @@ export interface MenuHandlers {
   previewTrack(trackId: string): void;
   /** 지금 진행 중인 레이스 요약(일시정지 화면에 보여 준다). 레이스 중이 아니면 없음. */
   raceInfo?(): RaceInfo | undefined;
+  /** 지금(또는 방금 끝난) 판의 종류: 결과 화면의 키가 다르다. 없으면 레이스. */
+  raceKind?(): RaceKind;
+  /** 기록 도전 기록(설정 화면의 목표 줄·저장 경고, 기록 화면의 기록 도전 줄). 없으면 기록이 없는 것으로 본다. */
+  readonly ghosts?: GhostStore;
   /** 출발 전 품질 안내: 이 PC에 낮출 단계를 권할 때만 값이 있다. 없으면(또는 이 함수가 없으면) 바로 출발. */
   qualityAdvice?(): QualityAdvice | undefined;
-  /** 품질을 낮추고 다시 열어 바로 출발한다(App). */
-  applyQuality?(level: QualityLevel): void;
+  /** 품질을 낮추고 다시 열어 바로 출발한다(App). kind = 출발하려던 종류(다시 열린 뒤 그것으로 출발). */
+  applyQuality?(level: QualityLevel, kind: RaceKind): void;
   /** 이 브라우저가 전체 화면을 지원하는가(아니면 조작 안내 줄의 F를 숨긴다). */
   canFullscreen?(): boolean;
   /** 전체 화면 켜고 끄기(F 키와 같은 일). */
@@ -56,6 +66,12 @@ export interface RaceInfo {
   laps: number;
   /** 이번 레이스에서 낸 내 최고 랩(ms). */
   bestLapMs?: number;
+  /** 기록 도전이면 'challenge'(일시정지 한 줄은 목표 · 지금 차이). 없으면 레이스. */
+  kind?: RaceKind;
+  /** 기록 도전: 이번 판이 겨루는 기록(ms). 첫 판이면 없음. */
+  targetMs?: number;
+  /** 기록 도전: 지금 시간 차(ms, 음수 = 앞섬). 출발 전·첫 판이면 없음. */
+  gapMs?: number;
 }
 
 /** 화면 모듈이 메뉴에게서 받는 것: 저장 데이터·고른 차·화면 전환·게임 동작. */
@@ -79,10 +95,19 @@ export interface MenuContext {
   selectPaint(index: number): void;
   /** 출발(메뉴를 숨기고 레이스 시작). 게임이 낮은 품질을 권하면 먼저 품질 안내 화면으로 간다(그 화면에서 부르면 바로 출발). */
   startRace(): void;
+  /** 기록 도전 출발. 품질 안내는 startRace와 같다. */
+  startChallenge(): void;
+  /**
+   * 지금 준비 중인 종류: 마지막으로 연 설정 화면이 레이스 설정이면 'race', 기록 도전이면 'challenge'(메인·타이틀에 닿으면 'race').
+   * 차고의 Enter(타는 차)가 그 설정 화면으로 돌아가고, 품질 안내가 그 종류로 출발한다.
+   */
+  readonly preparing: RaceKind;
   /** 다시 시작(결과·일시정지). */
   restart(): void;
   /** 메뉴(메인 화면)로. */
   toMenu(): void;
+  /** 기록 도전 설정 화면으로(일시정지·결과의 「트랙·차 바꾸기」): 게임을 메뉴 배경으로 돌리고 그 화면을 연다. */
+  toChallengeSetup(): void;
   /** 일시정지 해제. */
   resume(): void;
   /** 조작 안내 줄을 바꾼다(화면 안에서 상태에 따라 달라질 때). */
@@ -93,8 +118,11 @@ export interface MenuContext {
 export interface ScreenHandle {
   /** 조작 안내 줄에 보일 키(이 화면에서 쓸 수 있는 것만). */
   prompts: readonly Prompt[];
-  /** 처음 포커스할 항목(없으면 화면의 첫 포커스 가능 항목). 뒤로 가기로 돌아온 화면이면 떠날 때의 자리가 먼저다. */
-  focus?: HTMLElement | null;
+  /**
+   * 처음 포커스할 항목(없으면 화면의 첫 포커스 가능 항목, false면 아무 항목에도 두지 않는다 — 읽는 화면).
+   * 뒤로 가기로 돌아온 화면이면 떠날 때의 자리가 먼저다.
+   */
+  focus?: HTMLElement | null | false;
   /** 공통 처리(포커스 이동·선택·뒤로)보다 먼저 키를 받는다. 처리했으면 true. */
   onKey?(e: KeyboardEvent): boolean;
   /** 화면이 치워질 때(타이머·관찰자 정리). DOM은 메뉴가 지운다. */

@@ -7,6 +7,10 @@ import { SKILL_LABEL, SkillChain, type SkillKind } from '../src/sim/race/skillCh
 import { CinemaOverlay } from '../src/ui/hud/Cinema';
 import { ControlsHint } from '../src/ui/hud/ControlsHint';
 import { Hud, type HudState, type MinimapMarker, type NotifyKind, type ResultRow, type SectorColor, type StandingRow } from '../src/ui/hud/Hud';
+import { outcomeView } from '../src/app/challengeOutcome';
+import { FIRST_RUN_NOTE } from '../src/app/challengeMode';
+import type { SubmitResult } from '../src/save/ghostStore';
+import { retryKeyLabel } from '../src/ui/kit/platform';
 import { PromptBar } from '../src/ui/kit/promptBar';
 
 // HUD 확인용: 가짜 경기(속도·기어·랩·순위)를 돌려 HUD·결과표·시네마틱 자막을 움직인다.
@@ -14,9 +18,14 @@ import { PromptBar } from '../src/ui/kit/promptBar';
 //            &bg=snow(밝은 눈 장면 — 흰 바탕 위 가독성) &show=results|podium|title|finish|lights|hint(그 화면으로 바로 연다)
 //            &notag(드라이버 약칭·팀 색 없이 차 이름만 — 게임이 값을 안 줄 때의 순위표·결과표)
 //            &bars=0.55(레터박스 두께를 그 값으로 — 결승 연출 뒤 결과표가 뜬 상태 확인: show=results&bars=0.55)
+//            &challenge=ahead|behind|first(기록 도전 HUD: 타워·차이 딱지/첫 판 메모·반투명한 차 이름표와 미니맵 고리·조작 안내의 다시 시작 키)
+//              + &show=intro(처음 안내 카드) | cr-first | cr-best | cr-close | cr-slower | cr-tie | cr-carbest | cr-carfirst | cr-unsaved | cr-better(결과 판)
+//                | hint-big(카운트다운 큰 조작 안내)
+//              + &tag=0.8(이름표 크기, 0이면 숨김) &retry=Backspace(다시 시작 키캡 글자, 기본은 이 컴퓨터 기준) &gd=40(미니맵 고리: 몇 m 앞)
 // 키: Space 멈춤, 1 정보 알림, 2 신기록, 3 경고, 4 드리프트 중 벽 충돌, E 전기차 전환
 //     5 니어미스, 6 추월, 7 슬립스트림 추월, 8 체인 끊김(충돌), 9 슬립스트림 켜기/끄기
 //     0 결과표(4위 → 우승 → 끔), L 출발 신호등, T 타이틀 카드, F 결승 자막, H 조작 안내
+//     (challenge) I 안내 카드 켜고 끄기, B 결과 판(첫 기록 → 신기록 → 아깝게 → 못 깸 → 같은 시각 → 이 차로 가장 빠름 → 그 차로 첫 판(제목 없음) → 저장 못 함 → 직전보다 빨라짐 → 끔)
 // 콘솔: lab.override = { limiter: true, rpm: 8000 } 처럼 상태를 덮어쓸 수 있다. lab.rows·lab.sectors로 순위표·섹터 색도.
 
 const params = new URLSearchParams(location.search);
@@ -275,6 +284,12 @@ class FakeRace {
     return [...this.rivals.map((r) => at(r.dist, 'rival')), at(this.s, 'player')];
   }
 
+  /** 기록 도전: 반투명한 차는 &gd=미터 앞(기본 40 m, 음수면 뒤 — 미니맵 고리 확인용). */
+  ghostMarker(): MinimapMarker {
+    const i = this.index(this.s + Number(params.get('gd') ?? 40));
+    return { x: this.loop.xs[i]!, z: this.loop.zs[i]!, yaw: this.prof.yaw[i]!, kind: 'ghost' };
+  }
+
   curvature(): number {
     return this.prof.kappa[this.index(this.s + 60)]!;
   }
@@ -348,6 +363,37 @@ function drawScene(g: CanvasRenderingContext2D, W: number, H: number, travel: nu
   // 눈 오는 낮: 하늘·노면이 거의 흰색이 되게 덮는다(HUD가 가장 읽기 어려운 바탕).
   g.fillStyle = 'rgba(232, 236, 240, 0.86)';
   g.fillRect(0, 0, W, H);
+}
+
+/** 기록 도전: 앞서 달리는 반투명한 차(차가운 흰빛 실루엣 — 실제 모습은 lab/ghost.html). 이름표 꼬리 끝 자리를 돌려준다. */
+function drawGhost(g: CanvasRenderingContext2D, W: number, H: number, scale: number): { x: number; y: number } {
+  // 이름표 크기 → 거리(15 m = 1 … 120 m = 0.6) → 원근: 플레이어 차(카메라 약 7 m 앞, 폭 0.2W·바닥 0.83H)에 견준 크기·높이.
+  const d = 15 + ((1 - scale) / 0.4) * 105;
+  const k = 7 / d;
+  const hy = H * 0.46;
+  const cw = W * 0.2 * k;
+  const ch = cw * 0.36;
+  const cx = W * 0.5 + W * 0.05 * k;
+  const bottom = hy + (H * 0.83 - hy) * k;
+  g.save();
+  g.globalAlpha = 0.34;
+  g.fillStyle = '#e8f0ff';
+  g.beginPath();
+  g.roundRect(cx - cw / 2, bottom - ch, cw, ch, ch * 0.25);
+  g.fill();
+  g.fillRect(cx - cw * 0.53, bottom - ch * 1.18, cw * 1.06, ch * 0.12);
+  g.globalAlpha = 0.8;
+  g.strokeStyle = '#f4f7ff';
+  g.lineWidth = Math.max(1, W / 1200);
+  g.stroke();
+  g.globalAlpha = 0.9;
+  g.shadowColor = 'rgba(255, 60, 70, 0.8)';
+  g.shadowBlur = 30 * k;
+  g.fillStyle = '#ff5a64';
+  g.fillRect(cx - cw * 0.46, bottom - ch * 0.72, cw * 0.3, ch * 0.1);
+  g.fillRect(cx + cw * 0.16, bottom - ch * 0.72, cw * 0.3, ch * 0.1);
+  g.restore();
+  return { x: cx, y: bottom - ch * 1.3 };
 }
 
 function drawDusk(g: CanvasRenderingContext2D, W: number, H: number, travel: number, bend: number): void {
@@ -513,6 +559,66 @@ async function main(): Promise<void> {
     if (on) cinema.showFinish(1, 8, '4:22.463', '1:22.447');
     else cinema.hideFinish();
   };
+  // ── 기록 도전 ──
+  const challenge = params.get('challenge');
+  const retryKey = params.get('retry') ?? retryKeyLabel();
+  const tagScale = Number(params.get('tag') ?? 1);
+  if (challenge) {
+    hud.setSolo(true);
+    hint.setRetryKey(retryKey);
+    const target = { bestLapMs: 92410, lastLapMs: 93105 };
+    if (challenge === 'first') hud.setLapNote(FIRST_RUN_NOTE);
+    lab.override =
+      challenge === 'first'
+        ? { bestLapMs: undefined, lastLapMs: undefined, deltaMs: undefined }
+        : { ...target, deltaMs: challenge === 'behind' ? 310 : -420 };
+  }
+  const submit = (o: Partial<SubmitResult>): SubmitResult => ({ newBest: false, carBest: false, prevBestMs: undefined, prevCarBestMs: undefined, ...o });
+  const OUTCOMES = [
+    outcomeView(submit({ newBest: true, carBest: true }), 92410),
+    outcomeView(submit({ newBest: true, carBest: true, prevBestMs: 92410, prevCarBestMs: 92410 }), 91990),
+    outcomeView(submit({ prevBestMs: 92410, prevCarBestMs: 92410 }), 92490),
+    outcomeView(submit({ prevBestMs: 92410, prevCarBestMs: 92410 }), 93734),
+    outcomeView(submit({ prevBestMs: 92410, prevCarBestMs: 92410 }), 92410),
+    outcomeView(submit({ carBest: true, prevBestMs: 92410, prevCarBestMs: 95612 }), 95200),
+    outcomeView(submit({ carBest: true, prevBestMs: 92410 }), 95200),
+    outcomeView(submit({ prevBestMs: 92410 }), 91990, false),
+    outcomeView(submit({ prevBestMs: 92410, prevCarBestMs: 92410 }), 93734, true, 94084),
+  ];
+  /** show=cr-… 이름 → OUTCOMES 차례. */
+  const OUTCOME_SHOW: Record<string, number> = {
+    'cr-first': 0,
+    'cr-best': 1,
+    'cr-close': 2,
+    'cr-slower': 3,
+    'cr-tie': 4,
+    'cr-carbest': 5,
+    'cr-carfirst': 6,
+    'cr-unsaved': 7,
+    'cr-better': 8,
+  };
+  let introOn = false;
+  const intro = (on: boolean): void => {
+    introOn = on;
+    if (on) hud.showChallengeIntro(retryKey, () => (introOn = false));
+    else hud.hideChallengeIntro();
+  };
+  // 결과 판: 게임처럼 주행 HUD는 그대로 두고(기록 도전 결승은 연출 없음 — setCinema를 쓰지 않는다)
+  // 메뉴 결과 화면의 조작 안내 줄 견본을 같은 자리에 둔다.
+  let outcomeStep = -1;
+  const outcome = (step: number): void => {
+    outcomeStep = step >= OUTCOMES.length ? -1 : step;
+    prompts.el.style.display = outcomeStep >= 0 ? '' : 'none';
+    if (outcomeStep < 0) hud.hideResults();
+    else {
+      prompts.set([
+        { keys: [retryKey], label: '다시 시작' },
+        { keys: ['M'], label: '트랙·차 바꾸기' },
+      ]);
+      hud.showChallengeResult(OUTCOMES[outcomeStep]!);
+    }
+  };
+
   const bars = Number(params.get('bars') ?? 0);
   if (bars > 0) cinema.update({ letterbox: bars, title: 0, fade: 0, skippable: false });
   switch (params.get('show')) {
@@ -534,6 +640,16 @@ async function main(): Promise<void> {
     case 'hint':
       hint.setVisible(true);
       break;
+    case 'hint-big':
+      hint.setLayout('big');
+      break;
+    case 'intro':
+      intro(true);
+      break;
+    default: {
+      const step = OUTCOME_SHOW[params.get('show') ?? ''];
+      if (step !== undefined) outcome(step);
+    }
   }
   addEventListener('keydown', (e) => {
     if (e.code === 'Space') lab.paused = !lab.paused;
@@ -542,6 +658,8 @@ async function main(): Promise<void> {
     else if (e.code === 'KeyT') title(!titleOn);
     else if (e.code === 'KeyF') finish(!finishOn);
     else if (e.code === 'KeyH') hint.setVisible(!hint.visible);
+    else if (challenge && e.code === 'KeyI') intro(!introOn);
+    else if (challenge && e.code === 'KeyB') outcome(outcomeStep + 1);
     else if (e.key === '1') hud.notify('FINAL LAP');
     else if (e.key === '2') hud.notify('NEW BEST LAP', 'record');
     else if (e.key === '3') hud.notify('WRONG WAY', 'warning');
@@ -573,6 +691,10 @@ async function main(): Promise<void> {
     if (dt > 0) race.step(dt, (text, kind) => hud.notify(text, kind));
     travel += race.v * dt * 0.08;
     drawScene(ctx, canvas.width, canvas.height, travel, clamp(race.curvature() * 60, -1, 1), snow);
+    if (challenge && tagScale > 0) {
+      const at = drawGhost(ctx, canvas.width, canvas.height, tagScale);
+      hud.setGhostTag({ x: at.x / devicePixelRatio, y: at.y / devicePixelRatio, scale: tagScale });
+    }
     // 출발 신호등은 멈춰 있어도 실제 시간으로 흐른다.
     const real = Math.min(0.05, (now - last0) / 1000);
     last0 = now;
@@ -596,7 +718,9 @@ async function main(): Promise<void> {
       if (chain.lastEvent) hud.chainEvent(chain.lastEvent);
     }
     hud.setStandings(lab.rows ?? race.standings(), lab.sectors);
-    hud.update({ ...race.state(), drift, chain, slipstream: lab.slip, ...lab.override }, race.markers(), dt || 1 / 60);
+    // 기록 도전은 혼자 달린다: 상대 대신 반투명한 차 고리(플레이어 아래 층).
+    const markers = challenge ? [race.ghostMarker(), race.markers().at(-1)!] : race.markers();
+    hud.update({ ...race.state(), drift, chain, slipstream: lab.slip, ...lab.override }, markers, dt || 1 / 60);
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);

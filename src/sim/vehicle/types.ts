@@ -11,6 +11,8 @@ export interface CarSpec {
   id: string;
   brand: string;
   model: string;
+  /** 좁은 칸(기록 화면의 기록 도전 칸)에 쓰는 짧은 이름: 흔히 부르는 이름(「Ferrari 812」 「Aventador」 「911 GT3 RS」). */
+  shortName: string;
   carClass: CarClass;
   layout: EngineLayout;
   drivetrain: Drivetrain;

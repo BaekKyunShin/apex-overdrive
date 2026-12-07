@@ -42,6 +42,25 @@ describe('FocusScope — 포커스와 흰 판', () => {
     expect(plate!.style.getPropertyValue('--pw')).toBe(`${a.offsetWidth}px`);
   });
 
+  it('initial = false면 처음에는 아무 항목에도 포커스를 두지 않는다(읽는 화면). 방향키로 옮기면 그때부터', () => {
+    const a = button(screen, '하나', noop);
+    button(screen, '둘', noop);
+    scope.reset(screen, false);
+    expect(scope.current).toBeNull();
+    expect(platesOn()).toHaveLength(0);
+    expect(screen.querySelector('.is-focus')).toBeNull();
+    scope.move('down');
+    expect(scope.current).toBe(a);
+    expect(platesOn()).toHaveLength(1);
+  });
+
+  it('initial = false여도 돌아온 자리(mark)가 있으면 그 항목', () => {
+    button(screen, '하나', noop);
+    const b = button(screen, '둘', noop);
+    scope.reset(screen, false, { index: 1, count: 2 });
+    expect(scope.current).toBe(b);
+  });
+
   it('move로 옮기면 .is-focus와 판이 따라가고 판은 언제나 하나', () => {
     button(screen, '하나', noop);
     const b = button(screen, '둘', noop);

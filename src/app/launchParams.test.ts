@@ -20,6 +20,8 @@ describe('parseLaunchParams', () => {
       devModel: false,
       autoResolution: true,
       perfCheck: 'auto',
+      mode: 'race',
+      keepInputs: false,
     });
   });
 
@@ -104,5 +106,22 @@ describe('개발용 실사 시험 모델', () => {
   it('devmodel 플래그(기본 꺼짐)', () => {
     expect(parseLaunchParams('?devmodel=1').devModel).toBe(true);
     expect(parseLaunchParams('').devModel).toBe(false);
+  });
+});
+
+describe('달리는 종류(mode)', () => {
+  it('mode=challenge면 기록 도전, 없거나 모르는 값이면 레이스', () => {
+    expect(parseLaunchParams('?mode=challenge').mode).toBe('challenge');
+    expect(parseLaunchParams('').mode).toBe('race');
+    expect(parseLaunchParams('?mode=race').mode).toBe('race');
+    expect(parseLaunchParams('?mode=x').mode).toBe('race');
+  });
+});
+
+describe('자동 주행 판의 조작 기록(keepinputs)', () => {
+  it('keepinputs 플래그(기본 꺼짐) — 쓸지는 빌드가 정한다(keepsChallengeInputs)', () => {
+    expect(parseLaunchParams('?keepinputs=1').keepInputs).toBe(true);
+    expect(parseLaunchParams('?keepinputs=0').keepInputs).toBe(false);
+    expect(parseLaunchParams('').keepInputs).toBe(false);
   });
 });

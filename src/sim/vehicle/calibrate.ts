@@ -1,5 +1,6 @@
 import { remap } from '../../core/math';
 import { SHOWN_G_RANGE, shownHandlingG } from '../../data/handling';
+import { SIM_STEP } from '../step';
 import { SURFACES } from '../track/surfaces';
 import type { Track } from '../track/track';
 import { GRAVITY, deriveParams } from './params';
@@ -8,7 +9,7 @@ import { flatTrack } from './testTracks';
 import { FULL_ASSISTS, emptyInput, type CarSpec, type VehicleParams } from './types';
 import { Vehicle } from './vehicle';
 
-const DT = 1 / 120;
+const DT = SIM_STEP;
 const KMH100 = 100 / 3.6;
 /** 횡G 기준 스키드패드 반경(m). */
 export const SKIDPAD_RADIUS = 60;

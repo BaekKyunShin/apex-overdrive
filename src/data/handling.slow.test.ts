@@ -26,7 +26,7 @@ describe('핸들링 스탯 원본(게임 속 선회 한계)', () => {
       const saved = HANDLING_META.cars[car.id];
       expect(saved, `handlingMeta.json에 ${car.id}가 없다 — 다시 만든다: ${REGEN}`).toBeDefined();
       const ratio = measure(car.id) / saved!.gameG;
-      expect(Math.abs(ratio - 1), `물리가 바뀌어 선회 한계가 ${((ratio - 1) * 100).toFixed(1)}% 달라졌다 — 다시 만든다: ${REGEN}`).toBeLessThan(0.01);
+      expect(Math.abs(ratio - 1), `물리가 바뀌어 선회 한계가 ${((ratio - 1) * 100).toFixed(1)}% 달라졌다 — 다시 만든다: ${REGEN} · 물리가 바뀌었으면 src/sim/version.ts의 SIM_VERSION도 올린다`).toBeLessThan(0.01);
     });
   }
 });

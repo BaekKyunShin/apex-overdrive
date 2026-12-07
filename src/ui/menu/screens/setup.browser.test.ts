@@ -5,11 +5,14 @@ import type { TimeOfDay, Weather } from '../../../data/conditions';
 import { CITY_CIRCUIT } from '../../../data/tracks/city';
 import { PROVING_GROUND } from '../../../data/tracks/proving';
 import type { TrackDef } from '../../../data/tracks/types';
+import { GhostStore, type GhostEntry } from '../../../save/ghostStore';
 import { SaveStore, type SaveData } from '../../../save/store';
+import { SIM_VERSION } from '../../../sim/version';
 import '../../styles/global.css';
 import { FocusScope } from '../../kit/focus';
 import { stagger } from '../../kit/parts';
 import { Menu, PAINTS, type MenuContext, type MenuHandlers, type MenuScreen, type ScreenHandle } from '../Menu';
+import { memoryStorage } from './screenTestKit';
 import { createSetup } from './setup';
 import { icon, type IconName } from './setupIcons';
 
@@ -33,13 +36,16 @@ interface Calls {
   conditions: [TimeOfDay, Weather][];
   tracks: string[];
   start: number;
+  startChallenge: number;
   went: MenuScreen[];
 }
 
-function handlers(calls: Calls): MenuHandlers {
+function handlers(calls: Calls, ghosts?: GhostStore): MenuHandlers {
   return {
     preview: () => {},
     start: () => calls.start++,
+    startChallenge: () => calls.startChallenge++,
+    ghosts,
     restart: () => {},
     backToMenu: () => {},
     resume: () => {},
@@ -53,7 +59,7 @@ function handlers(calls: Calls): MenuHandlers {
 
 /** 실제 메뉴로 띄운 설정 화면(트랙 하나 — 지금 게임 그대로). */
 function open(prepare?: (d: SaveData) => void): { menu: Menu; save: SaveStore; calls: Calls } {
-  const calls: Calls = { conditions: [], tracks: [], start: 0, went: [] };
+  const calls: Calls = { conditions: [], tracks: [], start: 0, startChallenge: 0, went: [] };
   const save = new SaveStore(null);
   prepare?.(save.data);
   const menu = new Menu(host, save, handlers(calls));
@@ -64,7 +70,7 @@ function open(prepare?: (d: SaveData) => void): { menu: Menu; save: SaveStore; c
 
 /** 트랙 목록을 넣어 화면 모듈만 띄운다(트랙이 여럿일 때의 모습). 메뉴가 하는 일(틀·진입 차례·포커스)을 그대로 따라 한다. */
 function mount(tracks: readonly TrackDef[], prepare?: (d: SaveData) => void): { view: HTMLElement; save: SaveStore; focus: FocusScope; calls: Calls; handle: ScreenHandle } {
-  const calls: Calls = { conditions: [], tracks: [], start: 0, went: [] };
+  const calls: Calls = { conditions: [], tracks: [], start: 0, startChallenge: 0, went: [] };
   const save = new SaveStore(null);
   prepare?.(save.data);
   const root = document.createElement('div');
@@ -82,13 +88,16 @@ function mount(tracks: readonly TrackDef[], prepare?: (d: SaveData) => void): { 
     car: CARS.find((c) => c.id === save.data.last.carId) ?? CARS[0]!,
     carIndex: 0,
     paintIndex: 0,
+    preparing: 'race',
     go: (s) => calls.went.push(s),
     back: () => {},
     selectCar: () => {},
     selectPaint: () => {},
     startRace: () => calls.start++,
+    startChallenge: () => calls.startChallenge++,
     restart: () => {},
     toMenu: () => {},
+    toChallengeSetup: () => {},
     resume: () => {},
     setPrompts: () => {},
   };
@@ -432,6 +441,8 @@ describe('레이스 설정 — 배치(1280×720)', () => {
 
   it('본문은 화면 왼쪽 38% 안에 있고 조작 안내 줄과 겹치지 않는다', () => {
     open();
+    // 진입 연출(떠오르는 이동)이 끝난 자리를 잰다.
+    for (const a of document.getAnimations()) a.finish();
     const body = rect(q('.mn-setup'));
     expect(body.right).toBeLessThanOrEqual(1280 * 0.38 + 1);
     const lastRow = rect(q('.mn-setup__actions'));
@@ -482,6 +493,393 @@ describe('레이스 설정 — 배치(1280×720)', () => {
     const texts = all('.mn-screen *').filter((el) => [...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent!.trim() !== '') && !el.classList.contains('mn-setup__sr'));
     expect(texts.length).toBeGreaterThan(20);
     for (const el of texts) expect(parseFloat(getComputedStyle(el).fontSize), el.className).toBeGreaterThanOrEqual(12);
+  });
+});
+
+// ── 기록 도전 설정(createSetup(tracks, 'challenge')) ─────────────────────────
+
+const ghostEntry = (over: Partial<GhostEntry> = {}): GhostEntry => ({
+  format: 1,
+  sim: SIM_VERSION,
+  trackId: 'coast',
+  surface: 'dry',
+  carId: 'porsche-911-gt3-rs',
+  paint: -1,
+  timeOfDay: 'day',
+  weather: 'clear',
+  assists: 0,
+  lapMs: 92410,
+  date: '2026-12-05T00:00:00.000Z',
+  motion: 'AAAA',
+  inputs: 'AAAA',
+  marks: '',
+  ...over,
+});
+
+/** 실제 메뉴로 띄운 기록 도전 설정. ghosts를 주지 않으면 빈 메모리 저장소(저장할 수 있는 상태). */
+function openChallenge(prepare?: (d: SaveData) => void, ghosts: GhostStore = new GhostStore(memoryStorage())): { menu: Menu; save: SaveStore; calls: Calls; ghosts: GhostStore } {
+  const calls: Calls = { conditions: [], tracks: [], start: 0, startChallenge: 0, went: [] };
+  const save = new SaveStore(null);
+  save.update((d) => {
+    d.last.carId = 'mazda-rx7';
+    d.last.trackId = 'coast';
+    d.last.timeOfDay = 'day';
+    d.last.weather = 'clear';
+  });
+  prepare?.(save.data);
+  const menu = new Menu(host, save, handlers(calls, ghosts));
+  menus.push(menu);
+  menu.show('challenge');
+  return { menu, save, calls, ghosts };
+}
+
+const rowLabels = (): string[] => all('.mn-setup__row .mn-setup__k').map((k) => k.textContent ?? '');
+
+describe('기록 도전 설정 — 레이스 설정과 같은 부품, 랩·상대 없음', () => {
+  it('제목 「기록 도전」, 줄은 트랙 · 시간대 · 날씨 · 목표(랩·상대 수 없음)', () => {
+    openChallenge();
+    expect(text('.mn-head')).toBe('기록 도전');
+    expect(rowLabels()).toEqual(['트랙', '시간대', '날씨', '목표']);
+    expect(root().querySelector('[role="radiogroup"][aria-label="랩 수"]')).toBeNull();
+    expect(root().querySelector('[role="radiogroup"][aria-label="상대 차"]')).toBeNull();
+    // 트랙 카드·차·출발은 레이스 설정과 같다. 레이스 최고 랩 칸은 없다(기록 도전은 따로 센다).
+    expect(text('.mn-setup__track .k-track__name')).toBe('크레센트 베이 서킷');
+    expect(text('.mn-setup__model')).toBe('RX-7 Spirit R');
+    expect(root().querySelector('.mn-setup__best')).toBeNull();
+  });
+
+  it('출발은 기록 도전으로(레이스 출발이 아니다), 메뉴는 숨는다', async () => {
+    const { calls, menu } = openChallenge();
+    const go = all('button').filter((b) => b.textContent === '출발');
+    expect(go).toHaveLength(1);
+    expect(focused()).toBe(go[0]!);
+    await press('{Enter}');
+    expect(calls.startChallenge).toBe(1);
+    expect(calls.start).toBe(0);
+    expect(menu.visible).toBe(false);
+  });
+
+  it('시간대 옆에는 설명 줄이 없다(고르는 데 필요 없는 글은 덜어 낸다)', () => {
+    openChallenge();
+    const row = group('시간대').parentElement!;
+    expect(row.querySelector('.mn-setup__aside')).toBeNull();
+  });
+
+  it('날씨 옆: 접지력 줄 대신 어느 노면 기록과 겨루는지 한 문장 — 값을 옮기면 바로 바뀐다(안개도 한 줄)', async () => {
+    const { save } = openChallenge();
+    expect(root().querySelector('.mn-setup__effect')).toBeNull();
+    const surface = (): string[] => all('.mn-setup__surface > span').map((e) => e.textContent ?? '');
+    expect(surface()).toEqual(['마른 노면 기록과 겨룹니다']);
+    await userEvent.click(option('날씨', '맑음'));
+    await press('{ArrowRight}');
+    expect(save.data.last.weather).toBe('rain');
+    expect(surface()).toEqual(['젖은 노면 기록과 겨룹니다']);
+    await press('{ArrowRight}');
+    expect(surface()).toEqual(['안개 속에서도 마른 노면 기록과 겨룹니다']);
+    await press('{ArrowRight}');
+    expect(surface()).toEqual(['눈 덮인 노면 기록과 겨룹니다']);
+  });
+
+  it('↑↓는 항목: 출발에서 위로 날씨 → 시간대 → 트랙 → 출발(목표 줄은 읽기만 한다)', async () => {
+    openChallenge();
+    const name = (): string => focused()?.getAttribute('aria-label') ?? focused()?.textContent ?? '';
+    const seen: string[] = [];
+    for (let i = 0; i < 4; i++) {
+      await press('{ArrowUp}');
+      seen.push(name());
+    }
+    expect(seen).toEqual(['맑음', '낮', '크레센트 베이 서킷', '출발']);
+    expect(root().querySelector('.mn-setup__goal .k-f')).toBeNull();
+  });
+});
+
+describe('기록 도전 설정 — 목표 줄', () => {
+  const goal = (): string => text('.mn-setup__goal-v');
+  const notes = (): string[] => all('.mn-setup__goal-note').map((n) => n.textContent ?? '');
+
+  it('기록이 없으면 첫 기록이 된다는 한 줄뿐(레이스 기록과 따로 센다는 설명 줄은 없다)', () => {
+    openChallenge();
+    expect(goal()).toBe('이번 주행이 첫 기록이 됩니다');
+    expect(q('.mn-setup__goal-v').classList.contains('is-empty')).toBe(true);
+    expect(notes()).toEqual([]);
+    expect(root().querySelector('.mn-setup__about')).toBeNull();
+    expect(root().querySelector('.mn-warn')).toBeNull();
+  });
+
+  it('기록이 있으면 목표 시각(숫자 글꼴·최고 기록 색) + 다른 차로 세운 기록이면 그 차', () => {
+    const ghosts = new GhostStore(memoryStorage());
+    ghosts.submit(ghostEntry());
+    openChallenge(undefined, ghosts);
+    expect(text('.mn-setup__goal-k')).toBe('목표');
+    expect(goal()).toBe('1:32.410');
+    expect(getComputedStyle(q('.mn-setup__goal-v')).fontFamily).toContain('Barlow Semi Condensed');
+    expect(notes()).toEqual(['Porsche 911 GT3 RS로 세운 기록']);
+    // 맥락이 한 줄이면 목표 시각과 같은 기준선(글자 밑선이 1px 안).
+    const base = (el: HTMLElement): number => {
+      const probe = document.createElement('span');
+      probe.style.cssText = 'display:inline-block;width:0;height:0;vertical-align:baseline';
+      el.append(probe);
+      const y = probe.getBoundingClientRect().top;
+      probe.remove();
+      return y;
+    };
+    expect(Math.abs(base(q('.mn-setup__goal-v')) - base(q('.mn-setup__goal-note .mn-setup__goal-rest')))).toBeLessThan(1.5);
+  });
+
+  it('같은 차·같은 보조면 맥락 없음, 보조가 다르면 그 단계 이름, 물리 버전이 다르면 「업데이트 전 기록」', () => {
+    const ghosts = new GhostStore(memoryStorage());
+    ghosts.submit(ghostEntry({ carId: 'mazda-rx7', assists: 2, sim: SIM_VERSION + 1 }));
+    openChallenge(undefined, ghosts);
+    expect(notes()).toEqual(['주행 보조 ‘끔’으로 세운 기록', '업데이트 전 기록']);
+    expect(q('.mn-setup__goal-note.is-minor').textContent).toBe('업데이트 전 기록');
+  });
+
+  it('날씨·트랙을 바꾸면 그 칸의 목표로 바뀐다(안개는 맑은 날과 같은 칸)', async () => {
+    const ghosts = new GhostStore(memoryStorage());
+    ghosts.submit(ghostEntry({ carId: 'mazda-rx7' }));
+    openChallenge(undefined, ghosts);
+    expect(goal()).toBe('1:32.410');
+    await userEvent.click(option('날씨', '비'));
+    expect(goal()).toBe('이번 주행이 첫 기록이 됩니다');
+    await userEvent.click(option('날씨', '안개'));
+    expect(goal()).toBe('1:32.410');
+    await userEvent.click(option('트랙', '네오 시티 서킷'));
+    expect(goal()).toBe('이번 주행이 첫 기록이 됩니다');
+  });
+});
+
+describe('기록 도전 설정 — 저장 경고', () => {
+  it('저장할 수 없는 브라우저면 기록 화면과 같은 경고', () => {
+    openChallenge(undefined, new GhostStore(null));
+    expect(text('.mn-warn')).toBe('이 브라우저에서는 기록을 저장할 수 없어 창을 닫으면 사라집니다');
+  });
+
+  it('깨진 기록을 버렸으면 한 번만 알린다(보인 뒤 다시 열면 없다)', () => {
+    const ghosts = new GhostStore(memoryStorage());
+    ghosts.dropped = true;
+    const first = openChallenge(undefined, ghosts);
+    expect(all('.mn-warn').map((w) => w.textContent)).toEqual(['저장된 기록을 읽지 못해 지웠습니다']);
+    expect(ghosts.dropped).toBe(false);
+    first.menu.show('challenge');
+    expect(root().querySelector('.mn-warn')).toBeNull();
+  });
+});
+
+describe('기록 도전 설정 — 차 바꾸기', () => {
+  it('차고에 갔다 Esc로 돌아오면 이 화면(차 바꾸기에 포커스), 차고의 Enter(타는 차)도 이 화면으로', async () => {
+    openChallenge();
+    await press('{ArrowRight}');
+    expect(focused()?.textContent).toBe('차 바꾸기');
+    await press('{Enter}');
+    expect(root().dataset.screen).toBe('garage');
+    expect(text('.mn-bar')).toContain('기록 도전');
+    await press('{Escape}');
+    expect(root().dataset.screen).toBe('challenge');
+    expect(focused()?.textContent).toBe('차 바꾸기');
+    await press('{Enter}');
+    await press('{Enter}');
+    expect(root().dataset.screen).toBe('challenge');
+    expect(text('.mn-head')).toBe('기록 도전');
+  });
+});
+
+describe('기록 도전 설정 — 배치(긴 경우: 안개 + 차·보조 한 줄 + 업데이트 전, 가장 긴 차 이름)', () => {
+  const rect = (el: Element): DOMRect => el.getBoundingClientRect();
+
+  /** 안개 + 다른 차(가장 긴 이름)·다른 보조(한 줄)·업데이트 전 기록. warn이면 저장 경고 둘까지(저장 못 함 + 깨진 기록 비움). */
+  function openLong(warn: boolean): void {
+    const ghosts = new GhostStore(warn ? null : memoryStorage());
+    ghosts.submit(ghostEntry({ carId: 'mercedes-amg-gt-black-series', assists: 1, sim: SIM_VERSION + 1, weather: 'fog' }));
+    if (warn) ghosts.dropped = true;
+    openChallenge((d) => {
+      d.last.weather = 'fog';
+      d.settings.assists = 2;
+    }, ghosts);
+    for (const a of document.getAnimations()) a.finish();
+    expect(all('.mn-setup__goal-note').map((n) => n.textContent)).toEqual(['Mercedes-AMG GT Black Series · 주행 보조 ‘드리프트만’으로 세운 기록', '업데이트 전 기록']);
+    expect(all('.mn-warn')).toHaveLength(warn ? 2 : 0);
+  }
+
+  /** 단 안에 들어가고 덩어리가 겹치지 않으며 출발 줄이 조작 안내 줄 위에 선다. */
+  function fits(w: number): void {
+    const body = rect(q('.mn-setup'));
+    expect(body.right).toBeLessThanOrEqual(w * 0.38 + 1);
+    const blocks = [q('.mn-setup__track'), q('.mn-setup__rows'), q('.mn-setup__foot')].map(rect);
+    expect(blocks[0]!.top).toBeGreaterThanOrEqual(rect(q('.mn-head')).bottom);
+    expect(blocks[0]!.bottom).toBeLessThan(blocks[1]!.top);
+    expect(blocks[1]!.bottom).toBeLessThan(blocks[2]!.top);
+    expect(rect(q('.mn-setup__actions')).bottom).toBeLessThanOrEqual(rect(q('.mn-bar')).top - 8);
+    // 글자는 단 오른쪽 끝을 넘지 않는다(긴 차 이름도 줄 안에서 접힌다).
+    for (const el of [...all('.mn-setup__goal *'), ...all('.mn-setup__surface > span'), ...all('.mn-setup__aside')]) {
+      expect(rect(el).right, el.className).toBeLessThanOrEqual(body.right + 0.5);
+    }
+    // 목표 시각과 맥락은 겹치지 않는다(맥락은 숫자 오른쪽).
+    expect(rect(q('.mn-setup__goal-notes')).left).toBeGreaterThanOrEqual(rect(q('.mn-setup__goal-v')).right + 4);
+    for (const el of all('.mn-setup__goal *, .mn-setup__surface > span, .mn-setup__aside, .mn-warn')) {
+      expect(parseFloat(getComputedStyle(el).fontSize), el.className).toBeGreaterThanOrEqual(12);
+    }
+  }
+
+  it.each([
+    [1280, 650],
+    [1366, 657],
+    [1280, 720],
+    [1920, 1080],
+  ] as const)('%i×%i: 노트북 창에서도 출발 줄이 조작 안내 줄 위에 선다', async (w, h) => {
+    await page.viewport(w, h);
+    openLong(false);
+    fits(w);
+  });
+
+  it.each([
+    [1280, 650],
+    [1366, 657],
+    [1280, 720],
+    [1920, 1080],
+  ] as const)('%i×%i: 저장 경고 둘까지 붙어도 같다(경고가 출발 줄·조작 안내 줄과 겹치지 않는다)', async (w, h) => {
+    await page.viewport(w, h);
+    openLong(true);
+    fits(w);
+    const overlap = (a: DOMRect, b: DOMRect): boolean => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+    const others = [q('.mn-setup__actions'), q('.mn-setup__car'), q('.mn-bar')].map(rect);
+    for (const warn of all('.mn-warn')) {
+      for (const o of others) expect(overlap(rect(warn), o), warn.textContent ?? '').toBe(false);
+    }
+  });
+});
+
+describe('기록 도전 설정 — 차·보조가 둘 다 다르면 두 줄(「차 이름 ·」 / 「주행 보조 …로 세운 기록」)', () => {
+  const rect = (el: Element): DOMRect => el.getBoundingClientRect();
+  const overlap = (a: DOMRect, b: DOMRect): boolean => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+  const LONG_CAR = 'Mercedes-AMG GT Black Series';
+
+  /** 가장 긴 차 이름 + 다른 보조. long이면 안개 줄 + 업데이트 전 기록 + 저장 경고 둘까지. */
+  function openCarAssist(long: boolean): void {
+    const ghosts = new GhostStore(long ? null : memoryStorage());
+    ghosts.submit(ghostEntry({ carId: 'mercedes-amg-gt-black-series', assists: 1, sim: long ? SIM_VERSION + 1 : SIM_VERSION, weather: long ? 'fog' : 'clear' }));
+    if (long) ghosts.dropped = true;
+    openChallenge((d) => {
+      d.settings.assists = 2;
+      if (long) d.last.weather = 'fog';
+    }, ghosts);
+    for (const a of document.getAnimations()) a.finish();
+  }
+
+  const note = (): HTMLElement => all('.mn-setup__goal-note')[0]!;
+  const line1 = (): HTMLElement => note().querySelector<HTMLElement>('.mn-setup__goal-line')!;
+  const line2 = (): HTMLElement => note().querySelector<HTMLElement>('.mn-setup__goal-rest')!;
+  const car = (): HTMLElement => note().querySelector<HTMLElement>('.mn-setup__goal-car')!;
+
+  /** 두 줄이다: 첫 줄은 차 이름 + 「·」, 둘째 줄은 그 아래 같은 왼쪽 끝에서 「주행 보조」로 시작한다. */
+  function twoLines(): void {
+    expect(line1().textContent).toBe(`${LONG_CAR} ·`);
+    expect(line2().textContent).toBe('주행 보조 ‘드리프트만’으로 세운 기록');
+    expect(line2().textContent!.trimStart().startsWith('·')).toBe(false);
+    expect(rect(line2()).top).toBeGreaterThanOrEqual(rect(line1()).bottom - 1);
+    expect(Math.abs(rect(line2()).left - rect(line1()).left)).toBeLessThan(0.5);
+    // 읽어 주는 글·마우스를 올리면 보이는 글은 온전한 한 문장.
+    expect(note().textContent).toBe(`${LONG_CAR} · 주행 보조 ‘드리프트만’으로 세운 기록`);
+    expect(note().title).toBe(`${LONG_CAR} · 주행 보조 ‘드리프트만’으로 세운 기록`);
+  }
+
+  /** 맥락 글자가 출발 버튼·차 줄·조작 안내 줄과 겹치지 않는다(저장 경고까지). */
+  function clearOfFoot(): void {
+    const others = [q('.mn-setup__actions'), q('.mn-setup__car'), q('.mn-bar')].map(rect);
+    for (const el of [...all('.mn-setup__goal-note'), ...all('.mn-warn')]) {
+      for (const o of others) expect(overlap(rect(el), o), el.textContent ?? '').toBe(false);
+    }
+    expect(rect(q('.mn-setup__actions')).bottom).toBeLessThanOrEqual(rect(q('.mn-bar')).top - 8);
+  }
+
+  it.each([
+    [1280, 650],
+    [1366, 657],
+    [1280, 720],
+    [1920, 1080],
+  ] as const)('%i×%i: 두 줄로 놓이고 출발·차 줄·조작 안내 줄과 겹치지 않는다', async (w, h) => {
+    await page.viewport(w, h);
+    openCarAssist(false);
+    twoLines();
+    clearOfFoot();
+    // 맥락이 두 줄이면 목표 시각과 가운데로 맞춘다(한 줄일 때만 기준선 — is-single).
+    expect(q('.mn-setup__goal-body').classList.contains('is-single')).toBe(false);
+    const mid = (r: DOMRect): number => (r.top + r.bottom) / 2;
+    expect(Math.abs(mid(rect(q('.mn-setup__goal-notes'))) - mid(rect(q('.mn-setup__goal-v'))))).toBeLessThan(1.5);
+  });
+
+  it.each([
+    [1280, 720],
+    [1920, 1080],
+  ] as const)('%i×%i: 차 이름이 줄지 않고 다 보인다', async (w, h) => {
+    await page.viewport(w, h);
+    openCarAssist(false);
+    expect(car().scrollWidth).toBeLessThanOrEqual(car().clientWidth);
+    expect(rect(line1()).right).toBeLessThanOrEqual(rect(q('.mn-setup')).right + 0.5);
+  });
+
+  it.each([
+    [1280, 650],
+    [1366, 657],
+    [1280, 720],
+    [1920, 1080],
+  ] as const)('%i×%i: 안개 줄·업데이트 전 기록·저장 경고 둘까지 붙어도 겹치지 않는다', async (w, h) => {
+    await page.viewport(w, h);
+    openCarAssist(true);
+    expect(all('.mn-warn')).toHaveLength(2);
+    expect(all('.mn-setup__goal-note').map((n) => n.textContent)).toEqual([`${LONG_CAR} · 주행 보조 ‘드리프트만’으로 세운 기록`, '업데이트 전 기록']);
+    twoLines();
+    clearOfFoot();
+    if (w >= 1280 && h >= 720) expect(car().scrollWidth).toBeLessThanOrEqual(car().clientWidth);
+  });
+
+  it('차만 다르면 한 줄 그대로(나눔표 없음) — 좁은 창에서는 차 이름만 줄인다', async () => {
+    await page.viewport(1280, 650);
+    const ghosts = new GhostStore(memoryStorage());
+    ghosts.submit(ghostEntry({ carId: 'mercedes-amg-gt-black-series' }));
+    openChallenge(undefined, ghosts);
+    for (const a of document.getAnimations()) a.finish();
+    expect(note().querySelector('.mn-setup__goal-line')).toBeNull();
+    expect(note().textContent).toBe(`${LONG_CAR}로 세운 기록`);
+    const lineHeight = parseFloat(getComputedStyle(note()).lineHeight);
+    expect(rect(note()).height).toBeLessThan(lineHeight * 1.5);
+    expect(q('.mn-setup__goal-body').classList.contains('is-single')).toBe(true);
+  });
+});
+
+describe('레이스 설정 — 낮은 창(높이 810px 미만)', () => {
+  it.each([
+    [1280, 650],
+    [1366, 657],
+  ] as const)('%i×%i: 출발 줄이 조작 안내 줄을 덮지 않는다', async (w, h) => {
+    await page.viewport(w, h);
+    open();
+    for (const a of document.getAnimations()) a.finish();
+    const r = (sel: string): DOMRect => q(sel).getBoundingClientRect();
+    expect(r('.mn-setup__actions').bottom).toBeLessThanOrEqual(r('.mn-bar').top - 8);
+    expect(r('.mn-setup__track').top).toBeGreaterThanOrEqual(r('.mn-head').bottom);
+    expect(r('.mn-setup__rows').bottom).toBeLessThan(r('.mn-setup__foot').top);
+  });
+});
+
+describe('레이스 설정 — 좁지만 높은 창(높이 810px 이상)은 줄이지 않는다', () => {
+  // 낮은 창에서 줄이는 최솟값(칸 30 · 타일 42 · 지도 88px)은 높이 810px 미만(--squeeze)에서만. 폭이 좁아도 높이가 넉넉하면 원래 최솟값.
+  it.each([
+    [1024, 900],
+    [960, 1000],
+  ] as const)('%i×%i: 랩 수 칸 34px · 시간대 타일 52px · 지도 104px 이상', async (w, h) => {
+    await page.viewport(w, h);
+    open();
+    for (const a of document.getAnimations()) a.finish();
+    const height = (el: Element): number => el.getBoundingClientRect().height;
+    expect(height(q('.mn-setup__nums .k-seg__opt'))).toBeGreaterThanOrEqual(34);
+    expect(height(q('.mn-setup__cond .k-seg__opt'))).toBeGreaterThanOrEqual(52);
+    expect(height(q('.mn-setup__track .k-track__map'))).toBeGreaterThanOrEqual(104);
+  });
+
+  it('트랙 수치 위 틈도 낮은 창에서만 줄인다: 아주 좁지만 높은 창(700×1000)은 10px 이상', async () => {
+    await page.viewport(700, 1000);
+    open();
+    expect(parseFloat(getComputedStyle(q('.mn-setup__facts')).marginTop)).toBeGreaterThanOrEqual(10);
   });
 });
 

@@ -1,18 +1,21 @@
 import './records.css';
 import { carThumbBox, carThumbUrl } from '../../../data/carThumbs';
 import { TRACKS } from '../../../data/tracks';
+import type { GhostStore } from '../../../save/ghostStore';
+import { STORAGE_WARNING } from '../../copy';
 import { h } from '../../kit/dom';
 import { dirFromCode } from '../../kit/focusNav';
-import { TRACK_MAP_H, button, trackHead } from '../../kit/parts';
+import { TRACK_MAP_H, button, focusable, trackHead } from '../../kit/parts';
 import type { Prompt } from '../../kit/promptBar';
 import { unitGap } from '../model';
 import type { ScreenRender } from '../types';
+import { challengeCells, type ChallengeCell } from './challengeModel';
 import { backPrompt, frame, isSelectKey } from './common';
 import { careerStats, recordEntries, type RecordEntry, type Stat } from './recordsModel';
 import { trackHeadData } from './setupModel';
 
-/** 방향키 한 번에 목록이 움직이는 거리(px) — 트랙이 많아 넘칠 때만 쓴다. */
-const SCROLL_STEP = 96;
+/** 기록 도전 기록이 없을 때(게임이 저장소를 넘기지 않았을 때) 쓰는 빈 저장소. */
+const NO_GHOSTS: Pick<GhostStore, 'slot'> = { slot: () => undefined };
 
 /** 이름표 + 값(+ 작은 단위) 칸 줄. 단위 띄어쓰기는 메뉴 공통 규칙(라틴 단위는 한 칸, %는 붙임). */
 function statCells(parent: Element, stats: readonly Stat[], cls: string): HTMLElement {
@@ -27,10 +30,33 @@ function statCells(parent: Element, stats: readonly Stat[], cls: string): HTMLEl
 }
 
 /**
- * 트랙 한 칸: 지도·이름 → 최고 랩(가장 큰 숫자) + 그 기록을 낸 차 → 조건·평균 속도·날짜.
- * 기록이 없으면 빈 시간과, 무엇을 하면 채워지는지 + 그리로 가는 버튼(race).
+ * 「기록 도전」 한 줄(트랙 칸의 맨 아래): 이름표 + 노면 세 칸(시각 + 그 차). 포커스할 수 있는 줄이다 —
+ * Enter·클릭이면 그 트랙의 기록 도전 설정(open). 빈 칸은 빈 시간(흐리게), 차는 짧은 이름(「Ferrari 812」 — 칸이 좁다).
+ * 지금은 없는 차의 id처럼 긴 이름만 칸 안에서 말줄임표로 줄인다.
  */
-function recordSection(parent: Element, e: RecordEntry, race: () => void): void {
+function challengeRow(parent: Element, track: string, list: readonly ChallengeCell[], open: () => void): HTMLButtonElement {
+  const wrap = h('div', 'mn-record__chalwrap', parent);
+  const row = focusable(wrap, 'mn-record__chal', '', open);
+  // 읽어 주는 이름: 칸들을 이어 붙인 글자 대신 한 문장으로.
+  const said = list.map((c) => (c.empty ? `${c.k} 기록 없음` : `${c.k} ${c.v}${c.car ? ` ${c.car}` : ''}`));
+  row.setAttribute('aria-label', `${track} 기록 도전 — ${said.join(', ')}`);
+  h('span', 'k-label mn-record__chal-k', row, '기록 도전');
+  for (const c of list) {
+    const cell = h('span', 'mn-record__chal-cell', row);
+    h('span', 'mn-record__chal-s', cell, c.k);
+    h('span', `mn-record__chal-v${c.empty ? ' is-empty' : ' k-num'}`, cell, c.v);
+    if (c.car) h('span', 'mn-record__chal-car', cell, c.car);
+  }
+  return row;
+}
+
+/**
+ * 트랙 한 칸: 지도·이름 → 최고 랩(가장 큰 숫자) + 그 기록을 낸 차 → 조건·평균 속도·날짜 → 기록 도전 줄.
+ * 조건 칸과 기록 도전 줄은 한 4열 격자(.mn-record__table)에 선다(열이 위아래로 맞는다).
+ * 레이스 기록이 없으면 큰 빈 시간 대신 한 줄(「아직 레이스 기록이 없습니다」) + 그리로 가는 버튼(race) — 칸이 짧아
+ * 1080p에서도 둘째 트랙까지 한 화면에 들어간다.
+ */
+function recordSection(parent: Element, e: RecordEntry, race: () => void, challenge: (table: HTMLElement) => void): void {
   const sec = h('section', `mn-record k-enter${e.has ? '' : ' is-empty'}`, parent);
   sec.setAttribute('aria-label', `${e.track} 최고 랩`);
 
@@ -46,19 +72,19 @@ function recordSection(parent: Element, e: RecordEntry, race: () => void): void 
     h('span', 'mn-record__model k-wide', name, e.car.model);
   }
 
+  if (!e.car) {
+    const invite = h('div', 'mn-record__invite', sec);
+    // 아래 기록 도전 줄에는 기록이 있을 수 있다: 비어 있는 것은 레이스 기록이라고 밝힌다.
+    h('p', 'mn-record__lead', invite, '아직 레이스 기록이 없습니다');
+    button(invite, '레이스 설정으로', race);
+    challenge(h('div', 'mn-record__table', sec));
+    return;
+  }
+
   const hero = h('div', 'mn-record__hero', sec);
   const lap = h('div', 'mn-record__lap', hero);
   h('span', 'k-label', lap, '최고 랩');
-  h('span', `mn-record__v k-num${e.has ? '' : ' is-empty'}`, lap, e.time);
-
-  if (!e.car) {
-    const invite = h('div', 'mn-record__invite', sec);
-    const copy = h('p', 'mn-record__copy', invite);
-    h('strong', 'mn-record__lead', copy, '아직 기록이 없습니다');
-    h('span', '', copy, '레이스를 완주하면 가장 빠른 랩이 그때의 차·날씨와 함께 남습니다.');
-    button(invite, '레이스 설정으로', race);
-    return;
-  }
+  h('span', 'mn-record__v k-num', lap, e.time);
 
   if (carThumbBox(e.car.id)) {
     const img = h('img', 'mn-record__thumb', hero);
@@ -69,29 +95,40 @@ function recordSection(parent: Element, e: RecordEntry, race: () => void): void 
     img.addEventListener('error', () => img.remove());
     img.src = carThumbUrl(e.car.id);
   }
-  statCells(sec, e.cells, 'mn-record__cells');
+  const table = h('div', 'mn-record__table', sec);
+  statCells(table, e.cells, 'mn-record__cells');
+  challenge(table);
 }
 
 /**
- * 기록: 왼쪽 단의 기록지 — 가림막 위 맨 글자 + 헤어라인(차고와 같은 그릇). 위는 트랙별 최고 랩, 맨 아래 줄은 통산 통계.
+ * 기록: 왼쪽 단의 기록지 — 가림막 위 맨 글자 + 헤어라인(차고와 같은 그릇). 위는 트랙별 최고 랩(+ 기록 도전 줄), 맨 아래 줄은 통산 통계.
  * 덩어리는 조작 안내 줄 바로 위에 붙는다: 글자가 장면의 조용한 아래쪽(노면)에 놓이고, 복잡한 위쪽(전광판)은 비운다.
- * 읽는 화면이라 기록이 있으면 포커스 판이 없다. Enter는 언제나 레이스 설정으로(기록을 세우거나 깨러), Esc는 뒤로.
+ * 읽는 화면이라 기록이 있으면 처음에는 포커스 판이 없고 Enter는 레이스 설정으로(기록을 세우거나 깨러), Esc는 뒤로.
+ * 첫 트랙이 비어 있으면 그 트랙의 권하는 버튼(레이스 설정으로)에 포커스. ↑↓는 포커스할 수 있는 줄(권하는 버튼·기록 도전 줄)을
+ * 옮기고 목록이 그 트랙 칸을 따라간다. 기록 도전 줄에서 Enter는 그 트랙의 기록 도전 설정(조작 안내 줄의 Enter도 따라 바뀐다).
  */
 export const records: ScreenRender = (ctx, root) => {
   const data = ctx.save.data;
+  const ghosts = ctx.on.ghosts ?? NO_GHOSTS;
   const body = frame(root, '기록');
   body.classList.add('mn-records');
 
   const sheet = h('div', 'mn-rec__sheet k-enter', body);
   const list = h('div', 'mn-rec__list k-scroll', sheet);
-  // 포커스 판은 스크롤되는 목록 안에 둔다(빈 트랙의 버튼과 함께 움직이게).
+  // 포커스 판은 스크롤되는 목록 안에 둔다(빈 트랙의 버튼·기록 도전 줄과 함께 움직이게).
   list.dataset.plateHost = '';
   for (const e of recordEntries(data)) {
-    recordSection(list, e, () => {
-      // 그 트랙을 고른 채로 레이스 설정을 연다.
+    // 그 트랙을 고른 채로 레이스 설정(또는 기록 도전 설정)을 연다.
+    const open = (screen: 'setup' | 'challenge'): void => {
       ctx.save.update((d) => (d.last.trackId = e.trackId));
-      ctx.go('setup');
-    });
+      ctx.go(screen);
+    };
+    recordSection(
+      list,
+      e,
+      () => open('setup'),
+      (table) => challengeRow(table, e.track, challengeCells(ghosts, e.trackId), () => open('challenge')),
+    );
   }
   // 맨 아래 줄: 트랙과 상관없는 통산 통계(위 칸들과 같은 세로 줄에 맞춘다).
   const career = h('div', 'mn-rec__career k-enter', sheet);
@@ -100,19 +137,50 @@ export const records: ScreenRender = (ctx, root) => {
   h('div', 'k-label mn-rec__careerhead', career, '통산');
   statCells(career, careerStats(data.stats), 'mn-rec__totals');
 
-  if (!ctx.save.persistent) h('p', 'mn-warn mn-rec__warn k-enter', body, '이 브라우저에서는 기록을 저장할 수 없어 창을 닫으면 사라집니다.');
+  if (!ctx.save.persistent) h('p', 'mn-warn mn-rec__warn k-enter', body, STORAGE_WARNING);
 
   const toSetup = (): void => ctx.go('setup');
-  const race: Prompt = { keys: ['Enter'], label: '레이스 설정', action: toSetup };
-  const scroll: Prompt = { keys: ['↑', '↓'], label: '스크롤' };
-  // 트랙이 늘어 목록이 넘치면 방향키로 스크롤한다(안내도 그때만). 진입 연출의 이동에 속지 않게 배치 높이로 잰다.
+  // Enter: 포커스한 줄의 일(권하는 버튼 = 그 트랙의 레이스 설정, 기록 도전 줄 = 그 트랙의 기록 도전 설정), 포커스가 없으면 레이스 설정.
+  const onChallenge = (): boolean => ctx.focus.current?.classList.contains('mn-record__chal') === true;
+  const prompts = (): Prompt[] => [
+    { keys: ['↑', '↓'], label: '이동' },
+    { keys: ['Enter'], label: onChallenge() ? '기록 도전' : '레이스 설정', action: () => void (ctx.focus.activate() || toSetup()) },
+    backPrompt(ctx),
+  ];
+  // 포커스가 옮겨 가면(방향키·마우스 올림) 조작 안내 줄의 Enter 칸을 맞춘다(바뀔 때만).
+  let shownChallenge = false;
+  let disposed = false;
+  const syncPrompts = (): void => {
+    if (disposed || onChallenge() === shownChallenge) return;
+    shownChallenge = onChallenge();
+    ctx.setPrompts(prompts());
+  };
+  root.addEventListener('focusin', () => queueMicrotask(syncPrompts));
+
+  /**
+   * 방향키로 옮긴 줄의 트랙 칸을 보인다: 칸이 목록에 다 들어가면 칸째로(트랙 이름부터), 아니면 그 줄을 목록 바닥에 붙여
+   * 줄 위로 칸을 되도록 많이. 마우스로 올렸을 때는 움직이지 않는다(목록이 포인터 밑에서 미끄러지지 않게).
+   */
+  const reveal = (): void => {
+    const row = ctx.focus.current;
+    const sec = row?.closest<HTMLElement>('.mn-record');
+    if (!row || !sec || !list.contains(sec)) return;
+    const area = list.getBoundingClientRect();
+    const box = sec.getBoundingClientRect();
+    if (box.height > area.height) {
+      list.scrollTop += row.getBoundingClientRect().bottom - area.bottom;
+      return;
+    }
+    if (box.top < area.top) list.scrollTop -= area.top - box.top;
+    else if (box.bottom > area.bottom) list.scrollTop += box.bottom - area.bottom;
+  };
+
+  // 목록이 넘치면 아래에 더 있을 때 목록 끝을 흐리게 지운다(끝까지 내리면 걷힌다). 진입 연출의 이동에 속지 않게 배치 높이로 잰다.
   const measure = (): boolean => {
     const last = list.lastElementChild as HTMLElement | null;
     return last !== null && last.offsetTop + last.offsetHeight > list.clientHeight + 1;
   };
   let overflowing = measure();
-  const prompts = (): Prompt[] => (overflowing ? [scroll, race, backPrompt(ctx)] : [race, backPrompt(ctx)]);
-  // 아래에 더 있으면 목록 끝을 흐리게 지운다(끝까지 내리면 걷힌다).
   const fade = (): void => {
     list.classList.toggle('is-more', overflowing && list.scrollTop + list.clientHeight < list.scrollHeight - 1);
   };
@@ -122,29 +190,33 @@ export const records: ScreenRender = (ctx, root) => {
     typeof ResizeObserver === 'undefined'
       ? null
       : new ResizeObserver(() => {
-          const next = measure();
-          if (next !== overflowing) {
-            overflowing = next;
-            ctx.setPrompts(prompts());
-          }
+          overflowing = measure();
           fade();
         });
   watch?.observe(list);
 
+  // 첫 트랙이 비어 있으면 처음 포커스는 그 권하는 버튼, 아니면 없음(읽는 화면). 뒤 트랙의 버튼은 목록 아래로 밀려
+  // 흐림에 덮여 있을 수 있어 처음 자리로 삼지 않는다(↓로 간다).
+  const invite = list.querySelector<HTMLElement>('.mn-record')?.querySelector<HTMLElement>('.mn-record__invite .k-f');
+
   return {
     prompts: prompts(),
+    focus: invite ?? false,
     onKey(e) {
       if (isSelectKey(e)) {
-        // 빈 트랙의 버튼에 포커스가 있으면 그 버튼이(그 트랙을 고르고) 처리한다.
+        // 포커스한 줄이 있으면 그 줄이(그 트랙을 고르고) 처리한다.
         if (ctx.focus.current) return false;
         if (!e.repeat) toSetup();
         return true;
       }
       const dir = dirFromCode(e.code);
-      if (!overflowing || (dir !== 'up' && dir !== 'down')) return false;
-      list.scrollTop += dir === 'down' ? SCROLL_STEP : -SCROLL_STEP;
-      return true;
+      // ↑↓는 공통 처리(포커스 이동 — 목록이 그 줄을 따라간다)에 맡기고, 옮긴 뒤 그 트랙 칸을 보인다.
+      if (dir === 'up' || dir === 'down') queueMicrotask(reveal);
+      return false;
     },
-    dispose: () => watch?.disconnect(),
+    dispose: () => {
+      disposed = true;
+      watch?.disconnect();
+    },
   };
 };

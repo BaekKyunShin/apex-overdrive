@@ -51,10 +51,10 @@
 }
 
 /*
- * 결과표가 떠 있는 동안에는 레터박스를 걷는다: 결승 연출의 띠가 남으면 왼쪽 아래 조작 안내 줄(메뉴 쪽)이 띠 경계에 걸친다.
+ * 결과표(기록 도전 결과 판도)가 떠 있는 동안에는 레터박스를 걷는다: 결승 연출의 띠가 남으면 왼쪽 아래 조작 안내 줄(메뉴 쪽)이 띠 경계에 걸친다.
  * 스크립트가 쓰는 두께(인라인 transform)는 그대로 두고 덮어쓰므로 결과표를 닫으면 원래 두께로 돌아온다.
  */
-:has(> .hud > .hud-results:not([hidden])) > .cine > .cine__bar {
+:has(> .hud > :is(.hud-results, .hud-cr):not([hidden])) > .cine > .cine__bar {
   transform: scaleY(0) !important;
   transition: transform 0.5s var(--ease);
 }

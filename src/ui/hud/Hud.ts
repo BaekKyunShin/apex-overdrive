@@ -1,10 +1,14 @@
 import '../kit/tokens.css';
 import './hud.css';
 import './race-feedback.css';
+import './challenge.css';
 import { Banner } from './Banner';
-import { h } from './dom';
+import { ChallengeIntro } from './ChallengeIntro';
+import { ChallengeResult } from './ChallengeResult';
+import { ClassSlot, h } from './dom';
 import { DriftMeter } from './DriftMeter';
 import { EdgeFlash } from './EdgeFlash';
+import { GhostTag } from './GhostTag';
 import { LapPanel } from './LapPanel';
 import { Minimap } from './Minimap';
 import { OvertakePop } from './OvertakePop';
@@ -15,9 +19,33 @@ import { SlipstreamTag } from './SlipstreamTag';
 import { StartLights } from './StartLights';
 import { Standings, type SectorColor, type StandingRow } from './Standings';
 import { SpeedCluster } from './SpeedCluster';
-import type { ChainHudEvent, ChainHudLink, DriftHudEvent, HudState, MinimapMarker, MinimapTrack, NotifyKind } from './types';
+import type {
+  ChainHudEvent,
+  ChainHudLink,
+  ChallengeResultView,
+  DriftHudEvent,
+  GhostTagPlacement,
+  HudState,
+  MinimapMarker,
+  MinimapTrack,
+  NotifyKind,
+} from './types';
 
-export type { ChainHudEvent, ChainHudLink, ChainHudState, DriftHudEvent, DriftHudState, HudState, MinimapMarker, MinimapTrack, NotifyKind } from './types';
+export type {
+  ChainHudEvent,
+  ChainHudLink,
+  ChainHudState,
+  ChallengeOutcomeKind,
+  ChallengeResultView,
+  DriftHudEvent,
+  DriftHudState,
+  GhostTagPlacement,
+  HudState,
+  MinimapMarker,
+  MinimapTrack,
+  NotifyKind,
+} from './types';
+export { tagPlacement } from './GhostTag';
 export type { ResultInfo, ResultRow } from './Results';
 export type { SectorColor, StandingRow } from './Standings';
 
@@ -37,11 +65,21 @@ export class Hud {
   private readonly lights: StartLights;
   private readonly results: Results;
   private readonly standings: Standings;
+  private readonly ghostTag: GhostTag;
+  private readonly challengeIntro: ChallengeIntro;
+  private readonly challengeResult: ChallengeResult;
+  private readonly solo: ClassSlot;
+  /** 기록 도전 결과 판이 떠 있다(미니맵·계기·타워를 걷는다). */
+  private readonly resultShown: ClassSlot;
 
   constructor(parent: HTMLElement) {
     this.root = h('div', 'hud', parent);
+    this.solo = new ClassSlot(this.root, 'is-solo');
+    this.resultShown = new ClassSlot(this.root, 'is-result');
     // 니어미스 가장자리 번쩍임은 다른 판보다 아래에 깔리도록 먼저 붙인다.
     this.edges = new EdgeFlash(this.root);
+    // 반투명한 차 이름표도 장면 위 글자라 다른 판들보다 아래에 깐다(타워·알림·결과가 덮는다).
+    this.ghostTag = new GhostTag(this.root);
     // 왼쪽 위 타이밍 타워: 내 랩(위)과 섹터·순위표(아래)가 판 하나에 담긴다.
     const tower = h('div', 'hud-tower hud-panel hud-frost', this.root);
     this.lap = new LapPanel(tower);
@@ -56,7 +94,63 @@ export class Hud {
     this.slipTag = new SlipstreamTag(this.root);
     this.lights = new StartLights(this.root);
     this.results = new Results(this.root);
+    this.challengeResult = new ChallengeResult(this.root);
+    this.challengeIntro = new ChallengeIntro(this.root);
     this.standings = new Standings(tower);
+  }
+
+  /**
+   * 기록 도전(혼자 한 바퀴): 순위표·순위 배지·니어미스·추월 보상·스킬 체인을 숨기고(루트 클래스 is-solo)
+   * 타워를 기록 도전 표시로(머리 「기록 도전」, 「최고」 → 「목표」, 「직전」 칸은 뺀다). 속도계·부스트는 그대로.
+   * false면 기록 도전에서만 쓰는 것(타워 메모·이름표·안내 카드·결과 판)도 모두 걷는다.
+   * 같은 값으로 다시 불러도 DOM을 건드리지 않는다.
+   */
+  setSolo(on: boolean): void {
+    this.solo.set(on);
+    this.lap.setChallenge(on);
+    if (on) return;
+    this.lap.setNote(undefined);
+    this.ghostTag.set(null);
+    this.challengeIntro.hide();
+    this.challengeResult.hide();
+    this.resultShown.set(false);
+  }
+
+  /**
+   * 타워 차이 딱지 자리 메모(첫 판 「첫 기록」). 있는 동안 차이 숫자는 숨긴다. undefined면 차이 숫자를 보인다.
+   * 같은 값이면 DOM을 건드리지 않는다.
+   */
+  setLapNote(text: string | undefined): void {
+    this.lap.setNote(text);
+  }
+
+  /** 반투명한 차 이름표 「내 최고 기록」: HUD 안 화면 좌표(px, 꼬리 끝)·크기(`tagPlacement`). null이면 숨김. 매 프레임 불러도 된다. */
+  setGhostTag(p: GhostTagPlacement | null): void {
+    this.ghostTag.set(p);
+  }
+
+  /**
+   * 처음 안내 카드(화면 가운데). retryKey = 다시 시작 키캡 글자(`retryKeyLabel()`).
+   * Enter는 Game이 듣고 hideChallengeIntro()를 부른다. onClose는 카드를 마우스로 눌러 닫을 때 한 번 불린다.
+   */
+  showChallengeIntro(retryKey: string, onClose: () => void): void {
+    this.challengeIntro.show(retryKey, onClose);
+  }
+
+  /** 안내 카드를 숨긴다(onClose는 부르지 않는다). */
+  hideChallengeIntro(): void {
+    this.challengeIntro.hide();
+  }
+
+  /**
+   * 기록 도전 결과 판(`outcomeView`의 결과를 그대로). 연출 중(setCinema)에도 남고 hideResults()가 같이 숨긴다.
+   * 아래 키 안내는 메뉴 결과 화면이 그린다. 떠 있는 동안 미니맵·속도계·타워를 걷는다(루트 클래스 is-result):
+   * 노트북 크기 창(1366×657·1280×650)에서는 --u가 더 줄지 않아 판이 계기를 덮고, 메뉴 결과 화면의 안내 줄이 미니맵 자리에 놓인다.
+   * 타워를 남기면 같은 숫자(이번·목표·차이)가 결과 판과 두 번 보인다.
+   */
+  showChallengeResult(view: ChallengeResultView): void {
+    this.challengeResult.show(view);
+    this.resultShown.set(true);
   }
 
   /** 순위표와 이번 랩 섹터 색. */
@@ -86,6 +180,8 @@ export class Hud {
 
   hideResults(): void {
     this.results.hide();
+    this.challengeResult.hide();
+    this.resultShown.set(false);
   }
 
   /** 트랙 중심선을 미니맵에 한 번 그린다. startIndex = 출발선 점 번호. */

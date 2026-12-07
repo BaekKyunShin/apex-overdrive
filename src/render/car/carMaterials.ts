@@ -220,6 +220,23 @@ roughnessFactor = mix(roughnessFactor, 0.82, apexRubber);
 `;
 
 /**
+ * tuneMaterial이 미등·전조등 렌즈로 손본 재질이면 그 앞뒤(미등 'tail' · 전조등 'head'), 아니면 undefined.
+ * 손볼 때 `userData.apexLens`를 남긴다(복제에도 따라간다). 반투명한 차는 전조등 렌즈를 떼고 미등 렌즈를 미등 덮개로 빛낸다(ghostCar.ts).
+ */
+export function lensSide(m: Material): 'tail' | 'head' | undefined {
+  const lens = m.userData['apexLens'];
+  return lens === 'tail' || lens === 'head' ? lens : undefined;
+}
+
+/**
+ * tuneMaterial이 창유리로 손본 재질인가(`userData.apexGlass`, 복제에도 따라간다).
+ * 미등 렌즈가 따로 없는 차(812·720S·AMG)는 미등 덮개가 이 유리에 섞여 있다 — 반투명한 차가 뒤 램프 속에 붙은 곳을 찾아 빛낸다.
+ */
+export function isCarGlass(m: Material): boolean {
+  return m.userData['apexGlass'] === true;
+}
+
+/**
  * 재질 하나를 종류에 맞게 손본다. 도장은 새 재질을 돌려주고(바꿔 끼울 것), 나머지는 그 자리에서 고친다.
  * lamp: 램프 재질이 쓸 유니폼(차 한 대 몫).
  */
@@ -234,6 +251,7 @@ export function tuneMaterial(m: Material, kind: MaterialKind, opts: { paint?: Co
       s.opacity = Math.min(0.6, Math.max(s.opacity, 0.34));
       s.roughness = 0.02;
       s.metalness = 0;
+      s.userData['apexGlass'] = true;
       premultipliedGlass(s, 'apex-car-glass');
       return m;
     }
@@ -244,6 +262,7 @@ export function tuneMaterial(m: Material, kind: MaterialKind, opts: { paint?: Co
       s.metalness = 0;
       s.emissive?.setRGB(1, 0.012, 0.008);
       s.emissiveIntensity = 0;
+      s.userData['apexLens'] = 'tail';
       premultipliedGlass(s, 'apex-car-glass');
       return m;
     }
@@ -253,6 +272,7 @@ export function tuneMaterial(m: Material, kind: MaterialKind, opts: { paint?: Co
       s.metalness = 0;
       s.emissive?.setRGB(1, 0.96, 0.9);
       s.emissiveIntensity = 0;
+      s.userData['apexLens'] = 'head';
       premultipliedGlass(s, 'apex-car-glass');
       return m;
     }

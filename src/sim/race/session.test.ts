@@ -115,3 +115,33 @@ describe('선두와의 시간 차', () => {
     expect(best).toBeLessThan(mine);
   });
 });
+
+describe('플레이어 강제 완주(기록 도전)', () => {
+  it('랩 수가 Infinity면 몇 바퀴를 돌아도 스스로 끝나지 않는다', () => {
+    const { session, s } = makeSession(1, Infinity);
+    session.update(5.6);
+    const dt = 1 / 60;
+    for (let t = 0; t < 120; t += dt) {
+      s[0]! += 30 * dt;
+      session.update(dt);
+    }
+    expect(session.entrants[0]!.progress.lapsDone).toBeGreaterThanOrEqual(3);
+    expect(session.phase).toBe('racing');
+    expect(session.entrants[0]!.finishedAtMs).toBeUndefined();
+  });
+
+  it('finishPlayer(atMs): 플레이어 완주 시각을 그 값으로 두고 레이스를 끝낸다(두 번 불러도 처음 값)', () => {
+    const { session, s } = makeSession(1, Infinity);
+    session.update(5.6);
+    s[0]! += 10;
+    session.update(0.5);
+    session.finishPlayer(61234.5);
+    expect(session.phase).toBe('finished');
+    expect(session.entrants[0]!.finishedAtMs).toBe(61234.5);
+    session.finishPlayer(1);
+    expect(session.entrants[0]!.finishedAtMs).toBe(61234.5);
+    // 끝난 뒤에도 세션 시계는 돌지만 완주 시각은 그대로
+    session.update(1);
+    expect(session.entrants[0]!.finishedAtMs).toBe(61234.5);
+  });
+});

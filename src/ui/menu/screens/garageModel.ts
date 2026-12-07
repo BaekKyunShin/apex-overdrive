@@ -16,7 +16,7 @@ export interface GarageFlow {
   viewing: number;
 }
 
-/** Enter가 하는 일: 보던 차로 바꾸기, 또는(이미 타는 차면) 레이스 설정으로. */
+/** Enter가 하는 일: 보던 차로 바꾸기, 또는(이미 타는 차면) 설정 화면(레이스 설정·기록 도전 중 준비하던 것)으로. */
 export type GarageAction = 'switch' | 'setup';
 
 export function isBrowsing(flow: GarageFlow): boolean {
@@ -48,8 +48,9 @@ export interface CarStatus {
   compare: string;
 }
 
-export function carStatus(flow: GarageFlow, cars: readonly CarSpec[]): CarStatus {
-  if (!isBrowsing(flow)) return { browsing: false, state: '지금 타는 차', action: '레이스 설정', compare: '' };
+/** next = 타는 차에서 Enter로 갈 설정 화면의 종류(기록 도전 설정에서 왔으면 그리로 돌아간다). */
+export function carStatus(flow: GarageFlow, cars: readonly CarSpec[], next: 'race' | 'challenge' = 'race'): CarStatus {
+  if (!isBrowsing(flow)) return { browsing: false, state: '지금 타는 차', action: next === 'challenge' ? '기록 도전' : '레이스 설정', compare: '' };
   return { browsing: true, state: '둘러보는 중', action: '이 차로 바꾸기', compare: `지금 타는 ${cars[flow.owned]?.model ?? '차'} 대비` };
 }
 

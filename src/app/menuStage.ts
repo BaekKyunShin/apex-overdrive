@@ -18,6 +18,31 @@ export function isStageScreen(screen: string): screen is StageScreen {
   return (STAGE_SCREENS as readonly string[]).includes(screen);
 }
 
+/** 다른 화면의 구도를 빌려 쓰는 화면: 기록 도전 설정은 레이스 설정과 같은 틀(왼쪽 단·시간대·날씨 실시간 배경)이다. */
+const BORROWED: Readonly<Record<string, StageScreen>> = { challenge: 'setup' };
+
+/** 그 메뉴 화면의 배경 구도. 구도가 없는 화면(일시정지·결과·품질 안내)이면 null — 카메라는 그대로 둔다. */
+export function stageFor(screen: string): StageScreen | null {
+  if (isStageScreen(screen)) return screen;
+  return BORROWED[screen] ?? null;
+}
+
+/**
+ * 그 메뉴 화면의 배경에 상대 차(출발 그리드)를 세우는가. 기록 도전 설정은 레이스 설정 구도를 빌리지만 혼자 달리는 모드라
+ * 그리드의 상대 차를 숨긴다(상대와 겨루는 줄로 읽히지 않게).
+ */
+export function stageShowsRivals(screen: string): boolean {
+  return screen !== 'challenge';
+}
+
+/**
+ * 그 화면으로 옮긴 뒤 배경에 상대 차를 세우는가. 구도가 없는 화면(품질 안내·일시정지·결과)은 카메라도 그대로라
+ * 지금 값(shown)을 그대로 둔다 — 기록 도전 설정에서 품질 안내로 넘어가도 뒤에 숨겨 둔 그리드가 튀어나오지 않게.
+ */
+export function stageRivalsAfter(screen: string, shown: boolean): boolean {
+  return stageFor(screen) ? stageShowsRivals(screen) : shown;
+}
+
 export const STAGE = {
   /** 화면 전환 시간(초). */
   move: 0.9,

@@ -8,10 +8,12 @@ describe('skipsMenu', () => {
     expect(skipsMenu(parseLaunchParams(''), '')).toBe(false);
     expect(skipsMenu(parseLaunchParams('?quality=low'), '?quality=low')).toBe(false);
     expect(skipsMenu(parseLaunchParams('?perfcheck=slow'), '?perfcheck=slow')).toBe(false);
+    // keepinputs는 자동 주행 판의 조작 기록 스위치일 뿐 레이스 옵션이 아니다.
+    expect(skipsMenu(parseLaunchParams('?keepinputs=1'), '?keepinputs=1')).toBe(false);
   });
 
   it('시험·개발용 옵션이 있으면 바로 레이스', () => {
-    for (const q of ['?autopilot=1', '?car=mazda-rx7', '?paint=2366c4', '?tod=night', '?laps=1', '?ai=0', '?autostart=1']) {
+    for (const q of ['?autopilot=1', '?car=mazda-rx7', '?paint=2366c4', '?tod=night', '?laps=1', '?ai=0', '?autostart=1', '?mode=challenge']) {
       expect(skipsMenu(parseLaunchParams(q), q), q).toBe(true);
     }
   });

@@ -1,4 +1,4 @@
-import { Box3, Matrix4, Vector3, Vector4, type InstancedMesh, type Material, type Mesh, type Object3D } from 'three';
+import { Box3, Matrix4, Vector3, Vector4, type InstancedMesh, type Mesh, type Object3D } from 'three';
 
 /**
  * 카메라 모션 블러의 CPU 쪽 계산(그래픽 없이 시험 가능).
@@ -194,12 +194,18 @@ function lerpMatrix(out: Matrix4, a: Matrix4, b: Matrix4, t: number): void {
   for (let i = 0; i < 16; i++) o[i] = x[i]! + (y[i]! - x[i]!) * t;
 }
 
-function opaque(m: Material | Material[]): boolean {
+/**
+ * 상자에 넣을 메시: 불투명 재질, 또는 투명해도 `userData.treatAsOpaque`인 메시(깊이를 쓰는 반투명한 차 — 그 깊이가
+ * 화면 깊이 버퍼에 남으므로 차와 같이 움직이게 해야 멈춘 세계로 번지지 않는다).
+ */
+function solid(mesh: Mesh): boolean {
+  if (mesh.userData['treatAsOpaque'] === true) return true;
+  const m = mesh.material;
   return Array.isArray(m) ? m.some((x) => !x.transparent) : !m.transparent;
 }
 
 /**
- * 몸체(차) 루트 기준 상자: 보이는 불투명 메시만 모아 여유를 더한다. 접지 그림자 같은 투명 판은 뺀다.
+ * 몸체(차) 루트 기준 상자: 보이는 불투명 메시(와 treatAsOpaque 메시)만 모아 여유를 더한다. 접지 그림자 같은 투명 판은 뺀다.
  * 바닥 가까운 부분(floor 아래)은 노면과 함께 흐르는 게 맞으므로 상자에서 뺀다.
  */
 export function bodyBox(root: Object3D, margin = 0.12, floor = 0.04): Box3 {
@@ -210,7 +216,7 @@ export function bodyBox(root: Object3D, margin = 0.12, floor = 0.04): Box3 {
   const m = new Matrix4();
   root.traverse((o) => {
     const mesh = o as Mesh;
-    if (!mesh.isMesh || !mesh.visible || !opaque(mesh.material)) return;
+    if (!mesh.isMesh || !mesh.visible || !solid(mesh)) return;
     const inst = mesh as unknown as InstancedMesh;
     if (inst.isInstancedMesh) {
       inst.computeBoundingBox();

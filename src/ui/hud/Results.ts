@@ -129,7 +129,8 @@ export class Results {
     this.root.hidden = false;
   }
 
+  /** 이미 숨어 있으면 DOM을 건드리지 않는다(같은 값을 다시 써도 속성 변경이 일어난다). */
   hide(): void {
-    this.root.hidden = true;
+    if (!this.root.hidden) this.root.hidden = true;
   }
 }
