@@ -152,6 +152,7 @@ vercel deploy --prebuilt --prod --yes        # 만든 결과물만 올린다
 - 도시 전체를 덮는 장식을 칸으로 나눌 때(`scenery/tiles.ts`): 작은 것까지 잘게 나누면 그리기 횟수(CPU)가 덜 그리는 정점보다 비싸다(삼각형 5만 개 이상·3×3칸 이하만). 나눈 칸은 반사 프로브 선택을 원본 기준으로 물려받는다(`userData.probeWorthy`).
 - 출발 신호 대기 시간은 장면을 지을 때 `Math.random`으로 뽑는다 → 물체 수가 바뀌면(three UUID) 고정 시드 스크린샷도 출발 뒤가 어긋난다. 그런 비교는 `shots.mjs`의 시네마틱 장면으로.
 - 물리(접지·관성·조향·안정성 보조)를 바꾸면 차고 핸들링 스탯 원본이 낡는다 → `src/data/handling.slow.test.ts`가 깨지고, `UPDATE_HANDLING_META=1 npx vitest run --project slow src/data/handling.slow.test.ts`로 다시 만든다(약 10초).
+- 물리 코드나 주행에 닿는 데이터(차 스펙·노면 접지 `SURFACE_GRIP`·보조 묶음·트랙 모양·출발 자리)를 바꾸면 물리 입력 지문(`src/sim/simFingerprint.test.ts`)이나 기록 도전 기준값(`src/sim/race/soloGolden.test.ts`)이 깨진다 → `src/sim/version.ts`의 `SIM_VERSION`을 올리고 두 기준 파일을 함께 다시 만든다(명령은 실패 문장·`version.ts` 주석에). 버전을 그대로 두면 다시 만들기도 거절한다 — 저장된 기록 도전 조작이 다른 물리로 검증되지 않게.
 - 차 모델의 고정 부품(캘리퍼 등)을 따로 떼면 재질별 합치기에서 빠져 그리기 횟수가 폭증한다(911 한 대 1000회) → `modelCar.browser.test.ts`의 차별 그리기 횟수 상한이 지킨다.
 - 기록 도전 중 차 상태(위치·속도·부스트 게이지·드리프트)는 `SoloRun.tick`만 바꾼다. Game이 직접 건드리면 조작 기록만으로 같은 주행이 다시 나오지 않는다 → `src/app/challengeReplay.browser.slow.test.ts`가 지킨다. R 트랙 복귀도 `requestRecover`로 다음 틱 시작에 한다(조작 기록의 복귀 틱과 맞춘다). `placeAt`·`recover`는 부스트 게이지 말고 새 차 상태(rpm·드리프트 포함)로 되돌린다.
 - 물리·충돌·진행 판정이나 주행에 닿는 트랙·차 데이터를 바꾸면 `SIM_VERSION`(`src/sim/version.ts`)을 올리고 기록 도전 기준값을 다시 만든다: `UPDATE_SOLO_GOLDEN=1 npx vitest run --project unit src/sim/race/soloGolden.test.ts`(`soloGolden.test.ts`나 `handling.slow.test.ts`가 깨지면 그 신호).
