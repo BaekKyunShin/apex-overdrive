@@ -6,6 +6,8 @@
 >
 > 2차 UX·문구 검토 반영(2026-12-06, Task 17 전 — 설계 2절이 기준): 기록 도전 타워의 「직전」 칸을 뺐다(아래 줄은 「목표 …」 하나, 레이스 타워는 그대로) — 대신 못 깬 판(close·slower)이 같은 묶음의 바로 전 판보다 빨랐으면 결과 안내 「직전보다 0.35초 빨라졌습니다」(`outcomeView(r, lapMs, saved, previousMs)`, 세션의 `previousMs`). 결과 종류 `carFirst`는 없앴다(차례 first·best·unsaved·carBest·tie·close·slower). 문구: 첫 기록 안내 「다음 판부터 반투명한 차가 이번 주행 그대로 달립니다」(신기록 판에는 안내 없음), 아까움 「거의 다 왔습니다」, 타워 첫 판 메모 「첫 기록」, 빈 목표 「이번 주행이 첫 기록이 됩니다」, 목표 맥락은 차·보조를 한 줄로(「Porsche 911 GT3 RS · 주행 보조 ‘드리프트만’으로 세운 기록」), 안개 「안개 속에서도 마른 노면 기록과 겨룹니다」, 「저장된 기록을 읽지 못해 지웠습니다」, 메인 「기록」 힌트 「트랙별 최고 기록과 통계」, 결과 내기 실패 판도 「기록을 저장하지 못했습니다」. 안내 카드에서 「나와 같이 출발합니다.」와 아래 헤어라인을 뺐다. 일시정지: 계속하기 힌트 「멈춘 자리에서 이어서」(레이스 공용), 기록 도전 줄은 「목표 · 차이」, 첫 판은 줄 없음, 조작 안내 줄의 ⌫ 칸 없음. 기록 화면의 기록 도전 줄은 조건 칸과 한 4열 격자(subgrid). 테두리 얼음빛 `#c4e8ff`. 여러 화면이 같이 쓰는 문구는 `src/ui/copy.ts`(`RETRY_LABEL`·`FIRST_RUN_NOTE`·`STORAGE_WARNING`).
 
+> 마무리 다듬기 반영(2026-12-07, Task 19 전 — 설계 2절이 기준): 반투명한 차 미등 바닥 빛은 램프 무리 전체가 아니라 미등 덮개만(`aGhostTail` — 미등 렌즈는 남겨 전조등 조건에서만 보이고, 렌즈가 유리에 섞인 차는 뒤 램프 속에 붙은 유리, `src/render/car/ghostTail.ts`), 비에서 몸체 흰빛 ×0.45·테두리 ×1.4(`WEATHER_LOOK`), 미니맵 고리 속을 지도 바탕색으로, 첫 판 타워의 빈 목표 줄 숨김(`LapPanel`), 차 짧은 이름 `CarSpec.shortName`(기록 화면 기록 도전 칸에서만). `lab/ghost.html`에 자유 시점 `__ghost.look()`.
+
 > **For Claude:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (또는 executing-plans) to implement this plan task-by-task.
 
 **Goal:** 혼자 정지 출발 한 바퀴를 내 최고 기록의 반투명한 차와 겨루는 「기록 도전」 모드(온라인화 1-a). 움직임·조작을 함께 기록해 1-b 온라인 기록판 검증의 바탕을 만든다.
