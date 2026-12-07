@@ -35,7 +35,7 @@ describe('차 짧은 이름(shortName — 좁은 칸에서 알아볼 수 있게 
       'mercedes-amg-gt-black-series': 'AMG GT',
       'ferrari-812-competizione': 'Ferrari 812',
       'mclaren-720s': '720S',
-      'lamborghini-aventador-svj': 'SVJ',
+      'lamborghini-aventador-svj': 'Aventador',
       'bugatti-chiron-super-sport': 'Chiron',
     });
   });

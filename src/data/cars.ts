@@ -189,7 +189,7 @@ export const CARS: readonly CarSpec[] = [
     id: 'lamborghini-aventador-svj',
     brand: 'Lamborghini',
     model: 'Aventador SVJ',
-    shortName: 'SVJ',
+    shortName: 'Aventador',
     carClass: 'S',
     layout: 'MR',
     drivetrain: 'AWD',
