@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { WEATHERS, resolveConditions } from './conditions';
-import { SURFACES, SURFACE_RECORD_LABEL, slotKey, surfaceOf } from './challenge';
+import { TIMES_OF_DAY, WEATHERS, resolveConditions } from './conditions';
+import { SURFACES, SURFACE_GRIP, SURFACE_RECORD_LABEL, slotKey, surfaceOf } from './challenge';
 
 describe('기록 도전 칸', () => {
   it('날씨를 노면으로 묶는다: 맑음·안개 = 마름, 비 = 젖음, 눈 = 눈', () => {
@@ -10,11 +10,13 @@ describe('기록 도전 칸', () => {
     expect(surfaceOf('snow')).toBe('snow');
   });
 
-  it('같은 노면으로 묶인 날씨는 접지력이 같다(물리 기준이 바뀌면 여기가 깨진다)', () => {
-    for (const s of SURFACES) {
-      const grips = WEATHERS.filter((w) => surfaceOf(w) === s).map((w) => resolveConditions('day', w).grip);
-      expect(new Set(grips).size, s).toBe(1);
-    }
+  it('노면 접지 배수는 SURFACE_GRIP 한 곳에 있다: 마름 1 · 젖음 0.82 · 눈 0.68', () => {
+    expect(SURFACE_GRIP).toEqual({ dry: 1, wet: 0.82, snow: 0.68 });
+    expect(Object.keys(SURFACE_GRIP).sort()).toEqual([...SURFACES].sort());
+  });
+
+  it('날씨의 접지력(레이스·AI·화면이 읽는 resolveConditions().grip)은 그 노면의 SURFACE_GRIP 그대로다', () => {
+    for (const t of TIMES_OF_DAY) for (const w of WEATHERS) expect(resolveConditions(t, w).grip, `${t} ${w}`).toBe(SURFACE_GRIP[surfaceOf(w)]);
   });
 
   it('칸 이름은 트랙:노면', () => {
