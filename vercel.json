@@ -1,0 +1,11 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "redirects": [
+    {
+      "source": "/(.*)",
+      "has": [{ "type": "host", "value": "apex-overdrive-five\\.vercel\\.app" }],
+      "destination": "https://all-out-gt.vercel.app/$1",
+      "permanent": true
+    }
+  ]
+}

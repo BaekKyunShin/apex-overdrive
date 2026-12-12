@@ -7,7 +7,7 @@
 
 브라우저에서 바로 달리는 실사 3D 레이싱 게임
 
-**[플레이하기](https://apex-overdrive-five.vercel.app)**
+**[플레이하기](https://all-out-gt.vercel.app)**
 
 ![해안 서킷을 노을 속에 달리는 람보르기니 아벤타도르 SVJ](docs/images/hero.jpg)
 
@@ -30,7 +30,7 @@ ALL OUT GT는 설치 없이 PC 브라우저에서 즐기는 레이싱 게임입�
 
 ## 시작하기
 
-1. [apex-overdrive-five.vercel.app](https://apex-overdrive-five.vercel.app)에 접속합니다.
+1. [all-out-gt.vercel.app](https://all-out-gt.vercel.app)에 접속합니다.
 2. 타이틀 화면에서 Enter를 누르고 **레이스 시작 → 출발**을 고릅니다.
 
 데스크톱용 크롬·엣지·사파리 최신 버전과 키보드가 필요합니다. 모바일 기기는 지원하지 않습니다.
@@ -97,8 +97,8 @@ R을 누르면 그 자리에서 도로 가운데로 돌아옵니다. 부스트 �
 Node.js 22 이상이 필요합니다.
 
 ```bash
-git clone https://github.com/BaekKyunShin/apex-overdrive.git
-cd apex-overdrive
+git clone https://github.com/BaekKyunShin/all-out-gt.git
+cd all-out-gt
 npm install
 npm run dev    # http://localhost:5173
 ```

@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-ALL OUT GT — Three.js(WebGL) 기반 브라우저 3D 레이싱 게임(2026-12-12 APEX OVERDRIVE에서 이름 변경. 저장 키·저장소·배포 주소·`window.__apex`는 옛 이름 그대로 둔다). 순수 TypeScript + DOM/CSS UI(프레임워크 없음), Vite.
+ALL OUT GT — Three.js(WebGL) 기반 브라우저 3D 레이싱 게임(2026-12-12 APEX OVERDRIVE에서 이름 변경. 저장 키 `apex-overdrive:*`·`window.__apex`는 옛 이름 그대로 둔다 — 바꾸면 플레이어 기록이 사라진다). 순수 TypeScript + DOM/CSS UI(프레임워크 없음), Vite.
 
 - **지금 어디까지 왔고 다음에 무엇을 하는지는 [`docs/STATUS.md`](docs/STATUS.md)를 먼저 본다.**
 - 원 설계: [`docs/plans/2026-10-23-racing-game-design.md`](docs/plans/2026-10-23-racing-game-design.md). 마일스톤별 계획은 같은 폴더. 각 문서 맨 위 「현재 상태」 메모가 원 계획과 달라진 점이다.
@@ -118,11 +118,11 @@ src/data     차 12종 스펙 · 트랙 · 시간대·날씨 · 기록 도전 �
 
 ## 저장소
 
-깃헙 <https://github.com/BaekKyunShin/apex-overdrive> (공개, 원격 `origin`). 코드·직접 만든 콘텐츠는 CC BY-NC-SA 4.0(`LICENSE`), 외부 에셋은 각자의 라이선스(`credits.json`). **푸시도 사용자 승인 후.** README 스크린샷은 `scripts/docs/readme-shots.mjs`(배포 빌드를 4182에 띄우고 찍는다, 첫 주석에 실행법) → `docs/images/`.
+깃헙 <https://github.com/BaekKyunShin/all-out-gt> (공개, 원격 `origin`. 2026-12-12 `apex-overdrive`에서 이름 변경 — 옛 주소는 깃헙이 넘겨 준다). 코드·직접 만든 콘텐츠는 CC BY-NC-SA 4.0(`LICENSE`), 외부 에셋은 각자의 라이선스(`credits.json`). **푸시도 사용자 승인 후.** README 스크린샷은 `scripts/docs/readme-shots.mjs`(배포 빌드를 4182에 띄우고 찍는다, 첫 주석에 실행법) → `docs/images/`.
 
 ## 배포
 
-공개 주소 <https://apex-overdrive-five.vercel.app> (Vercel, 사용자 개인 계정의 프로젝트 `apex-overdrive`). **다시 배포할 때도 사용자 승인을 먼저 받는다.** git과 연결하지 않아 자동 배포는 없다. 메인 체크아웃에서:
+공개 주소 <https://all-out-gt.vercel.app> (Vercel, 사용자 개인 계정의 프로젝트 `all-out-gt`). 옛 주소 `apex-overdrive-five.vercel.app`은 `vercel.json`의 리디렉트로 경로·쿼리 그대로 새 주소로 영구 이동한다(저장 기록은 주소별이라 옛 주소의 기록은 넘어가지 않는다 — 사용자 결정 2026-12-12). **다시 배포할 때도 사용자 승인을 먼저 받는다.** git과 연결하지 않아 자동 배포는 없다. 메인 체크아웃에서:
 
 ```
 vercel pull --yes --environment=production   # 프로젝트 설정을 .vercel/project.json으로 받는다
@@ -133,6 +133,7 @@ vercel deploy --prebuilt --prod --yes        # 만든 결과물만 올린다
 - `vercel build`가 `Found invalid or discontinued Node.js Version: "26.x"`로 멈추면: 프로젝트 기본값(26.x)을 CLI(53.2.0)가 모른다 → `.vercel/project.json`의 `settings.nodeVersion`을 `24.x`로 고치고 다시 빌드한다(`vercel pull`을 하면 되돌아간다. 정적 사이트라 서버 쪽 Node 버전은 쓰이지 않는다).
 - 올리기 전에 `.vercel/output/static/dev-assets`가 없는지 본다. 올린 뒤에는 공개 주소에서 메뉴·크레딧·레이스 한 번을 확인한다.
 - `.vercel/`은 로컬 전용(gitignore). 로그인은 `vercel login`(사용자가 직접, 개인 계정).
+- `vercel.json` 리디렉트의 `source`는 `/(.*)`로 쓴다: `/:path*`는 첫 화면 `/`와 맞지 않아 그 주소만 이동하지 않는다(`e2e/build.spec.ts`가 지킨다).
 
 ## 함정
 
