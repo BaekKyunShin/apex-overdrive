@@ -1,8 +1,8 @@
 <div align="center">
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="public/assets/brand/logo-horizontal-dark.svg">
-  <img src="public/assets/brand/logo-horizontal-light.svg" alt="APEX OVERDRIVE" width="420">
+  <source media="(prefers-color-scheme: dark)" srcset="public/assets/brand/logo.svg">
+  <img src="public/assets/brand/logo-plate.svg" alt="ALL OUT GT" width="360">
 </picture>
 
 브라우저에서 바로 달리는 실사 3D 레이싱 게임
@@ -15,7 +15,7 @@
 
 ## 소개
 
-APEX OVERDRIVE는 설치 없이 PC 브라우저에서 즐기는 레이싱 게임입니다. 실제 차 12종 가운데 하나를 골라 AI 상대 최대 7대와 해안 서킷이나 도심 서킷을 달립니다. 시간대(낮·노을·밤)와 날씨(맑음·비·안개·눈)를 고를 수 있고, 날씨에 따라 노면 접지력도 달라집니다.
+ALL OUT GT는 설치 없이 PC 브라우저에서 즐기는 레이싱 게임입니다. 실제 차 12종 가운데 하나를 골라 AI 상대 최대 7대와 해안 서킷이나 도심 서킷을 달립니다. 시간대(낮·노을·밤)와 날씨(맑음·비·안개·눈)를 고를 수 있고, 날씨에 따라 노면 접지력도 달라집니다.
 
 <table>
 <tr>
