@@ -24,7 +24,10 @@ test('링크 미리보기(OG): 제목·설명·이미지 태그가 있고, 이�
   // 카카오톡·슬랙 등은 페이지를 실행하지 않고 HTML의 meta만 읽는다. 이미지 주소는 반드시 https로 시작하는 전체 주소.
   const html = readFileSync('dist/index.html', 'utf8');
   const meta = (attr: string, key: string): string | undefined => new RegExp(`<meta ${attr}="${key}" content="([^"]+)"`).exec(html)?.[1];
-  expect(meta('property', 'og:title')).toBe('APEX OVERDRIVE');
+  expect(/<title>([^<]+)<\/title>/.exec(html)?.[1]).toBe('ALL OUT GT');
+  expect(meta('property', 'og:site_name')).toBe('ALL OUT GT');
+  expect(meta('property', 'og:title')).toBe('ALL OUT GT');
+  expect(meta('property', 'og:image:alt')).toContain('ALL OUT GT 로고');
   expect(meta('property', 'og:description')).toContain('PC 브라우저');
   expect(meta('name', 'description')).toBe(meta('property', 'og:description'));
   expect(meta('property', 'og:type')).toBe('website');
@@ -37,4 +40,14 @@ test('링크 미리보기(OG): 제목·설명·이미지 태그가 있고, 이�
   const { width, height } = await sharp(file).metadata();
   expect([width, height]).toEqual([1200, 630]);
   expect([meta('property', 'og:image:width'), meta('property', 'og:image:height')]).toEqual(['1200', '630']);
+});
+
+test('탭·홈 화면 아이콘과 로고: index.html이 가리키는 파일이 빌드에 다 있다', () => {
+  const html = readFileSync('dist/index.html', 'utf8');
+  const links = [...html.matchAll(/<link rel="([^"]+)" href="([^"]+)"[^>]*>/g)].map((m) => ({ rel: m[1]!, href: m[2]! }));
+  const hrefs = (rel: string): string[] => links.filter((l) => l.rel === rel).map((l) => l.href);
+  expect(hrefs('icon')).toEqual(expect.arrayContaining(['/favicon.ico', '/favicon.svg', '/icon-192.png']));
+  expect(hrefs('apple-touch-icon')).toEqual(['/apple-touch-icon.png']);
+  expect(hrefs('preload')).toContain('/assets/brand/logo.svg');
+  for (const { href } of links.filter((l) => ['icon', 'apple-touch-icon', 'preload'].includes(l.rel))) expect(existsSync(`dist${href}`)).toBe(true);
 });

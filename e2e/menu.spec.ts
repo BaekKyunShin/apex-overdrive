@@ -80,3 +80,12 @@ test('완주 기록이 저장되고 새로고침 뒤 기록 화면에 남는다'
   await page.getByRole('button', { name: '기록', exact: true }).click();
   await expect(page.locator('.mn-record__v').first()).not.toHaveText('--:--.---');
 });
+
+test('타이틀 로고(ALL OUT GT 그림)를 받아 다 보이게 나타난다 @smoke', async ({ page }) => {
+  await page.goto('/?quality=low');
+  const logo = page.locator('.mn-title__logo');
+  await expect(logo).toHaveAttribute('aria-label', 'ALL OUT GT');
+  await expect(logo).toHaveClass(/is-in/);
+  await expect.poll(() => logo.evaluate((el) => getComputedStyle(el).opacity), { timeout: 5000 }).toBe('1');
+  expect(await logo.locator('img').evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+});

@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-APEX OVERDRIVE — Three.js(WebGL) 기반 브라우저 3D 레이싱 게임. 순수 TypeScript + DOM/CSS UI(프레임워크 없음), Vite.
+ALL OUT GT — Three.js(WebGL) 기반 브라우저 3D 레이싱 게임(2026-12-12 APEX OVERDRIVE에서 이름 변경. 저장 키·저장소·배포 주소·`window.__apex`는 옛 이름 그대로 둔다). 순수 TypeScript + DOM/CSS UI(프레임워크 없음), Vite.
 
 - **지금 어디까지 왔고 다음에 무엇을 하는지는 [`docs/STATUS.md`](docs/STATUS.md)를 먼저 본다.**
 - 원 설계: [`docs/plans/2026-10-23-racing-game-design.md`](docs/plans/2026-10-23-racing-game-design.md). 마일스톤별 계획은 같은 폴더. 각 문서 맨 위 「현재 상태」 메모가 원 계획과 달라진 점이다.
@@ -87,7 +87,7 @@ src/data     차 12종 스펙 · 트랙 · 시간대·날씨 · 기록 도전 �
 - 트랙: `TrackDef.scenery`(`zoning`·`overpass?`·`seaside?`)가 있으면 도시 배경 생성기를 쓴다(도심·해안 공용, 바다는 "각 x열에서 가장 남쪽 도로 가장자리보다 남쪽"). 실행 중 트랙 바꾸기는 `Game.setTrack` → `loadTrack`(옛 장면·반사 프로브·가로등 불빛·수면 반사 수신자를 버리고 새로 짓는다, 약 0.3초 + 첫 프레임 0.6~0.9초 → 메뉴에서는 가림막 아래서). `TrackDef.introAerial`이 있으면 출발 전 시네마틱 맨 앞에 항공 컷.
 - 차 화면: 파라메트릭 차체를 먼저 띄우고 실사 GLB가 도착하면 바꿔 끼운다. 메뉴(차고) 미리보기에서는 지금 차를 보여 주다가 새 실사 모델이 준비되면 바꾼다. AI 차는 가벼운 버전(`lite`)을 쓴다.
 - 첫 화면(메뉴로 시작할 때): 플레이어 차 실사 모델·하늘 사진이 자리 잡을 때까지 장면을 페이지 배경색 판으로 가리고(로고는 위에 먼저 선다) 카메라가 다가오며 밝힌다(`src/app/firstReveal.ts`·`src/ui/sceneVeil.ts`·`MenuStage.arrive`, 최대 20초 기다림). 상대 차 원본은 플레이어 차를 받은 뒤에 받는다(`LoadGate`). 처음 온 사람의 기본 차는 람보르기니 SVJ(`defaultSave`), 그 뒤로는 마지막으로 고른 차다.
-- UI 디자인 규칙("Pit Wall": 글꼴 세 벌 Wanted Sans·Zalando Sans SemiExpanded·Barlow Semi Condensed, 흰 포커스 판, 가림막·세그먼트·숫자 단위·언어 규칙)은 [`docs/plans/2026-11-12-ui-redesign-design.md`](docs/plans/2026-11-12-ui-redesign-design.md) 3절·8절. 새 화면·부품은 `src/ui/kit`의 토큰과 부품만 쓴다(기울임·skew·평행사변형 금지). 트랙 간판·노면 글자(캔버스 텍스처)는 Saira를 쓴다.
+- UI 디자인 규칙("Pit Wall": 글꼴 세 벌 Wanted Sans·Zalando Sans SemiExpanded·Barlow Semi Condensed, 흰 포커스 판, 가림막·세그먼트·숫자 단위·언어 규칙)은 [`docs/plans/2026-11-12-ui-redesign-design.md`](docs/plans/2026-11-12-ui-redesign-design.md) 3절·8절. 새 화면·부품은 `src/ui/kit`의 토큰과 부품만 쓴다(기울임·skew·평행사변형 금지 — 로고 그림만 예외, 확정 디자인). 트랙 간판·노면 글자(캔버스 텍스처)는 Saira를 쓴다.
 
 ## 규칙
 
@@ -110,8 +110,8 @@ src/data     차 12종 스펙 · 트랙 · 시간대·날씨 · 기록 도전 �
 - 차 썸네일: `car-thumbs.mjs`가 게임과 같은 로더로 12종 옆모습(960×320, 투명 배경, 같은 축척·접지선)을 굽는다 → `public/assets/cars/thumbs/<id>.webp` + `src/data/carThumbsMeta.json`. 차 모델·재질 규칙을 바꾸면 다시 굽는다. 확인은 `/lab/thumbs.html`.
 - 가로수: `trees.mjs`가 헤드리스 크로미움에서 임포스터(시점별 색·노멀 아틀라스)를 굽는다(`treeBake.browser.js`).
 - 관중: `crowd.mjs`가 Sketchfab 인물 스캔 8종(CC BY)을 자세 6가지 × 5방향 임포스터로 굽는다(`crowdBake.browser.js`, 토큰 필요). 확인은 `/lab/crowd.html`.
-- 링크 미리보기(OG): `og.mjs`가 배포 빌드에서 해안 노을 장면 한 프레임(고정 시계 `scripts/perf/frameClock.mjs`)을 찍고 가로 로고·한 줄을 얹어 `public/og-image.jpg`(1200×630)를 만든다. 태그는 `index.html`(이미지는 공개 주소의 절대 경로). 이미지를 바꾸면 파일 이름도 바꾼다(카카오톡 캐시). `e2e/build.spec.ts`가 태그·크기를 지킨다.
-- 로고: `brand.mjs`가 공용 로고 모듈(`src/core/brand/logo.ts` — 직접 그린 글자 좌표, 메뉴 SVG·트랙 간판 캔버스가 같이 쓴다)에서 `public/assets/brand/`의 SVG·PNG와 `public/favicon.svg`를 만든다(자체 제작물, `credits.json` 항목 없음).
+- 링크 미리보기(OG): `public/og-all-out-gt.jpg`(1200×630, 디자인 완성본 파일 — 만드는 스크립트 없음). 태그는 `index.html`(이미지는 공개 주소의 절대 경로). 이미지를 바꾸면 파일 이름도 바꾼다(카카오톡 캐시). `e2e/build.spec.ts`가 태그·크기·아이콘 링크를 지킨다.
+- 로고: 원본은 `public/assets/brand/logo.svg`(확정 디자인, 어두운 바탕용 — 글자는 Saira(OFL) 윤곽, 자체 제작물이라 `credits.json` 항목 없음). 타이틀·메인은 `<img>`, 트랙 자사 간판은 캔버스에 그림으로 그린다(`src/core/brand/logo.ts`·`logoImage.ts`, 그림이 오면 간판 아틀라스를 다시 그린다 `whenSignsReady`). 파비콘·`logo-1600.png`도 완성본 파일. `brand.mjs`는 원본이 `logo.ts`의 크기·이름과 맞는지 보고 밝은 바탕용 `logo-plate.svg`(먹색 판 위)만 만든다.
 - 방파석: `rocks.mjs`가 Poly Haven 바위 2종(CC0)을 가장 긴 변 1m·삼각형 520개 GLB + 텍스처(`public/assets/props/rock_*`)로 줄인다(`src/data/rockMeta.json`, 크레딧 자동).
 - 바다 수면: `ocean.mjs`가 이음매 없는 수면 법선맵(바다 스펙트럼 FFT, 1024², OpenGL 방식·바람 = +u)과 물거품 무늬(셀룰러 잡음, 512² 회색조)를 굽는다 → `public/assets/water/`. 계산은 `src/render/water/oceanBake.ts`(단위 시험). 자체 제작물이라 `credits.json` 항목 없음.
 - `dev-model.mjs`의 모델은 라이선스 확인 불가 → `public/dev-assets/`(gitignore)에만, 배포 금지. 빌드가 끝나면 `vite.config.ts`의 `drop-dev-assets`가 결과물(`dist/dev-assets`)에서 지우고, `e2e/build.spec.ts`가 지킨다.

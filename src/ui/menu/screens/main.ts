@@ -1,5 +1,6 @@
 import './main.css';
-import { LOGO_COLORS, horizontalSvg } from '../../../core/brand/logo';
+import { LOGO_NAME, LOGO_SIZE } from '../../../core/brand/logo';
+import { logoUrl } from '../../../core/brand/logoImage';
 import { CARS } from '../../../data/cars';
 import { TRACKS } from '../../../data/tracks';
 import { h } from '../../kit/dom';
@@ -14,9 +15,13 @@ import { trackHeadData } from './setupModel';
  * 조작 안내 줄의 C는 크레딧(에셋 출처와 라이선스).
  */
 export const main: ScreenRender = (ctx, root) => {
-  // 작은 상표(왼쪽 위): 가로 로고.
+  // 작은 상표(왼쪽 위): 타이틀과 같은 로고.
   const brand = h('div', 'mn-brand k-enter', root);
-  brand.innerHTML = horizontalSvg(LOGO_COLORS.dark);
+  const logo = h('img', '', brand);
+  logo.alt = LOGO_NAME;
+  logo.setAttribute('width', String(LOGO_SIZE.w));
+  logo.setAttribute('height', String(LOGO_SIZE.h));
+  logo.src = logoUrl();
 
   const nav = h('nav', 'mn-main__nav', root);
   nav.setAttribute('aria-label', '메인 메뉴');

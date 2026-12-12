@@ -15,6 +15,7 @@ import {
   deckLampHeads,
   deckLamps,
   gantryFrame,
+  inMenuBackdrop,
   deckMembers,
   occupiedSeats,
   pitBays,
@@ -28,6 +29,9 @@ import {
   standDepth,
   standRows,
   toWorld,
+  wallBackdropCell,
+  wallBackdropCells,
+  wallBoardFromStart,
 } from './venueLayout';
 
 const track = buildTrack(CITY_CIRCUIT.layout);
@@ -315,5 +319,62 @@ describe('피트 차고', () => {
     expect(bays[0]![0]).toBeGreaterThanOrEqual(2 - 1e-9);
     expect(bays[bays.length - 1]![1]).toBeLessThanOrEqual(178 + 1e-9);
     expect(w).toBeGreaterThan(8.5);
+  });
+});
+
+describe('방호벽 광고판의 메뉴 배경 구간(셰이더와 같은 식, trackMaterials.createWallMaterial)', () => {
+  const L = 3500;
+  const START = 330;
+  const PITCH = 12;
+
+  it('판 번호 → 판 가운데의 출발선 기준 위치(m): 왼쪽 벽 판 k와 오른쪽 벽 판 -(k+1)은 같은 자리다', () => {
+    for (const k of [0, 5, 27, 28, 120]) {
+      const at = (k + 0.5) * PITCH - START;
+      expect(wallBoardFromStart(k, START, L, PITCH)).toBeCloseTo(at, 6);
+      expect(wallBoardFromStart(-(k + 1), START, L, PITCH)).toBeCloseTo(at, 6);
+    }
+  });
+
+  it('한 바퀴를 넘어 이어진다: 결승선 바로 앞 판은 출발선 뒤(음수), 반 바퀴 너머는 ±L/2 안', () => {
+    const last = Math.floor((L - 1) / PITCH);
+    expect(wallBoardFromStart(last, 0, L, PITCH)).toBeLessThan(0);
+    expect(wallBoardFromStart(last, 0, L, PITCH)).toBeGreaterThan(-PITCH);
+    for (let k = 0; k * PITCH < L; k += 7) {
+      const d = wallBoardFromStart(k, START, L, PITCH);
+      expect(d).toBeGreaterThanOrEqual(-L / 2);
+      expect(d).toBeLessThan(L / 2);
+    }
+  });
+
+  it('메뉴 배경 구간 안팎: 관중석 판과 같은 경계(MENU_BACKDROP)', () => {
+    expect(inMenuBackdrop(0)).toBe(true);
+    expect(inMenuBackdrop(-38)).toBe(true);
+    expect(inMenuBackdrop(MENU_BACKDROP.from)).toBe(false);
+    expect(inMenuBackdrop(MENU_BACKDROP.to)).toBe(false);
+    expect(inMenuBackdrop(500)).toBe(false);
+    // 출발선 둘레 판들은 구간 안, 멀리 있는 판은 밖.
+    const k0 = Math.floor(START / PITCH);
+    expect(inMenuBackdrop(wallBoardFromStart(k0, START, L, PITCH))).toBe(true);
+    expect(inMenuBackdrop(wallBoardFromStart(k0 - 5, START, L, PITCH))).toBe(true);
+    expect(inMenuBackdrop(wallBoardFromStart(k0 + 40, START, L, PITCH))).toBe(false);
+  });
+});
+
+describe('메뉴 배경 구간 방호벽 판의 대체 칸', () => {
+  const HOUSE_I = SPONSORS.findIndex((s) => s.house);
+  const cells = wallBackdropCells(SPONSORS.length, HOUSE_I);
+  const standSwap = standBoardSponsor(HOUSE_I, 0, SPONSORS.length, HOUSE_I);
+
+  it('자사 칸과 관중석 대체 칸(바로 위 판과 같은 상표가 겹쳐 읽힌다)은 쓰지 않는다', () => {
+    expect(cells).not.toContain(HOUSE_I);
+    expect(cells).not.toContain(standSwap);
+    expect(cells).toHaveLength(SPONSORS.length - 2);
+  });
+
+  it('판마다 돌아가며 고르고(왼쪽·오른쪽 벽 판 번호 모두), 이웃한 두 판은 다른 상표다', () => {
+    for (let b = -40; b < 40; b++) {
+      expect(cells).toContain(wallBackdropCell(b, cells));
+      expect(wallBackdropCell(b, cells)).not.toBe(wallBackdropCell(b + 1, cells));
+    }
   });
 });

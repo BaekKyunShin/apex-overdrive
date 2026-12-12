@@ -162,9 +162,13 @@
   font-size: var(--fs-20);
   color: var(--paper);
 }
+/* 타이틀 키 크기: 로고 자리(title.css)도 이 값으로 키 위 65u를 잰다. */
+.mn[data-screen='title'] {
+  --title-key: max(26px, calc(36 * var(--u)));
+}
 .mn[data-screen='title'] .mn-bar .k-key {
-  min-width: max(26px, calc(36 * var(--u)));
-  height: max(26px, calc(36 * var(--u)));
+  min-width: var(--title-key);
+  height: var(--title-key);
   padding: 0 max(8px, calc(12 * var(--u)));
   font-size: var(--fs-14);
 }

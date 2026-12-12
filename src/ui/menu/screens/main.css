@@ -1,8 +1,8 @@
 /* 메인: 왼쪽 정렬선의 큰 글자 목록 + 오른쪽 아래 "다음 레이스". 가운데·오른쪽 위는 장면(차)에 내준다. */
 
 /*
- * 작은 상표(왼쪽 위): 가로 로고(src/core/brand/logo.ts). 다른 화면의 제목과 같은 자리·같은 정렬선.
- * 글자가 작아서(높이 15~20px대) 위아래 변이 픽셀 경계에 오도록 자리·높이를 정수 px로 맞춘다(round를 모르는 브라우저는 윗줄 값).
+ * 작은 상표(왼쪽 위): 타이틀과 같은 로고(public/assets/brand/logo.svg, 비율은 img 속성). 다른 화면의 제목과 같은 자리·같은 정렬선.
+ * 두 줄짜리 로고라 1080p에서 높이 60px(폭 184px) — 이보다 작으면 ALL OUT 글자가 뭉개진다.
  */
 .mn-brand {
   position: absolute;
@@ -11,12 +11,11 @@
   top: round(var(--safe-y), 1px);
   line-height: 0;
 }
-.mn-brand svg {
+.mn-brand img {
   display: block;
-  height: max(15px, calc(20 * var(--u)));
-  height: round(max(15px, calc(20 * var(--u))), 1px);
+  height: max(44px, calc(60 * var(--u)));
+  height: round(max(44px, calc(60 * var(--u))), 1px);
   width: auto;
-  aspect-ratio: 1547 / 100;
 }
 
 /* 목록: 글자의 왼쪽 끝이 정렬선(96u)에 오도록 판의 안쪽 여백만큼 왼쪽으로 뺀다. */
