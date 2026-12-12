@@ -26,7 +26,7 @@ import { clamp } from '../../core/math';
 import { patchMaterial } from '../core/materialPatch';
 import { ROAD_SSR_UNIFORMS, SSR_RECEIVER_GLSL, ssrAlphaGlsl, ssrRadianceGlsl } from '../core/ssrState';
 import { WET_GLSL, WET_UNIFORMS } from '../weather/wetSurface';
-import { MENU_BACKDROP, standBoardSponsor } from './scenery/venueLayout';
+import { MENU_BACKDROP, wallBackdropCells } from './scenery/venueLayout';
 import { HOUSE_CAP, HOUSE_SPONSOR, SIGN_FONT, SPONSORS, drawHouseLogo, tileZoom, whenSignsReady } from './signage';
 import { makeAsphaltTexture } from './textures';
 
@@ -463,8 +463,13 @@ export function makeBannerAtlas(): Texture {
   return t;
 }
 
-/** 메뉴 배경 구간에서 자사 칸 대신 쓰는 칸(관중석 판과 같은 규칙: 반 바퀴 건너 후원사). */
-const BACKDROP_CELL = standBoardSponsor(HOUSE_SPONSOR, 0, SPONSORS.length, HOUSE_SPONSOR);
+/** 메뉴 배경 구간에서 자사 칸 대신 쓰는 칸들(판 번호마다 돌아가며, venueLayout.wallBackdropCell과 같은 식). */
+const BACKDROP_CELLS = wallBackdropCells(SPONSORS.length, HOUSE_SPONSOR);
+/** GLSL: 판 번호 → 대체 칸(삼항 사슬). */
+const BACKDROP_CELL_GLSL = BACKDROP_CELLS.slice(0, -1).reduceRight(
+  (rest, cell, i) => `(wk < ${(i + 0.5).toFixed(1)} ? ${cell.toFixed(1)} : ${rest})`,
+  BACKDROP_CELLS[BACKDROP_CELLS.length - 1]!.toFixed(1),
+);
 
 export interface WallTrack {
   /** 출발선 위치(m)와 한 바퀴 길이(m): 메뉴 배경 구간(MENU_BACKDROP)의 판을 고른다. */
@@ -500,11 +505,13 @@ float wb = floor(vWallUv.x);
 float wu = fract(vWallUv.x);
 float wh = fract(sin(wb * 12.9898 + 4.1) * 43758.5453);
 float wt = floor(wh * 8.0);
-// 메뉴 배경 구간(출발선 기준 ${MENU_BACKDROP.from}~${MENU_BACKDROP.to}m)의 판은 자사 칸 대신 ${BACKDROP_CELL}번 칸(venueLayout.wallBoardFromStart·inMenuBackdrop과 같은 식).
-if (uTrackLen > 0.0 && wt < 0.5) {
+// 메뉴 배경 구간(출발선 기준 ${MENU_BACKDROP.from}~${MENU_BACKDROP.to}m)의 판은 자사 칸 대신 판마다 돌아가며 다른 후원사
+// (venueLayout.wallBoardFromStart·inMenuBackdrop·wallBackdropCell과 같은 식).
+if (uTrackLen > 0.0 && abs(wt - ${HOUSE_SPONSOR.toFixed(1)}) < 0.5) {
   float wd = abs(wb + 0.5) * ${WALL_BOARD.pitch.toFixed(1)} - uStartS + uTrackLen * 0.5;
   wd = wd - uTrackLen * floor(wd / uTrackLen) - uTrackLen * 0.5;
-  if (wd > ${MENU_BACKDROP.from.toFixed(1)} && wd < ${MENU_BACKDROP.to.toFixed(1)}) wt = ${BACKDROP_CELL.toFixed(1)};
+  float wk = mod(abs(wb), ${BACKDROP_CELLS.length.toFixed(1)});
+  if (wd > ${MENU_BACKDROP.from.toFixed(1)} && wd < ${MENU_BACKDROP.to.toFixed(1)}) wt = ${BACKDROP_CELL_GLSL};
 }
 vec2 wo = vec2(mod(wt, 2.0) * 0.5, 0.75 - floor(wt / 2.0) * 0.25);
 float wIn = step(0.12, vWallUv.y) * step(vWallUv.y, 0.9) * step(0.015, wu) * step(wu, 0.985) * step(0.5, vBoard);

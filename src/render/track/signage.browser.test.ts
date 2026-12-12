@@ -122,17 +122,15 @@ describe('drawHouseLogo — 아틀라스 칸에 그린 자사 상표(ALL OUT GT)
 });
 
 describe('whenSignsReady', () => {
-  it('간판 글꼴과 로고 그림이 다 오면 다시 그리기를 한 번 부른다(그때는 로고 그림이 있다)', async () => {
-    let calls = 0;
-    let hadLogo = false;
+  it('간판 글꼴이 오면 한 번, 로고 그림이 오면 한 번 다시 그리기를 부른다(한쪽이 늦거나 실패해도 다른 쪽은 그려진다)', async () => {
+    const seen: boolean[] = [];
     await new Promise<void>((done) => {
       whenSignsReady(() => {
-        calls++;
-        hadLogo = logoImage() !== null;
-        done();
+        seen.push(logoImage() !== null);
+        if (seen.length === 2) done();
       });
     });
-    expect(calls).toBe(1);
-    expect(hadLogo).toBe(true);
+    expect(seen).toHaveLength(2);
+    expect(seen).toContain(true);
   });
 });

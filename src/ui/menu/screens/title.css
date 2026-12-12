@@ -5,8 +5,8 @@
 .mn-title {
   position: absolute;
   left: var(--safe-x);
-  /* 조작 안내 줄 바닥(safe-y) + 키 높이(menu.css의 타이틀 키) + 65u. */
-  bottom: calc(var(--safe-y) + max(26px, calc(36 * var(--u))) + 65 * var(--u));
+  /* 조작 안내 줄 바닥(safe-y) + 키 높이(menu.css --title-key) + 65u. */
+  bottom: calc(var(--safe-y) + var(--title-key) + 65 * var(--u));
 }
 
 .mn-title__logo {
@@ -17,12 +17,11 @@
   opacity: 0;
 }
 
-/* 로고 그림(public/assets/brand/logo.svg, 798.98 × 260). 받기 전에도 자리를 잡아 둔다. */
+/* 로고 그림(public/assets/brand/logo.svg). 비율은 img의 width·height 속성(LOGO_SIZE)이 정한다 — 받기 전에도 자리를 잡는다. */
 .mn-title__logo img {
   display: block;
   width: 100%;
   height: auto;
-  aspect-ratio: 798.98 / 260;
 }
 
 /* 진입 연출(한 번, 0.6초): 그림을 받으면 로고 전체가 아래에서 올라오며 나타난다(title.ts가 is-in을 붙인다). */

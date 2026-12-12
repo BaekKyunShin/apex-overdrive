@@ -1,7 +1,7 @@
 import { BufferGeometry, DirectionalLight, Float32BufferAttribute, HemisphereLight, Mesh, PerspectiveCamera, PMREMGenerator, Scene, WebGLRenderer } from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { describe, expect, it } from 'vitest';
-import { whenSignsReady } from './signage';
+import { loadLogoImage } from '../../core/brand/logoImage';
 import { createGlassMaterial, createRailMaterial, createWallMaterial } from './trackMaterials';
 
 const SIZE = 32;
@@ -44,9 +44,9 @@ describe('해안 방호벽·유리 난간 재질', () => {
   it('벽: aBoard 1이면 광고판, 0이면 맨 콘크리트(같은 셰이더, 오류 없음)', async () => {
     const { renderer, scene, camera } = setup();
     const wall = createWallMaterial();
-    // 광고판 아틀라스는 글꼴·자사 로고 그림이 오면 다시 그린다: 이 판이 자사 칸이어도(판 고르기 해시는 GPU마다 다르다) 그림이 있게 기다린다.
-    await new Promise<void>((done) => whenSignsReady(done));
-    await new Promise((done) => setTimeout(done, 0));
+    // 광고판 아틀라스는 자사 로고 그림이 오면 다시 그린다(아틀라스를 만들 때 먼저 걸어 둔 then이 이 await보다 먼저 돈다):
+    // 이 판이 자사 칸이어도(판 고르기 해시는 GPU마다 다르다) 그림이 있다.
+    await loadLogoImage();
     const mesh = new Mesh(panel(1), wall);
     scene.add(mesh);
     const withBoard = pixels(renderer, scene, camera);

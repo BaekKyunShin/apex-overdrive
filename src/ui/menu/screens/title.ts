@@ -1,5 +1,5 @@
 import './title.css';
-import { LOGO_NAME } from '../../../core/brand/logo';
+import { LOGO_NAME, LOGO_SIZE } from '../../../core/brand/logo';
 import { logoUrl } from '../../../core/brand/logoImage';
 import { h } from '../../kit/dom';
 import type { ScreenRender } from '../types';
@@ -18,11 +18,14 @@ export const title: ScreenRender = (ctx, root) => {
   logo.setAttribute('aria-label', LOGO_NAME);
   const img = h('img', '', logo);
   img.alt = '';
-  img.decoding = 'async';
-  img.src = logoUrl();
+  // 그림 비율(받기 전에도 자리를 잡는다).
+  img.setAttribute('width', String(LOGO_SIZE.w));
+  img.setAttribute('height', String(LOGO_SIZE.h));
   // 그림이 늦게 와도 연출이 다 끝난 뒤 툭 나타나지 않게, 받은 뒤에 연출을 시작한다(못 받아도 자리는 연다).
   const show = (): void => logo.classList.add('is-in');
-  img.decode().then(show, show);
+  img.addEventListener('load', show, { once: true });
+  img.addEventListener('error', show, { once: true });
+  img.src = logoUrl();
 
   // 화면 어디를 눌러도 시작.
   root.addEventListener('click', start);

@@ -1,5 +1,5 @@
 import './main.css';
-import { LOGO_NAME } from '../../../core/brand/logo';
+import { LOGO_NAME, LOGO_SIZE } from '../../../core/brand/logo';
 import { logoUrl } from '../../../core/brand/logoImage';
 import { CARS } from '../../../data/cars';
 import { TRACKS } from '../../../data/tracks';
@@ -19,7 +19,8 @@ export const main: ScreenRender = (ctx, root) => {
   const brand = h('div', 'mn-brand k-enter', root);
   const logo = h('img', '', brand);
   logo.alt = LOGO_NAME;
-  logo.decoding = 'async';
+  logo.setAttribute('width', String(LOGO_SIZE.w));
+  logo.setAttribute('height', String(LOGO_SIZE.h));
   logo.src = logoUrl();
 
   const nav = h('nav', 'mn-main__nav', root);

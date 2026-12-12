@@ -179,6 +179,20 @@ export function inMenuBackdrop(fromStart: number): boolean {
 }
 
 /**
+ * 메뉴 배경 구간 방호벽 판이 자사 칸 대신 쓸 수 있는 칸들: 자사 칸과 관중석 대체 칸(standBoardSponsor)을 뺀 나머지.
+ * 관중석 대체 칸을 빼는 까닭: 관중석 앞벽 판 바로 아래가 방호벽이라 같은 상표가 위아래로 겹쳐 읽힌다.
+ */
+export function wallBackdropCells(count: number, house: number): number[] {
+  const swap = standBoardSponsor(house, 0, count, house);
+  return [...Array(count).keys()].filter((i) => i !== house && i !== swap);
+}
+
+/** 판 번호마다 돌아가며 대체 칸을 고른다(이웃한 판은 다른 상표, 벽 셰이더와 같은 식). */
+export function wallBackdropCell(board: number, cells: readonly number[]): number {
+  return cells[Math.abs(board) % cells.length]!;
+}
+
+/**
  * 방호벽 광고판 번호(벽 uv의 정수부: 왼쪽 벽 k ≥ 0, 오른쪽 벽은 uv가 음수라 -(k+1)) → 판 가운데의 출발선 기준 위치(m, -L/2 ~ L/2).
  * 벽 셰이더(trackMaterials.createWallMaterial)와 같은 식: 메뉴 배경 구간의 판은 자사 칸 대신 다른 후원사를 쓴다.
  */

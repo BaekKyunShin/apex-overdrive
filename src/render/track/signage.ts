@@ -215,11 +215,13 @@ export function drawLabel(ctx: CanvasRenderingContext2D, rect: Rect, text: strin
 }
 
 /**
- * 간판 글꼴(시설 안내판 Zalando, 후원사 Saira 곧은·기울임, 숫자 Barlow)과 자사 로고 그림이 다 온 뒤 redraw를 한 번 부른다.
+ * 간판 글꼴(시설 안내판 Zalando, 후원사 Saira 곧은·기울임, 숫자 Barlow)이 다 오면 한 번, 자사 로고 그림이 오면 한 번 redraw를 부른다.
  * 캔버스 글자는 글꼴이 오기 전에 그리면 시스템 글꼴로 남고 로고는 빈 판으로 남으므로, 먼저 그려 두고 도착하면 다시 그린다.
+ * 둘을 따로 기다려서 한쪽이 늦거나 실패해도 다른 쪽은 그려진다.
  */
 export function whenSignsReady(redraw: () => void): void {
   if (typeof document === 'undefined' || !document.fonts) return;
   const faces = [`${WORDMARK_WEIGHT} 48px ${WORDMARK_FONT}`, `italic 800 48px ${SIGN_FONT}`, `800 48px ${SIGN_FONT}`, `600 48px ${NUM_FONT}`, `700 48px ${NUM_FONT}`];
-  void Promise.allSettled([...faces.map((f) => document.fonts.load(f)), loadLogoImage()]).then(redraw);
+  void Promise.allSettled(faces.map((f) => document.fonts.load(f))).then(redraw);
+  loadLogoImage().then(redraw, () => {});
 }

@@ -29,6 +29,8 @@ import {
   standDepth,
   standRows,
   toWorld,
+  wallBackdropCell,
+  wallBackdropCells,
   wallBoardFromStart,
 } from './venueLayout';
 
@@ -355,5 +357,24 @@ describe('방호벽 광고판의 메뉴 배경 구간(셰이더와 같은 식, t
     expect(inMenuBackdrop(wallBoardFromStart(k0, START, L, PITCH))).toBe(true);
     expect(inMenuBackdrop(wallBoardFromStart(k0 - 5, START, L, PITCH))).toBe(true);
     expect(inMenuBackdrop(wallBoardFromStart(k0 + 40, START, L, PITCH))).toBe(false);
+  });
+});
+
+describe('메뉴 배경 구간 방호벽 판의 대체 칸', () => {
+  const HOUSE_I = SPONSORS.findIndex((s) => s.house);
+  const cells = wallBackdropCells(SPONSORS.length, HOUSE_I);
+  const standSwap = standBoardSponsor(HOUSE_I, 0, SPONSORS.length, HOUSE_I);
+
+  it('자사 칸과 관중석 대체 칸(바로 위 판과 같은 상표가 겹쳐 읽힌다)은 쓰지 않는다', () => {
+    expect(cells).not.toContain(HOUSE_I);
+    expect(cells).not.toContain(standSwap);
+    expect(cells).toHaveLength(SPONSORS.length - 2);
+  });
+
+  it('판마다 돌아가며 고르고(왼쪽·오른쪽 벽 판 번호 모두), 이웃한 두 판은 다른 상표다', () => {
+    for (let b = -40; b < 40; b++) {
+      expect(cells).toContain(wallBackdropCell(b, cells));
+      expect(wallBackdropCell(b, cells)).not.toBe(wallBackdropCell(b + 1, cells));
+    }
   });
 });
