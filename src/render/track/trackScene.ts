@@ -60,7 +60,7 @@ export function buildTrackScene(track: Track, def: TrackDef, quality: QualitySet
   add(buildCurbGeometry(track), createCurbMaterial(), false);
   // 해안 도로(바다 쪽 구간): 낮은 방호벽(광고판 없음) + 그 위 유리 난간, 철망 펜스는 거기서 끝난다.
   const low = city?.plan.seaside;
-  add(buildWallGeometry(track, 0.95, 0.35, low), createWallMaterial(), true);
+  add(buildWallGeometry(track, 0.95, 0.35, low), createWallMaterial({ startS: def.startS, length: track.length }), true);
   if (city) {
     add(buildFenceGeometry(track, 0.95, 2.6, low), createFenceMaterial(), false, false);
     // 노면과 낮춘 바다 쪽 산책로 사이 옹벽(방호벽 바깥면이 산책로까지 내려간다).

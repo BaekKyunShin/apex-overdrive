@@ -1,66 +1,45 @@
-/* 타이틀: 세로 로고 왼쪽 아래. 가운데·오른쪽은 장면(차)에 내준다. */
+/*
+ * 타이틀: 로고 왼쪽 아래. 가운데·오른쪽은 장면(차)에 내준다.
+ * 1080p 기준: 로고 폭 617px(화면 폭의 32%), 로고 아래 끝과 조작 안내 키 위 끝 사이 65px.
+ */
 .mn-title {
   position: absolute;
   left: var(--safe-x);
-  bottom: calc(176 * var(--u));
+  /* 조작 안내 줄 바닥(safe-y) + 키 높이(menu.css의 타이틀 키) + 65u. */
+  bottom: calc(var(--safe-y) + max(26px, calc(36 * var(--u))) + 65 * var(--u));
 }
 
 .mn-title__logo {
   margin: 0;
-  /* 16:9에서 폭 720u(화면 1600에서 600px). 아주 작은 창에서도 화면 폭의 37.5% 안에 들도록 화면에 그대로 비례시킨다. */
-  width: min(calc(720 * var(--u)), 37.5vw, 66.67vh);
+  /* 16:9에서 세 값이 같다(617u = 32.14vw = 57.13vh). 4:3처럼 좁은 창은 폭, 초광폭 창은 높이를 따라 줄어 차를 가리지 않는다. */
+  width: min(calc(617 * var(--u)), 32.14vw, 57.13vh);
   line-height: 0;
+  opacity: 0;
 }
 
-/* 로고 그림(src/core/brand/logo.ts, 대문자 높이 100 단위). 올라오는 글자가 잘리지 않게 넘침을 보인다. */
-.mn-title__logo svg {
+/* 로고 그림(public/assets/brand/logo.svg, 798.98 × 260). 받기 전에도 자리를 잡아 둔다. */
+.mn-title__logo img {
   display: block;
   width: 100%;
   height: auto;
-  overflow: visible;
+  aspect-ratio: 798.98 / 260;
 }
 
-/*
- * 진입 연출(한 번, 1.2초 안): APEX가 왼쪽 글자부터 올라오고 → OVERDRIVE가 뒤따르고 → 빨간 삼각형이 찍힌다.
- * 길이 단위(px)는 로고 단위다(둘째 줄은 0.37배로 그려지므로 같은 거리를 오르게 더 크게 준다).
- */
-.mn-title .lg-ch {
-  --rise: 26px;
-  animation: mn-logo-rise 460ms var(--ease) both;
-  animation-delay: calc(60ms + var(--i) * 60ms);
-}
-.mn-title .lg-row[data-row='1'] .lg-ch {
-  --rise: 44px;
-  animation-duration: 380ms;
-  animation-delay: calc(260ms + var(--i) * 22ms);
-}
-.mn-title .lg-tri {
-  transform-box: fill-box;
-  transform-origin: 50% 60%;
-  animation: mn-logo-stamp 320ms cubic-bezier(0.3, 0, 0.2, 1) 820ms both;
+/* 진입 연출(한 번, 0.6초): 그림을 받으면 로고 전체가 아래에서 올라오며 나타난다(title.ts가 is-in을 붙인다). */
+.mn-title__logo.is-in {
+  opacity: 1;
+  animation: mn-logo-rise 600ms var(--ease) both;
 }
 
 @keyframes mn-logo-rise {
   from {
     opacity: 0;
-    transform: translateY(var(--rise));
-  }
-}
-
-@keyframes mn-logo-stamp {
-  from {
-    opacity: 0;
-    transform: scale(2.2);
-  }
-  55% {
-    opacity: 1;
-    transform: scale(0.9);
+    transform: translateY(calc(28 * var(--u)));
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .mn-title .lg-ch,
-  .mn-title .lg-tri {
-    animation-name: k-fade;
+  .mn-title__logo.is-in {
+    animation: none;
   }
 }

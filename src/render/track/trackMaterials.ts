@@ -26,7 +26,8 @@ import { clamp } from '../../core/math';
 import { patchMaterial } from '../core/materialPatch';
 import { ROAD_SSR_UNIFORMS, SSR_RECEIVER_GLSL, ssrAlphaGlsl, ssrRadianceGlsl } from '../core/ssrState';
 import { WET_GLSL, WET_UNIFORMS } from '../weather/wetSurface';
-import { SIGN_FONT, SPONSORS, drawHouseLogo, tileZoom, whenSignFontsReady } from './signage';
+import { MENU_BACKDROP, standBoardSponsor } from './scenery/venueLayout';
+import { HOUSE_CAP, HOUSE_SPONSOR, SIGN_FONT, SPONSORS, drawHouseLogo, tileZoom, whenSignsReady } from './signage';
 import { makeAsphaltTexture } from './textures';
 
 const photoCache = new Map<string, Texture>();
@@ -416,7 +417,7 @@ const WALL_BOARD = { pitch: 12, height: 0.95 * 0.78 } as const;
  * 자사 판(0번 칸): 남의 상표처럼 한 장에 맞춰 늘이지 않고, 한 장을 tiles구획으로 나눠 구획마다 상표를 제 비율로 놓는다.
  * aspect = 칸을 그리는 기준 판 비율(가로 ÷ 세로), inset = 구획의 남는 자리를 채우는 칸 가장자리(먹색) 위치.
  */
-const HOUSE_WALL = { tiles: 2, aspect: 4.8, inset: 0.02, cap: 0.56 } as const;
+const HOUSE_WALL = { tiles: 2, aspect: 4.8, inset: 0.02 } as const;
 const HOUSE_WALL_ZOOM = tileZoom(WALL_BOARD.pitch / WALL_BOARD.height, HOUSE_WALL.aspect, HOUSE_WALL.tiles);
 
 let bannerAtlas: Texture | undefined;
@@ -426,7 +427,7 @@ function drawBanners(ctx: CanvasRenderingContext2D): void {
     const x = (i % 2) * 512;
     const y = Math.floor(i / 2) * 128;
     if (sp.house) {
-      drawHouseLogo(ctx, [x, y, 512, 128], 'apex', { aspect: HOUSE_WALL.aspect, cap: HOUSE_WALL.cap });
+      drawHouseLogo(ctx, [x, y, 512, 128], { aspect: HOUSE_WALL.aspect, cap: HOUSE_CAP });
       return;
     }
     ctx.fillStyle = sp.bg;
@@ -443,7 +444,7 @@ function drawBanners(ctx: CanvasRenderingContext2D): void {
   });
 }
 
-/** 방호벽 광고판 아틀라스: 2열 × 4행(가상의 후원사). 글꼴이 늦게 오면 다시 그린다. */
+/** 방호벽 광고판 아틀라스: 2열 × 4행(자사 + 가상의 후원사). 글꼴·자사 로고 그림이 늦게 오면 다시 그린다. */
 export function makeBannerAtlas(): Texture {
   if (bannerAtlas) return bannerAtlas;
   const c = document.createElement('canvas');
@@ -454,7 +455,7 @@ export function makeBannerAtlas(): Texture {
   const t = new CanvasTexture(c);
   t.colorSpace = SRGBColorSpace;
   t.anisotropy = 8;
-  whenSignFontsReady(() => {
+  whenSignsReady(() => {
     drawBanners(ctx);
     t.needsUpdate = true;
   });
@@ -462,17 +463,35 @@ export function makeBannerAtlas(): Texture {
   return t;
 }
 
-/** 콘크리트 방호벽: 안쪽 면은 12m마다 광고판, 윗면·아래는 콘크리트. */
-export function createWallMaterial(): MeshStandardMaterial {
+/** 메뉴 배경 구간에서 자사 칸 대신 쓰는 칸(관중석 판과 같은 규칙: 반 바퀴 건너 후원사). */
+const BACKDROP_CELL = standBoardSponsor(HOUSE_SPONSOR, 0, SPONSORS.length, HOUSE_SPONSOR);
+
+export interface WallTrack {
+  /** 출발선 위치(m)와 한 바퀴 길이(m): 메뉴 배경 구간(MENU_BACKDROP)의 판을 고른다. */
+  startS: number;
+  length: number;
+}
+
+/**
+ * 콘크리트 방호벽: 안쪽 면은 12m마다 광고판, 윗면·아래는 콘크리트.
+ * track을 주면 메뉴 배경 구간의 판에는 자사 상표를 걸지 않는다(메뉴 로고 바로 뒤에서 같은 로고가 또 읽히지 않게).
+ */
+export function createWallMaterial(track?: WallTrack): MeshStandardMaterial {
   const m = new MeshStandardMaterial({ color: 0xc8cacc, roughness: 0.9 });
   const photo = typeof document !== 'undefined';
   return patchMaterial(m, {
     key: 'apex-wall',
-    uniforms: { uBanner: { value: makeBannerAtlas() }, uConcrete: { value: photo ? photoTexture('concrete', 'color') : null }, uConcreteOn: { value: photo ? 1 : 0 } },
+    uniforms: {
+      uBanner: { value: makeBannerAtlas() },
+      uConcrete: { value: photo ? photoTexture('concrete', 'color') : null },
+      uConcreteOn: { value: photo ? 1 : 0 },
+      uStartS: { value: track?.startS ?? 0 },
+      uTrackLen: { value: track?.length ?? 0 },
+    },
     // aBoard: 1 = 광고판, 0 = 맨 콘크리트(해안 쪽 낮은 방호벽, roadMesh.buildWallGeometry).
     vertexHeader: 'attribute float aBoard;\nvarying vec2 vWallUv;\nvarying float vBoard;',
     vertexAfter: [['#include <begin_vertex>', 'vWallUv = uv; vBoard = aBoard;']],
-    fragmentHeader: WET_GLSL + 'uniform sampler2D uBanner;\nuniform sampler2D uConcrete;\nuniform float uConcreteOn;\nvarying vec2 vWallUv;\nvarying float vBoard;',
+    fragmentHeader: WET_GLSL + 'uniform sampler2D uBanner;\nuniform sampler2D uConcrete;\nuniform float uConcreteOn;\nuniform float uStartS;\nuniform float uTrackLen;\nvarying vec2 vWallUv;\nvarying float vBoard;',
     fragmentAfter: [
       [
         '#include <color_fragment>',
@@ -481,6 +500,12 @@ float wb = floor(vWallUv.x);
 float wu = fract(vWallUv.x);
 float wh = fract(sin(wb * 12.9898 + 4.1) * 43758.5453);
 float wt = floor(wh * 8.0);
+// 메뉴 배경 구간(출발선 기준 ${MENU_BACKDROP.from}~${MENU_BACKDROP.to}m)의 판은 자사 칸 대신 ${BACKDROP_CELL}번 칸(venueLayout.wallBoardFromStart·inMenuBackdrop과 같은 식).
+if (uTrackLen > 0.0 && wt < 0.5) {
+  float wd = abs(wb + 0.5) * ${WALL_BOARD.pitch.toFixed(1)} - uStartS + uTrackLen * 0.5;
+  wd = wd - uTrackLen * floor(wd / uTrackLen) - uTrackLen * 0.5;
+  if (wd > ${MENU_BACKDROP.from.toFixed(1)} && wd < ${MENU_BACKDROP.to.toFixed(1)}) wt = ${BACKDROP_CELL.toFixed(1)};
+}
 vec2 wo = vec2(mod(wt, 2.0) * 0.5, 0.75 - floor(wt / 2.0) * 0.25);
 float wIn = step(0.12, vWallUv.y) * step(vWallUv.y, 0.9) * step(0.015, wu) * step(wu, 0.985) * step(0.5, vBoard);
 // 자사 판(0번 칸): 한 장을 ${HOUSE_WALL.tiles}구획으로 나눠 구획 가운데에 상표를 제 비율로 놓는다(남는 자리는 칸 가장자리의 먹색, signage.tileU와 같은 식).

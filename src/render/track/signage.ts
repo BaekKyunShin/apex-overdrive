@@ -1,18 +1,17 @@
-import { LOGO_COLORS, LOGO_INK, apexLayout, horizontalLayout } from '../../core/brand/logo';
-import { paintLogo } from '../../core/brand/logoCanvas';
+import { LOGO_NAME, LOGO_SIZE } from '../../core/brand/logo';
+import { loadLogoImage, logoImage } from '../../core/brand/logoImage';
 
 /**
- * 트랙 간판 공용: 가상 후원사 목록과 자사(APEX OVERDRIVE) 상표.
- * 자사 간판은 메뉴와 같은 로고(직접 그린 글자 + A 속 빨간 삼각형, src/core/brand)를 먹색 판에 그린다.
+ * 트랙 간판 공용: 가상 후원사 목록과 자사(ALL OUT GT) 상표.
+ * 자사 간판은 메뉴와 같은 로고 그림(src/core/brand, 확정 디자인 파일)을 먹색 판에 그린다.
  * 배치 계산은 순수 함수, 그리기는 캔버스(아틀라스 칸 하나에 그린다).
  */
 
-/** 자사 판의 색 = 로고의 어두운 바탕용 값(UI 토큰 --ink · --paper · --redline과 같다). 빨강은 삼각형에만 쓴다. */
-export const HOUSE = { ink: LOGO_INK, paper: LOGO_COLORS.dark.fg, redline: LOGO_COLORS.dark.red } as const;
+/** 자사 판·중계 화면·계시판의 색(UI 토큰 --ink · --paper · --redline과 같은 값). */
+export const HOUSE = { ink: '#0b0d11', paper: '#f4f5f1', redline: '#ff3b30' } as const;
 
-/** 자사 간판의 로고 형태: apex = "APEX" 낱말(삼각형 포함, 광고판·방호벽), horizontal = 가로 로고(전광판·LED 띠). */
-export const HOUSE_MARK = { apex: apexLayout(), horizontal: horizontalLayout() } as const;
-export type HouseMark = keyof typeof HOUSE_MARK;
+/** 자사 로고 상자 높이 ÷ 판 높이(광고판·방호벽·출발 게이트 전광판·처마 LED 띠 공용). 로고가 3 : 1이라 판 높이를 거의 다 쓴다. */
+export const HOUSE_CAP = 0.82;
 
 /** 시설 안내판·중계 화면 제목 글꼴(UI의 --font-wide). 자사 로고는 글꼴을 쓰지 않는다. */
 export const WORDMARK_FONT = '"Zalando Sans SemiExpanded Variable", "Helvetica Neue", Arial, sans-serif';
@@ -31,13 +30,13 @@ export interface Sponsor {
   fg: string;
   /** 판 아래 색 띠. */
   accent?: string;
-  /** 자사: 먹색 바탕 + 로고(drawHouseLogo). 나머지는 남의 상표라 기울임·원색 그대로 둔다. */
+  /** 자사: 먹색 바탕 + 로고 그림(drawHouseLogo). 나머지는 남의 상표라 기울임·원색 그대로 둔다. */
   house?: boolean;
 }
 
 /** 가상 후원사(방호벽 광고판·구조물 간판 공용, 순서 = 아틀라스 칸 번호). */
 export const SPONSORS: readonly Sponsor[] = [
-  { text: 'APEX', bg: HOUSE.ink, fg: HOUSE.paper, house: true },
+  { text: LOGO_NAME, bg: HOUSE.ink, fg: HOUSE.paper, house: true },
   { text: 'NEON CORE', bg: '#0b0d12', fg: '#34e0ff' },
   { text: 'VOLTA', bg: '#f5f5f2', fg: '#101318', accent: '#ffc542' },
   { text: 'HELIX TYRES', bg: '#ffc800', fg: '#111111' },
@@ -71,7 +70,7 @@ export interface Label {
 }
 
 export interface FitOptions {
-  /** 대문자 높이 ÷ 판 높이(자리가 모자라면 더 작아진다). */
+  /** 글자(시설 간판은 대문자, 로고는 그림 상자) 높이 ÷ 판 높이(자리가 모자라면 더 작아진다). */
   cap?: number;
   /** 글자·로고 폭 ÷ 판 폭의 상한. 기본 0.9. */
   fill?: number;
@@ -88,7 +87,7 @@ export interface LogoFit {
 }
 
 /**
- * 로고(폭 w × 높이 h, 로고 단위)를 판 한가운데에 놓는다: 글자 높이 = 판 높이의 cap 배(기본 0.5),
+ * 로고(폭 w × 높이 h, 로고 단위)를 판 한가운데에 놓는다: 로고 높이 = 판 높이의 cap 배(기본 0.5),
  * 폭이 판 폭의 fill 배를 넘으면 줄인다. 위아래로 판 높이의 3%씩은 늘 비운다.
  */
 export function logoFit(box: Box, logo: { w: number; h: number }, opts: FitOptions = {}): LogoFit {
@@ -192,12 +191,16 @@ export interface FitDraw extends FitOptions {
   aspect?: number;
 }
 
-/** 아틀라스 칸에 자사 상표를 그린다: 먹색 바탕 + 로고(밝은 글자 + 빨간 삼각형). 글꼴을 쓰지 않아 바로 그려진다. */
-export function drawHouseLogo(ctx: CanvasRenderingContext2D, rect: Rect, mark: HouseMark, o: FitDraw = {}): void {
+/**
+ * 아틀라스 칸에 자사 상표를 그린다: 먹색 바탕 + 로고 그림.
+ * 그림은 따로 받아 오므로(loadLogoImage) 아직이면 먹색 판만 칠한다 — 아틀라스는 whenSignsReady에서 다시 그린다.
+ */
+export function drawHouseLogo(ctx: CanvasRenderingContext2D, rect: Rect, o: FitDraw = {}): void {
   inCell(ctx, rect, o.aspect, HOUSE.ink, (box) => {
-    const logo = HOUSE_MARK[mark];
-    const f = logoFit(box, logo, o);
-    paintLogo(ctx, logo, LOGO_COLORS.dark, f.x, f.y, f.scale);
+    const img = logoImage();
+    if (!img) return;
+    const f = logoFit(box, LOGO_SIZE, o);
+    ctx.drawImage(img, f.x, f.y, f.width, f.height);
   });
 }
 
@@ -212,11 +215,11 @@ export function drawLabel(ctx: CanvasRenderingContext2D, rect: Rect, text: strin
 }
 
 /**
- * 간판 글꼴(시설 안내판 Zalando, 후원사 Saira 곧은·기울임, 숫자 Barlow)이 다 온 뒤 redraw를 한 번 부른다.
- * 캔버스 글자는 글꼴이 오기 전에 그리면 시스템 글꼴로 남으므로, 먼저 그려 두고 도착하면 다시 그린다.
+ * 간판 글꼴(시설 안내판 Zalando, 후원사 Saira 곧은·기울임, 숫자 Barlow)과 자사 로고 그림이 다 온 뒤 redraw를 한 번 부른다.
+ * 캔버스 글자는 글꼴이 오기 전에 그리면 시스템 글꼴로 남고 로고는 빈 판으로 남으므로, 먼저 그려 두고 도착하면 다시 그린다.
  */
-export function whenSignFontsReady(redraw: () => void): void {
+export function whenSignsReady(redraw: () => void): void {
   if (typeof document === 'undefined' || !document.fonts) return;
   const faces = [`${WORDMARK_WEIGHT} 48px ${WORDMARK_FONT}`, `italic 800 48px ${SIGN_FONT}`, `800 48px ${SIGN_FONT}`, `600 48px ${NUM_FONT}`, `700 48px ${NUM_FONT}`];
-  void Promise.allSettled(faces.map((f) => document.fonts.load(f))).then(redraw);
+  void Promise.allSettled([...faces.map((f) => document.fonts.load(f)), loadLogoImage()]).then(redraw);
 }

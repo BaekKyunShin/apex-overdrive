@@ -15,6 +15,7 @@ import {
   deckLampHeads,
   deckLamps,
   gantryFrame,
+  inMenuBackdrop,
   deckMembers,
   occupiedSeats,
   pitBays,
@@ -28,6 +29,7 @@ import {
   standDepth,
   standRows,
   toWorld,
+  wallBoardFromStart,
 } from './venueLayout';
 
 const track = buildTrack(CITY_CIRCUIT.layout);
@@ -315,5 +317,43 @@ describe('피트 차고', () => {
     expect(bays[0]![0]).toBeGreaterThanOrEqual(2 - 1e-9);
     expect(bays[bays.length - 1]![1]).toBeLessThanOrEqual(178 + 1e-9);
     expect(w).toBeGreaterThan(8.5);
+  });
+});
+
+describe('방호벽 광고판의 메뉴 배경 구간(셰이더와 같은 식, trackMaterials.createWallMaterial)', () => {
+  const L = 3500;
+  const START = 330;
+  const PITCH = 12;
+
+  it('판 번호 → 판 가운데의 출발선 기준 위치(m): 왼쪽 벽 판 k와 오른쪽 벽 판 -(k+1)은 같은 자리다', () => {
+    for (const k of [0, 5, 27, 28, 120]) {
+      const at = (k + 0.5) * PITCH - START;
+      expect(wallBoardFromStart(k, START, L, PITCH)).toBeCloseTo(at, 6);
+      expect(wallBoardFromStart(-(k + 1), START, L, PITCH)).toBeCloseTo(at, 6);
+    }
+  });
+
+  it('한 바퀴를 넘어 이어진다: 결승선 바로 앞 판은 출발선 뒤(음수), 반 바퀴 너머는 ±L/2 안', () => {
+    const last = Math.floor((L - 1) / PITCH);
+    expect(wallBoardFromStart(last, 0, L, PITCH)).toBeLessThan(0);
+    expect(wallBoardFromStart(last, 0, L, PITCH)).toBeGreaterThan(-PITCH);
+    for (let k = 0; k * PITCH < L; k += 7) {
+      const d = wallBoardFromStart(k, START, L, PITCH);
+      expect(d).toBeGreaterThanOrEqual(-L / 2);
+      expect(d).toBeLessThan(L / 2);
+    }
+  });
+
+  it('메뉴 배경 구간 안팎: 관중석 판과 같은 경계(MENU_BACKDROP)', () => {
+    expect(inMenuBackdrop(0)).toBe(true);
+    expect(inMenuBackdrop(-38)).toBe(true);
+    expect(inMenuBackdrop(MENU_BACKDROP.from)).toBe(false);
+    expect(inMenuBackdrop(MENU_BACKDROP.to)).toBe(false);
+    expect(inMenuBackdrop(500)).toBe(false);
+    // 출발선 둘레 판들은 구간 안, 멀리 있는 판은 밖.
+    const k0 = Math.floor(START / PITCH);
+    expect(inMenuBackdrop(wallBoardFromStart(k0, START, L, PITCH))).toBe(true);
+    expect(inMenuBackdrop(wallBoardFromStart(k0 - 5, START, L, PITCH))).toBe(true);
+    expect(inMenuBackdrop(wallBoardFromStart(k0 + 40, START, L, PITCH))).toBe(false);
   });
 });

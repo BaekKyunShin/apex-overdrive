@@ -169,8 +169,22 @@ export const MENU_BACKDROP = { from: -110, to: 30 } as const;
  */
 export function standBoardSponsor(k: number, fromStart: number, count: number, house: number): number {
   const i = ((k % count) + count) % count;
-  if (i !== house || fromStart <= MENU_BACKDROP.from || fromStart >= MENU_BACKDROP.to) return i;
+  if (i !== house || !inMenuBackdrop(fromStart)) return i;
   return (i + Math.floor(count / 2)) % count;
+}
+
+/** 출발선 기준 위치(m)가 메뉴 배경 구간 안인가(관중석 판·방호벽 광고판 공용). */
+export function inMenuBackdrop(fromStart: number): boolean {
+  return fromStart > MENU_BACKDROP.from && fromStart < MENU_BACKDROP.to;
+}
+
+/**
+ * 방호벽 광고판 번호(벽 uv의 정수부: 왼쪽 벽 k ≥ 0, 오른쪽 벽은 uv가 음수라 -(k+1)) → 판 가운데의 출발선 기준 위치(m, -L/2 ~ L/2).
+ * 벽 셰이더(trackMaterials.createWallMaterial)와 같은 식: 메뉴 배경 구간의 판은 자사 칸 대신 다른 후원사를 쓴다.
+ */
+export function wallBoardFromStart(board: number, startS: number, length: number, pitch: number): number {
+  const d = Math.abs(board + 0.5) * pitch - startS + length / 2;
+  return d - length * Math.floor(d / length) - length / 2;
 }
 
 /** 고가 상판 좌표계: x = 시작점에서 길이 방향, z = 가로(오른손계), y = 절대 높이. */
