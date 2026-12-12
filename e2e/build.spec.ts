@@ -31,10 +31,10 @@ test('링크 미리보기(OG): 제목·설명·이미지 태그가 있고, 이�
   expect(meta('property', 'og:description')).toContain('PC 브라우저');
   expect(meta('name', 'description')).toBe(meta('property', 'og:description'));
   expect(meta('property', 'og:type')).toBe('website');
-  expect(meta('property', 'og:url')).toBe('https://apex-overdrive-five.vercel.app/');
+  expect(meta('property', 'og:url')).toBe('https://all-out-gt.vercel.app/');
   expect(meta('name', 'twitter:card')).toBe('summary_large_image');
   const image = meta('property', 'og:image');
-  expect(image).toMatch(/^https:\/\/apex-overdrive-five\.vercel\.app\/.+\.jpg$/);
+  expect(image).toMatch(/^https:\/\/all-out-gt\.vercel\.app\/.+\.jpg$/);
   const file = `dist${new URL(image!).pathname}`;
   expect(existsSync(file)).toBe(true);
   const { width, height } = await sharp(file).metadata();
@@ -50,4 +50,17 @@ test('탭·홈 화면 아이콘과 로고: index.html이 가리키는 파일이 
   expect(hrefs('apple-touch-icon')).toEqual(['/apple-touch-icon.png']);
   expect(hrefs('preload')).toContain('/assets/brand/logo.svg');
   for (const { href } of links.filter((l) => ['icon', 'apple-touch-icon', 'preload'].includes(l.rel))) expect(existsSync(`dist${href}`)).toBe(true);
+});
+
+test('옛 공개 주소(apex-overdrive-five.vercel.app)는 경로·쿼리를 그대로 새 주소로 영구 이동한다(vercel.json)', () => {
+  const cfg = JSON.parse(readFileSync('vercel.json', 'utf8')) as { redirects: { source: string; has: { type: string; value: string }[]; destination: string; permanent: boolean }[] };
+  const host = cfg.redirects.find((r) => r.has.some((h) => h.type === 'host' && new RegExp(`^${h.value}$`).test('apex-overdrive-five.vercel.app')));
+  expect(host).toBeDefined();
+  // 첫 화면(/)까지 모든 경로가 걸려야 한다('/:path*'는 '/'와 맞지 않아 첫 화면만 옛 주소에 남았다).
+  const source = new RegExp(`^${host!.source}$`);
+  for (const path of ['/', '/og-all-out-gt.jpg', '/assets/brand/logo.svg']) expect(source.test(path), path).toBe(true);
+  expect(host!.destination).toBe('https://all-out-gt.vercel.app/$1');
+  expect(host!.permanent).toBe(true);
+  // 새 주소 자신은 이 규칙에 걸리지 않는다(돌고 도는 이동 방지).
+  expect(host!.has.some((h) => new RegExp(`^${h.value}$`).test('all-out-gt.vercel.app'))).toBe(false);
 });
