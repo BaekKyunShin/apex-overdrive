@@ -28,8 +28,12 @@ test('링크 미리보기(OG): 제목·설명·이미지 태그가 있고, 이�
   expect(meta('property', 'og:site_name')).toBe('ALL OUT GT');
   expect(meta('property', 'og:title')).toBe('ALL OUT GT');
   expect(meta('property', 'og:image:alt')).toContain('ALL OUT GT 로고');
-  expect(meta('property', 'og:description')).toContain('PC 브라우저');
-  expect(meta('name', 'description')).toBe(meta('property', 'og:description'));
+  // 카카오톡 카드는 설명을 한 줄(맥 카드에서 「설치 없이 PC 브라우저에서 바로. 실사 슈퍼」 폭)에서 말줄임표로 자른다.
+  // 공유 설명은 폰 카드에서도 한 줄에 들게 20자 이내로, 설치 없음·PC·실사 레이싱을 다 담는다. 검색용 설명은 길게 따로.
+  const share = meta('property', 'og:description')!;
+  for (const word of ['설치 없이', 'PC', '실사 레이싱']) expect(share).toContain(word);
+  expect([...share].length).toBeLessThanOrEqual(20);
+  expect(meta('name', 'description')).toContain('PC 브라우저');
   expect(meta('property', 'og:type')).toBe('website');
   expect(meta('property', 'og:url')).toBe('https://all-out-gt.vercel.app/');
   expect(meta('name', 'twitter:card')).toBe('summary_large_image');
